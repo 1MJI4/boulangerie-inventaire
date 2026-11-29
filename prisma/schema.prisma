@@ -100,8 +100,8 @@ model Produit {
   // 29/11/2026) : « Aux raisins », « Rond, bombe », « Mini baguette ». Affichee
   // en petit a cote du nom, qui reste celui de la feuille (LOI 5). null = rien.
   indication String?
-  // Se compte EN DERNIER, en regardant le code couleur (proprietaire,
-  // 29/11/2026) : seules les pieces qui vont vraiment rester se comptent.
+  // Se compte EN DERNIER, quand les restes sont mis dans les plateaux
+  // (proprietaire, 29/11/2026) : seules les pieces qui restent vraiment.
   // L'ecran le rappelle au debut du comptage et sur la page du produit.
   aLaFin    Boolean @default(false)
 

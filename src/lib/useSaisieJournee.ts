@@ -47,7 +47,7 @@ export type Produit = {
   aRanger?: boolean;
   /** Ce qui distingue le produit (« Aux raisins », « Mini baguette ») ; donnée, jamais déduite du nom. */
   indication?: string | null;
-  /** Se compte en dernier, en regardant le code couleur (seules les pièces qui vont rester). */
+  /** Se compte en dernier, quand les restes sont mis dans les plateaux (seulement ce qui reste vraiment). */
   aLaFin?: boolean;
 };
 

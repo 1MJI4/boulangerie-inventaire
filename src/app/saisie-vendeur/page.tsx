@@ -190,7 +190,7 @@ export default function Comptage() {
     if (aidePasSortiJamaisVue()) setAidePasSortiOuverte(true);
   }, []);
   const [ajoutProduitOuvert, setAjoutProduitOuvert] = useState(false);
-  // Produits à compter en dernier (code couleur) : rappel au début, une fois par jour et par
+  // Produits à compter en dernier (au rangement des restes en plateaux) : rappel au début, une fois par jour et par
   // appareil, après l'explication des nouveautés si elle est à l'écran.
   const nomsALaFin = useMemo(() => saisie.produits.filter((p) => p.aLaFin).map((p) => p.nom), [saisie.produits]);
   const [consigneFinOuverte, setConsigneFinOuverte] = useState(false);

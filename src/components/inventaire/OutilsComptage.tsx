@@ -307,7 +307,7 @@ export function FenetreAjoutProduit({
   );
 }
 
-/* ------------------------------------- Produits à compter en dernier (code couleur) */
+/* ------------------- Produits à compter en dernier (au rangement des restes en plateaux) */
 
 const CLE_CONSIGNE_FIN = 'boulangerie:consigne-a-la-fin:';
 
@@ -333,7 +333,7 @@ function noterConsigneVue(date: string) {
   }
 }
 
-const PHRASE_CODE_COULEUR = 'Regardez le code couleur : ne comptez que ce qui va vraiment rester.';
+const PHRASE_A_LA_FIN = 'Comptez-les tout à la fin, quand vous mettez les restes dans les plateaux : seulement ce qui reste vraiment.';
 
 /** Rappel du début du comptage : ces produits se comptent en dernier. */
 export function ConsigneALaFin({
@@ -365,7 +365,7 @@ export function ConsigneALaFin({
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-base text-ink-2">Gardez-les pour la fin. {PHRASE_CODE_COULEUR}</p>
+        <p className="mt-3 text-base text-ink-2">{PHRASE_A_LA_FIN}</p>
         <button type="button" onClick={fermer} className={`mt-4 ${BOUTON_PRINCIPAL}`}>
           Compris
         </button>
@@ -379,7 +379,7 @@ export function RappelALaFin({ noms, className = '' }: { noms: string[]; classNa
   if (noms.length === 0) return null;
   return (
     <p role="note" className={`sans-impression rounded-2xl bg-accent-doux px-3 py-2 text-[15px] text-ink ${className}`}>
-      <span className="font-semibold">{noms.join(', ')} : à compter en dernier.</span> {PHRASE_CODE_COULEUR}
+      <span className="font-semibold">{noms.join(', ')}.</span> {PHRASE_A_LA_FIN}
     </p>
   );
 }
