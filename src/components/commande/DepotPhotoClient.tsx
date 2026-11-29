@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cheminSvgQr, matriceQr } from '@/lib/qrCode';
+import { PHOTOS_CLIENT_ACTIVES } from '@/domaine/photosClient';
 import { echecReseau, lireReponse } from './modele';
 
 type Photo = { id: number; depotId: number; recueLe: string };
@@ -172,7 +173,9 @@ export function PhotosClient({
   const duDepot = depot ? photos.filter((p) => p.depotId === depot.depotId) : [];
   const matrice = depot && depot.mode === 'comptoir' && lien ? matriceQr(lien) : null;
 
-  if (lectureSeule && photos.length === 0) return null;
+  // En pause : plus de bouton pour demander une photo ; celles déjà reçues restent visibles (et retirables).
+  const peutDemander = PHOTOS_CLIENT_ACTIVES && !lectureSeule;
+  if (!peutDemander && photos.length === 0) return null;
 
   return (
     <div className={className}>
@@ -191,7 +194,7 @@ export function PhotosClient({
             <img src={`/api/photos-client/${photo.id}?vignette=1`} alt="Photo du client" className="h-16 w-16 object-cover" />
           </button>
         ))}
-        {lectureSeule ? null : (
+        {!peutDemander ? null : (
           <>
             <button
               type="button"

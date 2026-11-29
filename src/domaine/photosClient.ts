@@ -17,6 +17,16 @@ import { signaler } from './messages.ts';
 import { succes, type Resultat } from './resultat.ts';
 import type { DateISO } from './types.ts';
 
+/**
+ * MIS EN PAUSE par le propriétaire (29/11/2026, après un premier essai) : « on
+ * retire le QR code photo pour l'instant, peut-être plus tard ». Tant que c'est
+ * `false` : plus aucun bouton pour demander une photo, plus aucun dépôt ouvert,
+ * et tout lien déjà donné répond « ce lien n'est plus valable ». Les photos
+ * déjà reçues restent visibles sur la fiche (et s'effacent comme prévu).
+ * Pour le remettre : passer à `true`, rien d'autre.
+ */
+export const PHOTOS_CLIENT_ACTIVES: boolean = false;
+
 /** QR code montré au comptoir : le client est là, le dépôt se referme vite. */
 export const DUREE_DEPOT_COMPTOIR_MINUTES = 30;
 /** Lien envoyé par message : le client n'a pas forcément la photo sous la main. */
@@ -46,12 +56,13 @@ export function echeanceDepot(mode: ModeDepot, maintenantMs: number): number {
 }
 
 /**
- * Règle : un dépôt refermé n'accepte plus rien.
+ * Règle : un dépôt refermé n'accepte plus rien — et aucun dépôt n'est ouvert
+ * tant que la réception des photos est en pause (`actif`).
  * Niveau : BLOQUANT ERR_LIEN_PHOTO_EXPIRE — le message dit au client quoi faire
  * (demander un nouveau code au magasin).
  */
-export function validerDepotOuvert(expireLeMs: number, maintenantMs: number): Resultat<true> {
-  if (!Number.isFinite(expireLeMs) || maintenantMs >= expireLeMs) {
+export function validerDepotOuvert(expireLeMs: number, maintenantMs: number, actif: boolean = PHOTOS_CLIENT_ACTIVES): Resultat<true> {
+  if (!actif || !Number.isFinite(expireLeMs) || maintenantMs >= expireLeMs) {
     return signaler('ERR_LIEN_PHOTO_EXPIRE', {}, { champ: 'lien' });
   }
   return succes(true);

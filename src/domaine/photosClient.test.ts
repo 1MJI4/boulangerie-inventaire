@@ -23,10 +23,10 @@ test('dépôt de photo : le QR du comptoir se referme vite, le lien envoyé dure
 
 test('dépôt de photo : ouvert jusqu’à l’échéance, refusé à la seconde où elle tombe', () => {
   const fin = echeanceDepot('comptoir', T0);
-  assert.ok(validerDepotOuvert(fin, fin - 1).ok);
-  const r = validerDepotOuvert(fin, fin);
+  assert.ok(validerDepotOuvert(fin, fin - 1, true).ok);
+  const r = validerDepotOuvert(fin, fin, true);
   assert.ok(!r.ok && r.code === 'ERR_LIEN_PHOTO_EXPIRE' && r.niveau === 'bloquant');
-  assert.ok(!validerDepotOuvert(Number.NaN, T0).ok);
+  assert.ok(!validerDepotOuvert(Number.NaN, T0, true).ok);
 });
 
 test('dépôt de photo : plusieurs photos acceptées, jusqu’au maximum', () => {
@@ -58,4 +58,10 @@ test('effacement : une semaine après le retrait, pas avant', () => {
 test('effacement : photo jamais rattachée à une commande → une semaine après sa réception', () => {
   assert.equal(photoAEffacer({ retraitLe: null, recueLe: '2026-11-22' }, '2026-11-29'), false);
   assert.equal(photoAEffacer({ retraitLe: null, recueLe: '2026-11-21' }, '2026-11-29'), true);
+});
+
+test('réception des photos en pause : même un lien encore valable est refusé', () => {
+  const fin = echeanceDepot('lien', T0);
+  const r = validerDepotOuvert(fin, T0, false);
+  assert.ok(!r.ok && r.code === 'ERR_LIEN_PHOTO_EXPIRE');
 });

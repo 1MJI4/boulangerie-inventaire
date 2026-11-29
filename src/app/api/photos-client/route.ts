@@ -17,7 +17,7 @@ import { reponseEchec, traiterErreur } from '@/lib/erreurBase';
 import { signaler } from '@/domaine/messages';
 import type { Echec } from '@/domaine/resultat';
 import { nouvelleReference } from '@/lib/journal';
-import { PHOTOS_MAX_PAR_DEPOT, echeanceDepot, estModeDepot } from '@/domaine/photosClient';
+import { PHOTOS_CLIENT_ACTIVES, PHOTOS_MAX_PAR_DEPOT, echeanceDepot, estModeDepot } from '@/domaine/photosClient';
 import { dossierClients, empreinteJeton, nouveauJetonDepot, retirerPhotoClient } from '@/lib/photosClientDisque';
 import { adressePublique } from '@/lib/serveur/adressePublique';
 
@@ -38,6 +38,8 @@ export async function POST(request: Request) {
   if (!garde.ok) return garde.reponse;
   const route = 'POST /api/photos-client';
   try {
+    // En pause (propriétaire, 29/11/2026) : aucun nouveau dépôt, même demandé par une tablette restée ouverte.
+    if (!PHOTOS_CLIENT_ACTIVES) return refus(signaler('ERR_LIEN_PHOTO_EXPIRE', {}, { champ: 'mode' }), route);
     const corps = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const mode = corps?.mode;
     if (!estModeDepot(mode)) return refus(signaler('ERR_SAISIE_INVALIDE', { champLibelle: 'façon de recevoir la photo' }, { champ: 'mode' }), route);
