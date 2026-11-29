@@ -306,3 +306,80 @@ export function FenetreAjoutProduit({
     </dialog>
   );
 }
+
+/* ------------------------------------- Produits à compter en dernier (code couleur) */
+
+const CLE_CONSIGNE_FIN = 'boulangerie:consigne-a-la-fin:';
+
+/** Vrai si le rappel du début n'a pas encore été montré ce jour-là sur cet appareil. */
+export function consigneALaFinAMontrer(date: string): boolean {
+  try {
+    return window.localStorage.getItem(CLE_CONSIGNE_FIN + date) === null;
+  } catch {
+    return false;
+  }
+}
+
+function noterConsigneVue(date: string) {
+  try {
+    // Un seul jour gardé : les anciens rappels ne s'entassent pas.
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const cle = window.localStorage.key(i);
+      if (cle?.startsWith(CLE_CONSIGNE_FIN)) window.localStorage.removeItem(cle);
+    }
+    window.localStorage.setItem(CLE_CONSIGNE_FIN + date, '1');
+  } catch {
+    /* un confort, jamais un prérequis */
+  }
+}
+
+const PHRASE_CODE_COULEUR = 'Regardez le code couleur : ne comptez que ce qui va vraiment rester.';
+
+/** Rappel du début du comptage : ces produits se comptent en dernier. */
+export function ConsigneALaFin({
+  ouverte,
+  date,
+  noms,
+  onFermer,
+}: {
+  ouverte: boolean;
+  date: string;
+  noms: string[];
+  onFermer: () => void;
+}) {
+  const ref = useFenetre(ouverte);
+  const fermer = () => {
+    noterConsigneVue(date);
+    onFermer();
+  };
+  return (
+    <dialog ref={ref} aria-labelledby="consigne-fin-titre" onClose={fermer} className={CADRE_FENETRE}>
+      <div className="rounded-3xl bg-surface p-5 shadow-xl">
+        <h2 id="consigne-fin-titre" className="text-xl font-semibold text-ink">
+          À compter en dernier
+        </h2>
+        <ul className="mt-3 space-y-1.5">
+          {noms.map((nom) => (
+            <li key={nom} className="rounded-2xl bg-surface-2 px-3 py-2 text-base font-semibold text-ink">
+              {nom}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-base text-ink-2">Gardez-les pour la fin. {PHRASE_CODE_COULEUR}</p>
+        <button type="button" onClick={fermer} className={`mt-4 ${BOUTON_PRINCIPAL}`}>
+          Compris
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** Le même rappel, sur la page où se trouvent ces produits. */
+export function RappelALaFin({ noms, className = '' }: { noms: string[]; className?: string }) {
+  if (noms.length === 0) return null;
+  return (
+    <p role="note" className={`sans-impression rounded-2xl bg-accent-doux px-3 py-2 text-[15px] text-ink ${className}`}>
+      <span className="font-semibold">{noms.join(', ')} : à compter en dernier.</span> {PHRASE_CODE_COULEUR}
+    </p>
+  );
+}

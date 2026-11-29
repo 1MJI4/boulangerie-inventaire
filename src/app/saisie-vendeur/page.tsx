@@ -50,7 +50,15 @@ import { GestionParcours } from '@/components/GestionParcours';
 import { IndicateurSauvegarde } from '@/components/IndicateurSauvegarde';
 import { LigneSaisie } from '@/components/LigneSaisie';
 import { PaveSaisieProduit } from '@/components/inventaire/PaveSaisieProduit';
-import { AidePasSorti, BarreOutilsComptage, FenetreAjoutProduit, aidePasSortiJamaisVue } from '@/components/inventaire/OutilsComptage';
+import {
+  AidePasSorti,
+  BarreOutilsComptage,
+  ConsigneALaFin,
+  FenetreAjoutProduit,
+  RappelALaFin,
+  aidePasSortiJamaisVue,
+  consigneALaFinAMontrer,
+} from '@/components/inventaire/OutilsComptage';
 import { focaliserLigne, useLigneActiveEnVue } from '@/components/inventaire/ligneActive';
 import { DispositionAvecPave } from '@/components/saisie/DispositionAvecPave';
 import { BasculeCotePave } from '@/components/saisie/BasculeCotePave';
@@ -182,6 +190,15 @@ export default function Comptage() {
     if (aidePasSortiJamaisVue()) setAidePasSortiOuverte(true);
   }, []);
   const [ajoutProduitOuvert, setAjoutProduitOuvert] = useState(false);
+  // Produits à compter en dernier (code couleur) : rappel au début, une fois par jour et par
+  // appareil, après l'explication des nouveautés si elle est à l'écran.
+  const nomsALaFin = useMemo(() => saisie.produits.filter((p) => p.aLaFin).map((p) => p.nom), [saisie.produits]);
+  const [consigneFinOuverte, setConsigneFinOuverte] = useState(false);
+  useEffect(() => {
+    if (nomsALaFin.length > 0 && !aidePasSortiOuverte && date === dateDuJour() && consigneALaFinAMontrer(date)) {
+      setConsigneFinOuverte(true);
+    }
+  }, [nomsALaFin.length, aidePasSortiOuverte, date]);
 
   // « Comme la dernière fois » ne touche jamais un produit déjà compté ce soir.
   const commeHier = saisie.pasSortisDernierSoir.filter(
@@ -681,8 +698,21 @@ export default function Comptage() {
       />
     );
 
+  /** Rappel sur la page où se trouvent les produits à compter en dernier. */
+  const rappelALaFin = (classes: string) => (
+    <RappelALaFin
+      className={classes}
+      noms={enRecherche ? [] : (sectionCourante?.produits ?? []).filter((p) => p.aLaFin).map((p) => p.nom)}
+    />
+  );
   const fenetresComptage = (
     <>
+      <ConsigneALaFin
+        ouverte={consigneFinOuverte}
+        date={date}
+        noms={nomsALaFin}
+        onFermer={() => setConsigneFinOuverte(false)}
+      />
       <AidePasSorti ouverte={aidePasSortiOuverte} onFermer={() => setAidePasSortiOuverte(false)} />
       <FenetreAjoutProduit
         ouverte={ajoutProduitOuvert}
@@ -916,6 +946,7 @@ export default function Comptage() {
       {pave}
 
       {outilsComptage('')}
+      {rappelALaFin('mt-2')}
 
       {/* Changer de page sans quitter le pavé des yeux. */}
       {!enRecherche && sections.length > 1 ? (
@@ -1095,6 +1126,7 @@ export default function Comptage() {
           {bandeauProgression(boutonChercher)}
 
           {outilsComptage('mb-2 shrink-0')}
+          {rappelALaFin('mb-2 shrink-0')}
 
           {rechercheOuverte ? champRecherche('sans-impression mb-2 flex shrink-0 gap-2') : null}
 
