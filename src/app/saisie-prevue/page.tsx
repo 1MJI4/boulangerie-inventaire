@@ -40,6 +40,8 @@ import {
 } from '@/domaine/plateaux';
 import { formaterDerives, preremplirCommandes } from '@/domaine/commandesFournil';
 import { usePartCommandee } from '@/lib/usePartCommandee';
+import { estObligatoire } from '@/domaine/previsionsObligatoires';
+import { PREVISIONS_OBLIGATOIRES } from '@/lib/inventaire/previsionsObligatoires';
 
 /** Le rayon que le manager planifie tous les jours. */
 const RAYON_PRINCIPAL = 'Viennoiserie';
@@ -104,10 +106,14 @@ export default function SaisiePrevisions() {
     const base = Math.max(0, lireEntier(brut) - plus);
     return base === 0 && plus > 0 ? '' : String(base);
   };
+  // Produit obligatoire (29/11/2026) : « 0 » tapé est une RÉPONSE (« pas aujourd'hui »), il reste
+  // « 0 » au lieu de redevenir vide — sinon impossible de répondre à ce qui est exigé.
+  // Les autres produits gardent l'ancien comportement (0 = case vidée).
+  const zeroEstReponse = (produit: Produit) => estObligatoire(produit.nom, PREVISIONS_OBLIGATOIRES);
   const definirHabituel = (produit: Produit, saisieBrute: string) => {
     const chiffres = saisieBrute.replace(/[^0-9]/g, '');
     const total = (chiffres === '' ? 0 : Number(chiffres)) + partCommandee(produit.id);
-    saisie.definir(produit.id, total > 0 ? String(total) : '');
+    saisie.definir(produit.id, total > 0 || (chiffres !== '' && zeroEstReponse(produit)) ? String(total) : '');
   };
   const plateauxAffiches = (produit: Produit, parPlateau: number) => {
     const brut = saisie.valeurs[produit.id] ?? '';
@@ -123,7 +129,7 @@ export default function SaisiePrevisions() {
       return;
     }
     const pieces = piecesDePlateaux(Number(chiffres), parPlateau) + commandees;
-    saisie.definir(produit.id, pieces > 0 ? String(pieces) : '');
+    saisie.definir(produit.id, pieces > 0 || zeroEstReponse(produit) ? String(pieces) : '');
   };
 
   /*

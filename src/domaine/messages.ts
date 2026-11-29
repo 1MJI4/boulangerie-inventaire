@@ -83,6 +83,8 @@ export type ParametresMessages = {
   /** `produit` absent quand le refus vient de la base. */
   ERR_NB_SYMBOLES_MANQUANT: { produit?: string };
   ERR_GOUT_MANQUANT: { produit: string; objet: string; etage: number | null };
+  /** Prévisions du fournil : produits obligatoires sans quantité (29/11/2026). `noms` : dans l'ordre de l'écran. */
+  ERR_PREVISION_OBLIGATOIRE: { noms: readonly string[] };
   /** R73 — burger sans viande, ou viande hors de la liste. `viandes` : la liste, dans l'ordre de la donnée. */
   ERR_VIANDE_MANQUANTE: { produit: string; viandes: readonly string[]; objet?: 'viande' | 'sorte' };
   /** R70 — goût autre que le goût par défaut (Crème fraîche → Vanille) sans le code du manager. */
@@ -522,6 +524,15 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
       `Choisissez ${p.objet} ${p.etage !== null ? `de l’étage ${p.etage} ` : ''}pour « ${p.produit} ». ` +
       `Si le client hésite : « au choix du pâtissier ».`,
     correction: () => 'Au choix du pâtissier',
+  },
+  ERR_PREVISION_OBLIGATOIRE: {
+    niveau: 'bloquant',
+    cas: 'Prévisions du fournil : un produit obligatoire (viennoiserie de la feuille pâtissier, coques croquantes) n’a pas de quantité (29/11/2026).',
+    message: (p) =>
+      p.noms.length === 1
+        ? `Il manque la quantité de « ${p.noms[0]} ». Tapez le nombre voulu, ou 0 s’il n’y en a pas aujourd’hui.`
+        : `Il manque la quantité de ${p.noms.length} produits : ${p.noms.join(', ')}. Tapez le nombre voulu, ou 0 s’il n’y en a pas aujourd’hui.`,
+    correction: () => 'Aller au premier produit',
   },
   ERR_VIANDE_MANQUANTE: {
     niveau: 'bloquant',

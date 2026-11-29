@@ -21,6 +21,8 @@ import { DESCRIPTION_POSTE, LIBELLE_POSTE, POSTES, estPoste, type Poste } from '
 import { enPlateaux, formaterPlateaux, sePlanifieEnPlateaux } from '@/domaine/plateaux';
 import { formaterDerives, preremplirCommandes, totalAProduire } from '@/domaine/commandesFournil';
 import { construireFeuille } from '@/domaine/feuillePrevisions';
+import { estObligatoire, previsionsManquantes } from '@/domaine/previsionsObligatoires';
+import { PREVISIONS_OBLIGATOIRES } from '@/lib/inventaire/previsionsObligatoires';
 import type { FeuillePrevisions } from '@/domaine/feuillePrevisions';
 import { FenetreImpressionFeuille } from '@/components/FenetreImpressionFeuille';
 import type { PartCommandeeJournee, PartFournil } from '@/lib/serveur/partCommandee';
@@ -111,6 +113,7 @@ export default function Fournil() {
   const [enCours, setEnCours] = useState<Set<number>>(new Set());
   const [actualiseA, setActualiseA] = useState<Date | null>(null);
   const [nouveautes, setNouveautes] = useState<Set<number>>(new Set());
+  const [manquants, setManquants] = useState<string[]>([]);
 
   // R72 — détail des commandes clients par produit et phrase du plateau en plus.
   const [part, setPart] = useState<PartCommandeeJournee | null>(null);
@@ -129,6 +132,31 @@ export default function Fournil() {
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
         if (partLue) setPart(partLue);
+        // Produits obligatoires que le manager n'a pas encore saisis (« 0 » compte comme saisi).
+        // Lecture facultative : si elle échoue, la feuille s'affiche quand même.
+        void Promise.all([
+          fetch(`/api/produits?poste=${poste}`).then((r) => (r.ok ? r.json() : null)),
+          fetch(`/api/inventaires?date=${date}&poste=${poste}`).then((r) => (r.ok ? r.json() : null)),
+          fetch('/api/reglages/previsions').then((r) => (r.ok ? r.json() : null)),
+        ])
+          .then(([prods, saisies, regl]: [
+            { id: number; nom: string; categorie: string }[] | null,
+            { produitId: number; quantitePrevue: number | null }[] | null,
+            { masques?: string[] } | null,
+          ]) => {
+            if (!Array.isArray(prods) || !Array.isArray(saisies)) return;
+            const masques = Array.isArray(regl?.masques) ? regl.masques : [];
+            const valeurs: Record<string, string> = {};
+            for (const s of saisies) valeurs[s.produitId] = s.quantitePrevue == null ? '' : String(s.quantitePrevue);
+            setManquants(
+              previsionsManquantes(
+                prods.filter((p) => !masques.includes(p.categorie)),
+                valeurs,
+                PREVISIONS_OBLIGATOIRES,
+              ).map((p) => p.nom),
+            );
+          })
+          .catch(() => {});
         const reponse = await fetch(`/api/inventaires?date=${date}&poste=${poste}&avecPrevision=1`);
         if (!reponse.ok) throw new Error('chargement impossible');
         const donnees: LigneFournil[] = await reponse.json();
@@ -235,6 +263,7 @@ export default function Fournil() {
     const feuille = construireFeuille({
       titre: `Feuille ${LIBELLE_POSTE[poste].toLowerCase()}`,
       dateLongue: formatDateLong(date),
+      manquants,
       sections: parCategorie.map(([categorie, liste]) => ({
         titre: categorie,
         lignes: liste.map((l) => ({
@@ -332,6 +361,13 @@ export default function Fournil() {
             : 'actualiser'}
         </button>
       </div>
+
+      {manquants.length > 0 ? (
+        // Une seule ligne sobre, à côté des boutons d'impression (pas de bandeau).
+        <p className="mb-4 text-sm text-attention text-pretty">
+          <span className="font-semibold">Pas encore saisi par le manager :</span> {manquants.join(', ')}
+        </p>
+      ) : null}
 
       {nouveautes.size > 0 ? (
         <div className="sans-impression mb-4">
@@ -441,7 +477,11 @@ export default function Fournil() {
 
                       <span
                         className={`min-w-0 flex-1 truncate text-lg ${
-                          fait ? 'text-ink-3 line-through' : 'text-ink'
+                          fait
+                            ? 'text-ink-3 line-through'
+                            : estObligatoire(ligne.produit.nom, PREVISIONS_OBLIGATOIRES)
+                              ? 'text-accent' // obligatoire : juste la couleur du nom, rien de plus
+                              : 'text-ink'
                         }`}
                       >
                         {ligne.produit.nom}
