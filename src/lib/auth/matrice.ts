@@ -124,6 +124,21 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     POST: { role: 'tablette', action: 'créer un brouillon de commande' },
     PATCH: { role: 'tablette', action: 'modifier un brouillon de commande' },
   },
+  // Photos des clients (29/11/2026). La tablette ouvre le dépôt et lit les photos ;
+  // le client, lui, n'a pas de session : il passe par la route à jeton ci-dessous.
+  'src/app/api/photos-client/route.ts': {
+    POST: { role: 'tablette', action: 'recevoir la photo d’un client' },
+    GET: { role: 'tablette', action: 'voir les photos des clients' },
+    DELETE: { role: 'tablette', action: 'retirer la photo d’un client' },
+  },
+  'src/app/api/photos-client/[id]/route.ts': {
+    GET: { role: 'tablette', action: 'voir la photo d’un client' },
+  },
+  // Dépôt public : authentifié par le jeton de l'adresse (comme l'imprimante par sa clé).
+  'src/app/api/photo-client/[cle]/route.ts': {
+    GET: { role: 'cle', action: 'ouvrir le dépôt de photo' },
+    POST: { role: 'cle', action: 'déposer une photo' },
+  },
   'src/app/api/impression/route.ts': {
     GET: { role: 'tablette', action: "suivre l'impression" },
     POST: { role: 'tablette', action: 'imprimer une commande' },

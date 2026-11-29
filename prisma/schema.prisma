@@ -394,6 +394,8 @@ model Commande {
 
   lignes     LigneCommande[]
   evenements EvenementCommande[]
+  // Photos envoyees par le client depuis son telephone (29/11/2026).
+  depotsPhotos DepotPhoto[]
 
   @@unique([annee, sequence])
   @@index([retraitLe])
@@ -818,4 +820,36 @@ model ComptageStock {
 
   @@unique([articleId, journee])
   @@index([journee])
+}
+
+// ============================================================================
+//  PHOTOS DES CLIENTS (proprietaire, 29/11/2026)
+//  La tablette ouvre un « depot » : QR code au comptoir ou lien a envoyer. Le
+//  client y depose sa photo depuis son telephone ; elle arrive dans la commande.
+//  Le jeton du lien n'est JAMAIS garde en clair : seulement son empreinte.
+//  `commandeId` NULL tant que la commande n'est pas validee (depot ouvert
+//  pendant la prise de commande). Effacees une semaine apres le retrait
+//  (src/domaine/photosClient.ts) : lignes ET fichiers.
+// ============================================================================
+model DepotPhoto {
+  id         Int       @id @default(autoincrement())
+  empreinte  String    @unique // SHA-256 du jeton du lien public
+  expireLe   DateTime // apres cet instant, le lien n'accepte plus rien
+  creeLe     DateTime  @default(now())
+  commandeId Int?
+  commande   Commande? @relation(fields: [commandeId], references: [id], onDelete: Cascade)
+  photos     PhotoClient[]
+
+  @@index([commandeId])
+  @@index([creeLe])
+}
+
+// Fichier sur disque : DOSSIER_PHOTOS_MODELES/clients/<id>.jpg
+model PhotoClient {
+  id      Int        @id @default(autoincrement())
+  depotId Int
+  depot   DepotPhoto @relation(fields: [depotId], references: [id], onDelete: Cascade)
+  recueLe DateTime   @default(now())
+
+  @@index([depotId])
 }

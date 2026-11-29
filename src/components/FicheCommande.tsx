@@ -31,6 +31,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ListeSignalements, type SignalementAffichable } from '@/components/signalement';
 import { echecReseau, lireReponse } from '@/components/commande/modele';
+import { PhotosClient } from '@/components/commande/DepotPhotoClient';
 import { sortieDe } from '@/components/commande/sorties';
 import { EtiquetteType, Pastille, PastilleStatut } from '@/components/fiche/ElementsCommande';
 import {
@@ -409,6 +410,10 @@ function Contenu({
             ) : null}
           </Groupe>
         ) : null}
+
+        {/* Photo envoyée par le client depuis son téléphone (QR code ou lien) : visible ici,
+            à ouvrir en grand pour l'imprimer sur le gâteau. */}
+        <PhotosClient key={commande.id} titre="Photo du client" commandeId={commande.id} lectureSeule={!vivante} className="mt-5" />
 
         {commande.remarques?.trim() ? (
           <Groupe titre="Remarques">

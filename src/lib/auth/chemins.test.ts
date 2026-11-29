@@ -12,6 +12,8 @@ test('exceptions explicites : connexion, statiques, imprimante', () => {
     '/icone-192.png',
     '/manifest.webmanifest',
     '/api/cloudprnt/une-cle',
+    '/photo/0123456789abcdef0123456789abcdef',
+    '/api/photo-client/0123456789abcdef0123456789abcdef',
   ]) {
     assert.equal(estCheminPublic(c), true, c);
   }
@@ -30,6 +32,10 @@ test('tout le reste est protégé par défaut', () => {
     '/api/impression',
     '/api/gestion',
     '/api/cloudprnt',
+    '/photo',
+    '/api/photo-client',
+    '/api/photos-client',
+    '/api/photos-client/12',
     '/api/nouvelle-route-oubliee',
     '/dossier/fichier.png',
     '/api/fichier.png',

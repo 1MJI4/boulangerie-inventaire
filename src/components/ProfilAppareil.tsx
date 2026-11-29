@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { useMemoireLocale } from '@/lib/memoireLocale';
+import { usePathname } from 'next/navigation';
 import { DEFINITIONS, PROFILS, estProfil, type Profil } from '@/lib/profils';
+import { estPageCliente } from '@/lib/auth/chemins';
 
 type ContexteProfil = {
   profil: Profil | null;
@@ -26,6 +28,8 @@ export function FournisseurProfil({ children }: { children: React.ReactNode }) {
     null
   );
   const [selecteurOuvert, setSelecteurOuvert] = useState(false);
+  // Page ouverte par un client sur son téléphone : jamais de « À qui sert cette tablette ? ».
+  const pageCliente = estPageCliente(usePathname());
 
   const profil = estProfil(brut) ? brut : null;
 
@@ -46,7 +50,7 @@ export function FournisseurProfil({ children }: { children: React.ReactNode }) {
     <Contexte.Provider value={valeur}>
       {children}
       {/* Premier démarrage : on demande à qui sert cette tablette. */}
-      {prete && (profil === null || selecteurOuvert) ? (
+      {prete && !pageCliente && (profil === null || selecteurOuvert) ? (
         <SelecteurProfil
           profilActuel={profil}
           onChoisir={definir}

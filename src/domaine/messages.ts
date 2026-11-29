@@ -135,6 +135,10 @@ export type ParametresMessages = {
   ERR_FORMAT_PHOTO: Record<string, never>;
   /** Galerie : image trop lourde. `maxMo` : poids maximal en Mo, fourni par l'appelant. */
   ERR_PHOTO_TROP_LOURDE: { maxMo: number };
+  /** Photo du client : lien ou QR code refermé (ou inconnu). Lu par le CLIENT, sur son téléphone. */
+  ERR_LIEN_PHOTO_EXPIRE: Record<string, never>;
+  /** Photo du client : le dépôt a déjà reçu son maximum de photos. */
+  ERR_TROP_DE_PHOTOS: { max: number };
   /** Galerie : photo retirée de la galerie par le manager, demandée sur une nouvelle ligne. */
   ERR_PHOTO_MASQUEE: { photo: string };
   /** Libellés de statut en clair (« Remise au client »…). */
@@ -720,6 +724,18 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     message: (p) =>
       `Photo trop lourde (plus de ${p.maxMo}\u00A0Mo)\u00A0: reprenez-la avec l’appareil photo de la tablette ou faites une capture d’écran.`,
     correction: () => 'Choisir une autre photo',
+  },
+  ERR_LIEN_PHOTO_EXPIRE: {
+    niveau: 'bloquant',
+    cas: 'Photo du client : le lien ou le QR code est refermé (30 minutes au comptoir, 48 heures par message) ou n’existe pas.',
+    message: () => 'Ce lien n’est plus valable. Demandez un nouveau code au magasin, s’il vous plaît.',
+    autreSortie: 'Demander un nouveau code au magasin',
+  },
+  ERR_TROP_DE_PHOTOS: {
+    niveau: 'bloquant',
+    cas: 'Photo du client : le maximum de photos par envoi est atteint.',
+    message: (p) => `${p.max} photos au plus par envoi\u00A0: le magasin a déjà reçu les vôtres.`,
+    autreSortie: 'Demander au magasin de retirer une photo',
   },
   ERR_PHOTO_MASQUEE: {
     niveau: 'bloquant',

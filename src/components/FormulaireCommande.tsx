@@ -25,6 +25,7 @@
 // Toucher un produit = +1 (5 touchers = 5) ; sous le minimum, la ligne est
 // refusée à la saisie avec « Passer à N » — jamais pré-remplie en silence.
 
+import { PhotosClient } from '@/components/commande/DepotPhotoClient';
 import { useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -345,6 +346,8 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   // Écriture et photo à imprimer : sur chaque ligne gâteau (lot 2, 28/10/2026).
   // La photo d'exemple envoyée sur WhatsApp reste au niveau de la commande.
   const [photoWhatsapp, setPhotoWhatsapp] = useState(commande?.photoWhatsapp ?? false);
+  // Photos déposées par le client (QR code ou lien) avant que la commande existe : jointes à l'envoi.
+  const [depotsPhotos, setDepotsPhotos] = useState<number[]>([]);
   const [demandeInhabituelle, setDemandeInhabituelle] = useState(commande?.demandeInhabituelle ?? false);
   // Zone « dessin, précisions » sur les bons internes : seulement si demandée
   // (21/10/2026). Ancienne commande sans le champ : non.
@@ -1292,6 +1295,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         accordSansAcompte,
         // Écriture et photo à imprimer : dans chaque ligne (`saisie.lignes`, lot 2).
         photoWhatsapp,
+        depotsPhotos,
         demandeInhabituelle,
         zoneDessin,
         remarques: remarques || null,
@@ -2072,6 +2076,16 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
           Photo WhatsApp
         </button>
       </div>
+      {/* La photo du client arrive dans la commande (QR code au comptoir, lien pour une commande à
+          distance). Brouillon WhatsApp : la photo se demande ensuite, depuis la fiche de la commande. */}
+      {brouillon ? null : (
+        <PhotosClient
+          className="mt-3"
+          commandeId={commande?.id}
+          depots={depotsPhotos}
+          onDepotCree={(id) => setDepotsPhotos((d) => [...d, id])}
+        />
+      )}
       {rendre(signauxInhabituelle)}
     </div>
   );

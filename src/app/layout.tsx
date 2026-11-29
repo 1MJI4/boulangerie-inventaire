@@ -1,10 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { BarreNavigation } from '@/components/BarreNavigation';
-import { BarreOnglets } from '@/components/BarreOnglets';
-import { GardienProfil } from '@/components/GardienProfil';
-import { Alertes } from '@/components/alertes/Alertes';
+import { Coquille } from '@/components/Coquille';
 import { FournisseurProfil } from '@/components/ProfilAppareil';
-import { SuiviImpression } from '@/components/SuiviImpression';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -39,13 +35,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="fr">
       <body className="min-h-screen antialiased">
         <FournisseurProfil>
-          <BarreNavigation />
-          <main className="mx-auto max-w-5xl px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4 sm:pt-8">
-            <GardienProfil>{children}</GardienProfil>
-          </main>
-          <BarreOnglets />
-          <SuiviImpression />
-          <Alertes />
+          <Coquille>{children}</Coquille>
         </FournisseurProfil>
       </body>
     </html>

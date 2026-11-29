@@ -127,6 +127,8 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_BON_ILLISIBLE: {},
   ERR_FORMAT_PHOTO: {},
   ERR_PHOTO_TROP_LOURDE: { maxMo: 10 },
+  ERR_LIEN_PHOTO_EXPIRE: {},
+  ERR_TROP_DE_PHOTOS: { max: 6 },
   ERR_PHOTO_MASQUEE: { photo: 'G019' },
   ERR_IMPRESSION_NON_ENVOYEE: {},
   ERR_FEUILLE_NON_ENVOYEE: {},

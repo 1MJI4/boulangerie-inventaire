@@ -654,3 +654,15 @@ l'avez pas confirmé ici.
 119. **Faut-il le code du manager pour cocher les commandes retirées ?** *(en attendant : non,
      comme pour les brouillons — les cases n'apparaissent que sur le profil Manager, et
      l'historique de la commande écrit « Cochée par le manager depuis la liste, sans décompte ».)*
+
+### Photo du client dans la commande (29/11/2026)
+
+120. **« Effacer la photo après une semaine » : une semaine après quoi ?** *(en attendant : une
+     semaine après le jour de RETRAIT de la commande — pour qu'une photo ne disparaisse pas
+     avant que le gâteau soit fait. Une photo jamais rattachée à une commande est effacée une
+     semaine après sa réception.)*
+121. **Les sauvegardes du serveur gardent 30 jours de copies** : une photo effacée après une
+     semaine reste donc dans les copies de sauvegarde jusqu'à leur rotation. *(en attendant :
+     laissé ainsi ; dites-le si les photos des clients doivent être exclues des sauvegardes.)*
+122. **Faut-il écrire sur le bon du pâtissier qu'une photo du client est dans l'application ?**
+     *(en attendant : non — la photo se voit sur la fiche de la commande.)*

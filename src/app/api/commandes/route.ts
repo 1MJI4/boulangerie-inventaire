@@ -45,6 +45,8 @@ import { dateDuJour } from '@/lib/dateProduction';
 import { LIMITEURS_GERANT, verifierCode } from '@/lib/auth/codes';
 import { adresseClient, lireConfiguration } from '@/lib/auth/config';
 import { exigerRole, gerantActif } from '@/lib/auth/garde';
+import { limiteEffacementPhotos } from '@/domaine/photosClient';
+import { dossierClients, retirerPhotoClient } from '@/lib/photosClientDisque';
 import { nomDeclare } from '@/lib/auth/identite';
 import { controlerCommande, type CommandeSaisie, type LigneSaisie } from '@/domaine/commande';
 import {
@@ -733,6 +735,7 @@ export async function POST(request: Request) {
       });
     }));
 
+    await rattacherDepotsPhotos(corps.depotsPhotos, commande.id, route);
     // R72 : la commande augmente ce que le fournil doit sortir ce jour-là.
     if (!rejoue) await recalculerApresCommande([jourIso(commande.retraitLe)], route);
     // Le manager est prévenu sur ses appareils (21/11/2026) ; sans attente, sans jamais gêner la vente.
@@ -745,6 +748,25 @@ export async function POST(request: Request) {
   } catch (error) {
     const { corps, statut } = traiterErreur(error, route);
     return NextResponse.json(corps, { status: statut });
+  }
+}
+
+/**
+ * Photos du client reçues PENDANT la prise de commande : les dépôts ouverts par
+ * la tablette sont rattachés à la commande une fois celle-ci enregistrée. Un
+ * dépôt déjà rattaché ailleurs n'est jamais repris. Jamais bloquant : une
+ * commande validée ne se perd pas pour une photo.
+ */
+async function rattacherDepotsPhotos(recus: unknown, commandeId: number, route: string) {
+  const ids = (Array.isArray(recus) ? recus : [])
+    .map((v) => Number(v))
+    .filter((n) => Number.isSafeInteger(n) && n > 0)
+    .slice(0, 20);
+  if (ids.length === 0) return;
+  try {
+    await prisma.depotPhoto.updateMany({ where: { id: { in: ids }, commandeId: null }, data: { commandeId } });
+  } catch (error) {
+    traiterErreur(error, route);
   }
 }
 
@@ -1133,6 +1155,7 @@ export async function PATCH(request: Request) {
       });
     }));
 
+    if (action === 'modification') await rattacherDepotsPhotos(corps.depotsPhotos, id, route);
     if (rejoue) return dejaRecue(commande);
     // R72 : lignes, date de retrait ou annulation changent la part du fournil —
     // on recompte l'ancienne journée et la nouvelle.
@@ -1178,7 +1201,27 @@ export async function PUT(request: Request) {
       data: { client: MENTION_ANONYME, telephone: '', vendeur: '', anonymiseeLe: new Date() },
     });
 
-    return NextResponse.json({ archivees: archivees.count, anonymisees: anonymisees.count });
+    // Photos des clients : effacées une semaine après le retrait (ou après leur
+    // réception, si elles n'ont jamais été rattachées à une commande). Lignes ET fichiers.
+    const limitePhotos = new Date(`${limiteEffacementPhotos(aujourdhui)}T00:00:00Z`);
+    const depotsPerimes = await prisma.depotPhoto.findMany({
+      where: { OR: [{ commandeId: null, creeLe: { lt: limitePhotos } }, { commande: { retraitLe: { lt: limitePhotos } } }] },
+      select: { id: true, photos: { select: { id: true } } },
+      take: 200,
+    });
+    let photosEffacees = 0;
+    const dossier = dossierClients();
+    if (depotsPerimes.length > 0 && dossier.ok) {
+      for (const depot of depotsPerimes) {
+        for (const photo of depot.photos) {
+          await retirerPhotoClient(dossier.donnees, photo.id);
+          photosEffacees += 1;
+        }
+      }
+      await prisma.depotPhoto.deleteMany({ where: { id: { in: depotsPerimes.map((d) => d.id) } } });
+    }
+
+    return NextResponse.json({ archivees: archivees.count, anonymisees: anonymisees.count, photosEffacees });
   } catch (error) {
     const { corps, statut } = traiterErreur(error, 'PUT /api/commandes');
     return NextResponse.json(corps, { status: statut });
