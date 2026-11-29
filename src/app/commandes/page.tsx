@@ -74,6 +74,10 @@ function EcranCommandes() {
   const [joursFermes, setJoursFermes] = useState<JourFerme[]>([]);
   // En retard dès l'heure de retrait passée, rouge à 19h (29/10/2026) : l'écran suit l'heure.
   const { minutes } = useMaintenant();
+  // Manager (29/11/2026) : cocher les commandes déjà retirées, puis un seul bouton en bas.
+  const [cochees, setCochees] = useState<ReadonlySet<number>>(new Set());
+  const [envoiCochees, setEnvoiCochees] = useState(false);
+  const [bilanCochees, setBilanCochees] = useState<{ faites: number; refus: string[] } | null>(null);
 
   const charger = useCallback(async () => {
     try {
@@ -127,6 +131,47 @@ function EcranCommandes() {
     await charger();
     if (vue === 'annulees') await chargerAnnulees();
   }, [charger, chargerAnnulees, vue]);
+
+  const basculerCoche = (id: number) => {
+    setBilanCochees(null);
+    setCochees((avant) => {
+      const apres = new Set(avant);
+      if (apres.has(id)) apres.delete(id);
+      else apres.add(id);
+      return apres;
+    });
+  };
+
+  /** Une demande par commande : un refus (déjà annulée ailleurs…) n'arrête pas les autres. */
+  const marquerRetirees = async () => {
+    if (envoiCochees) return;
+    setEnvoiCochees(true);
+    const refus: string[] = [];
+    let faites = 0;
+    const restantes = new Set(cochees);
+    for (const c of (commandes ?? []).filter((x) => cochees.has(x.id))) {
+      try {
+        const r = await lireReponse<CommandeApi>(
+          await fetch('/api/commandes', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: c.id, action: 'remise', parManager: true, auteur: 'Manager' }),
+          }),
+        );
+        if (r.ok) {
+          faites += 1;
+          restantes.delete(c.id);
+        } else refus.push(`n° ${c.numero} (${c.client}) : ${r.message}`);
+      } catch {
+        const e = echecReseau();
+        refus.push(`n° ${c.numero} (${c.client}) : ${e.ok ? 'pas enregistrée' : e.message}`);
+      }
+    }
+    setCochees(restantes);
+    setBilanCochees({ faites, refus });
+    setEnvoiCochees(false);
+    await charger();
+  };
 
   useEffect(() => {
     let annule = false;
@@ -424,6 +469,8 @@ function EcranCommandes() {
               minutes={minutes}
               avecDate={g.cle !== 'duJour'}
               onOuvrir={(c) => setOuverteId(c.id)}
+              cochees={profil === 'manager' ? cochees : null}
+              onCocher={basculerCoche}
             />
           ))}
           {jourChoisi && filtre === null && GROUPES.every((g) => groupes[g.cle].length === 0) ? (
@@ -454,6 +501,69 @@ function EcranCommandes() {
         </p>
       ) : null}
 
+      {profil === 'manager' && vue === 'enCours' && (cochees.size > 0 || bilanCochees) ? (
+        // Au premier plan, au-dessus de la barre d'onglets : la réponse au geste est là où l'on regarde.
+        <div
+          role="status"
+          className="sans-impression fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-1/2 z-20 w-[min(calc(100%-1.5rem),28rem)] -translate-x-1/2 rounded-3xl bg-surface p-3 shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
+        >
+          {bilanCochees ? (
+            <div className="mb-2 px-1 text-[15px] text-ink">
+              {bilanCochees.faites > 0 ? (
+                <p className="font-semibold">
+                  {bilanCochees.faites} {bilanCochees.faites > 1 ? 'commandes marquées retirées' : 'commande marquée retirée'}.
+                </p>
+              ) : null}
+              {bilanCochees.refus.length > 0 ? (
+                <>
+                  <p className="mt-1 font-semibold text-bloquant">Pas enregistré :</p>
+                  <ul className="mt-0.5 space-y-0.5 text-ink-2">
+                    {bilanCochees.refus.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+          {cochees.size > 0 ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCochees(new Set());
+                  setBilanCochees(null);
+                }}
+                disabled={envoiCochees}
+                className="min-h-12 rounded-2xl bg-segment-fond px-4 text-base font-semibold text-ink disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => void marquerRetirees()}
+                disabled={envoiCochees}
+                className="min-h-12 min-w-0 flex-1 rounded-2xl bg-accent px-4 text-base font-semibold text-accent-texte disabled:opacity-50"
+              >
+                {envoiCochees
+                  ? 'Enregistrement…'
+                  : bilanCochees?.refus.length
+                    ? `Réessayer · ${cochees.size}`
+                    : `Marquer ${cochees.size} retirée${cochees.size > 1 ? 's' : ''}`}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setBilanCochees(null)}
+              className="min-h-12 w-full rounded-2xl bg-segment-fond px-4 text-base font-semibold text-ink"
+            >
+              C’est noté
+            </button>
+          )}
+        </div>
+      ) : null}
+
       <FicheCommande commande={ouverte} onFermer={() => setOuverteId(null)} onChange={recharger} />
     </>
   );
@@ -476,7 +586,12 @@ function Groupe({
   minutes,
   avecDate,
   onOuvrir,
+  cochees,
+  onCocher,
 }: {
+  /** Manager : commandes cochées « retirées » ; null → pas de case (vendeur). */
+  cochees: ReadonlySet<number> | null;
+  onCocher: (id: number) => void;
   titre: string;
   commandes: Commande[];
   aujourdhui: string;
@@ -502,6 +617,12 @@ function Groupe({
             avecDate={avecDate}
             avecStatut
             onOuvrir={onOuvrir}
+            // Seule une commande dont le bon est sorti se coche (même règle que le serveur).
+            coche={
+              cochees && commande.statut === 'imprimee'
+                ? { cochee: cochees.has(commande.id), onBasculer: () => onCocher(commande.id) }
+                : undefined
+            }
           />
         ))}
       </ListeGroupee>

@@ -265,6 +265,33 @@ export function validerTransitionStatut(
   return succes(vers);
 }
 
+/**
+ * Règle (propriétaire, 29/11/2026) : le manager coche, depuis sa liste, les
+ * commandes déjà parties — sans refaire le décompte article par article (R58),
+ * qui se fait devant le client et n'a plus de sens après coup.
+ * Niveaux :
+ *  1. pas le manager → BLOQUANT ERR_DROIT_INSUFFISANT : un vendeur passe par la
+ *     fiche et son décompte ;
+ *  2. commande pas « imprimée » (bon jamais sorti, déjà retirée, annulée) →
+ *     BLOQUANT ERR_STATUT_INCOHERENT, comme toute autre transition.
+ * N'interdit pas : cocher plusieurs commandes à la suite.
+ */
+// HYPOTHÈSE À VALIDER : une commande dont le bon n'a jamais été imprimé ne se
+// coche pas d'un geste (le plus sûr) — voir docs/QUESTIONS-GERANT.md.
+export function validerRemiseParManager(statut: StatutCommande, parManager: boolean, champ = 'statut'): Resultat<StatutCommande> {
+  if (!parManager) {
+    return signaler('ERR_DROIT_INSUFFISANT', { action: 'cocher une commande retirée sans décompte', role: 'manager' }, { champ: 'manager' });
+  }
+  if (!TRANSITIONS[statut]?.includes('remise')) {
+    return signaler(
+      'ERR_STATUT_INCOHERENT',
+      { de: LIBELLE_STATUT[statut] ?? String(statut), vers: LIBELLE_STATUT.remise },
+      { champ, valeurProposee: statut },
+    );
+  }
+  return succes('remise');
+}
+
 /** Libellé du champ « motif » d'une annulation (clé de la consigne « Indiquez pourquoi… »). */
 const CHAMP_MOTIF_ANNULATION = 'motif de l’annulation';
 

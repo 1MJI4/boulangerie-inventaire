@@ -19,7 +19,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Produit } from '@/lib/useSaisieJournee';
 import type { Unite } from '@/domaine/types';
 
-const CLE_AIDE_VUE = 'boulangerie:aide-pas-sorti:vue';
+// « v2 » (29/11/2026) : l'explication annonce aussi « Produit absent de la liste » ;
+// les appareils qui avaient vu la première la revoient une fois.
+const CLE_AIDE_VUE = 'boulangerie:aide-comptage:v2';
 
 /** Vrai tant que l'explication n'a jamais été fermée sur cet appareil. */
 export function aidePasSortiJamaisVue(): boolean {
@@ -67,11 +69,12 @@ export function AidePasSorti({ ouverte, onFermer }: { ouverte: boolean; onFermer
   };
   return (
     <dialog ref={ref} aria-labelledby="aide-pas-sorti-titre" onClose={fermer} className={CADRE_FENETRE}>
-      <div className="rounded-3xl bg-surface p-5 shadow-xl">
+      <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl bg-surface p-5 shadow-xl">
         <h2 id="aide-pas-sorti-titre" className="text-xl font-semibold text-ink">
-          Nouveau : le bouton « Pas sorti »
+          Deux nouveautés au comptage
         </h2>
-        <p className="mt-2 text-base text-ink-2">Quand il n’y a rien en rayon, il y a deux cas. Dites lequel :</p>
+        <h3 className="mt-3 text-base font-semibold text-ink">1. Le bouton « Pas sorti »</h3>
+        <p className="mt-1 text-base text-ink-2">Quand il n’y a rien en rayon, il y a deux cas. Dites lequel :</p>
         <dl className="mt-3 space-y-2">
           <div className="rounded-2xl bg-surface-2 p-3">
             <dt className="text-base font-semibold text-ink">Plus rien · 0</dt>
@@ -85,6 +88,11 @@ export function AidePasSorti({ ouverte, onFermer }: { ouverte: boolean; onFermer
         <p className="mt-3 text-[15px] text-ink-2">
           Ça aide le manager à savoir quoi produire : un produit tout vendu, il en faut peut-être plus ; un produit pas
           sorti, non.
+        </p>
+        <h3 className="mt-4 text-base font-semibold text-ink">2. Un produit qui n’est pas dans la liste ?</h3>
+        <p className="mt-1 text-[15px] text-ink-2">
+          Touchez <span className="font-semibold text-ink">« + Produit absent de la liste »</span>, écrivez son nom et
+          comptez-le tout de suite. Le manager est prévenu et le range dans son rayon.
         </p>
         <button type="button" onClick={fermer} className={`mt-4 ${BOUTON_PRINCIPAL}`}>
           Compris

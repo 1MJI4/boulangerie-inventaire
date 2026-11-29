@@ -103,7 +103,13 @@ export function CelluleCommande({
   minutes,
   avecDate = false,
   avecStatut = false,
+  coche,
 }: {
+  /**
+   * Case « retirée » du manager (29/11/2026), à gauche de la cellule : cochée, la
+   * commande attend le bouton du bas. Absente → la cellule reste comme avant.
+   */
+  coche?: { cochee: boolean; onBasculer: () => void };
   commande: Commande;
   onOuvrir: (c: Commande) => void;
   types?: TypeCommande[];
@@ -121,12 +127,31 @@ export function CelluleCommande({
       : niveauRetard(commande.retraitLe, commande.retraitHeure, { date: aujourdhui, minutes });
   const date = formatDateRelative(commande.retraitLe, aujourdhui);
   return (
-    <li>
+    <li className={`flex items-stretch ${coche?.cochee ? 'bg-ok-doux' : ''}`}>
+      {coche ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={coche.cochee}
+          aria-label={`Commande n° ${commande.numero}, ${commande.client} : retirée par le client`}
+          onClick={coche.onBasculer}
+          className="flex w-14 shrink-0 items-center justify-center active:bg-surface-2"
+        >
+          <span
+            aria-hidden
+            className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-lg font-bold leading-none ${
+              coche.cochee ? 'border-transparent bg-ok text-white' : 'border-line-fort text-transparent'
+            }`}
+          >
+            ✓
+          </span>
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={() => onOuvrir(commande)}
         aria-haspopup="dialog"
-        className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-surface-2 active:bg-surface-2"
+        className={`flex min-w-0 flex-1 items-start gap-3 py-3 pr-4 text-left hover:bg-surface-2 active:bg-surface-2 ${coche ? 'pl-1' : 'pl-4'}`}
       >
         <span className="w-16 shrink-0 pt-px">
           <span

@@ -52,6 +52,7 @@ import {
   validerChampObligatoire,
   validerModification,
   validerTelephone,
+  validerRemiseParManager,
   validerTransitionStatut,
   type StatutCommande,
 } from '@/domaine/coherence';
@@ -823,6 +824,18 @@ export async function PATCH(request: Request) {
       }
 
       case 'remise': {
+        // Coché par le manager depuis sa liste (propriétaire, 29/11/2026) : la commande
+        // est déjà partie, pas de décompte. Comme les brouillons, c'est un écran du
+        // profil Manager : pas de code à chaque geste, mais l'historique le dit.
+        if (corps.parManager === true) {
+          const r = validerRemiseParManager(statut, true);
+          if (!r.ok) return refus(r, route);
+          donnees.statut = 'remise';
+          donnees.remiseLe = maintenant;
+          if (!existante.acompteRecuLe) donnees.acompteRecuLe = maintenant;
+          detail = 'Cochée par le manager depuis la liste, sans décompte';
+          break;
+        }
         // R58 : décompte des articles devant le client. On part des lignes EN BASE :
         // un article absent de la liste envoyée compte comme non remis.
         const recus = Array.isArray(corps.articles) ? (corps.articles as { id?: unknown; remis?: unknown }[]) : [];

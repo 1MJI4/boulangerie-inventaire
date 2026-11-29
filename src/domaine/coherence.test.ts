@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  validerRemiseParManager,
   controlerEcriture,
   reperesDoublons,
   telephonePlausible,
@@ -328,5 +329,22 @@ test('R68 annulation : acompte illisible (négatif, décimal, NaN) → ERR_SAISI
       assert.equal(r.code, 'ERR_SAISIE_INVALIDE');
       assert.equal(r.champ, 'acompte');
     }
+  }
+});
+
+test('manager : coche une commande imprimée comme retirée, sans décompte', () => {
+  const r = validerRemiseParManager('imprimee', true);
+  assert.ok(r.ok && r.donnees === 'remise');
+});
+
+test('manager : sans le profil manager, la coche rapide est refusée', () => {
+  const r = validerRemiseParManager('imprimee', false);
+  assert.ok(!r.ok && r.code === 'ERR_DROIT_INSUFFISANT');
+});
+
+test('manager : bon jamais imprimé, déjà retirée ou annulée ne se cochent pas', () => {
+  for (const statut of ['a_imprimer', 'remise', 'annulee'] as const) {
+    const r = validerRemiseParManager(statut, true);
+    assert.ok(!r.ok && r.code === 'ERR_STATUT_INCOHERENT', statut);
   }
 });

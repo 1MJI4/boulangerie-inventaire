@@ -645,3 +645,12 @@ l'avez pas confirmé ici.
      attendant : oui — dès qu'on change les produits, la date ou les montants d'une
      commande restée sans acompte, il faut saisir un acompte ou le code du gérant ; changer
      seulement le nom, le téléphone, l'heure ou une remarque reste possible sans rien.)*
+
+### Commandes cochées « retirées » par le manager (29/11/2026)
+
+118. **Une commande dont le bon n'a jamais été imprimé peut-elle être cochée « retirée » d'un
+     geste par le manager ?** *(en attendant : non — la case n'apparaît que sur les commandes
+     dont le bon est sorti ; pour les autres, il faut ouvrir la fiche.)*
+119. **Faut-il le code du manager pour cocher les commandes retirées ?** *(en attendant : non,
+     comme pour les brouillons — les cases n'apparaissent que sur le profil Manager, et
+     l'historique de la commande écrit « Cochée par le manager depuis la liste, sans décompte ».)*
