@@ -56,6 +56,14 @@ export type PropsPaveSaisieProduit = {
    * absent → pas de bouton (production : « rien produit » n'est pas un cas courant).
    */
   libelleZero?: string;
+  /**
+   * « Pas sorti » (propriétaire, 29/11/2026) : le produit n'a pas été fait / mis en
+   * rayon aujourd'hui. Un toucher, puis produit suivant — comme le zéro, mais
+   * l'application sait que ce n'est pas « tout vendu ». Absent → pas de bouton.
+   */
+  onPasSorti?: () => void;
+  /** Ouvre l'explication courte de « Pas sorti ». */
+  onAidePasSorti?: () => void;
 };
 
 const versNombre = (v: string): number | null => (v === '' ? null : Number(v));
@@ -72,6 +80,8 @@ export function PaveSaisieProduit({
   onFermer,
   onDernier,
   libelleZero,
+  onPasSorti,
+  onAidePasSorti,
 }: PropsPaveSaisieProduit) {
   const [ajout, setAjout] = useState<number | null>(null);
   const racine = useRef<HTMLDivElement>(null);
@@ -172,17 +182,43 @@ export function PaveSaisieProduit({
           onValider={valider}
         />
       )}
-      {libelleZero && !enAjout ? (
-        <button
-          type="button"
-          onClick={() => {
-            onChange('0');
-            avancer();
-          }}
-          className="mt-2 min-h-12 w-full rounded-2xl border-2 border-transparent bg-segment-fond text-base font-semibold text-ink active:bg-surface-2"
-        >
-          {libelleZero}
-        </button>
+      {(libelleZero || onPasSorti) && !enAjout ? (
+        <div className="mt-2 flex gap-2">
+          {libelleZero ? (
+            <button
+              type="button"
+              onClick={() => {
+                onChange('0');
+                avancer();
+              }}
+              className="min-h-12 min-w-0 flex-1 rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-base font-semibold text-ink active:bg-surface-2"
+            >
+              {libelleZero}
+            </button>
+          ) : null}
+          {onPasSorti ? (
+            <button
+              type="button"
+              onClick={() => {
+                onPasSorti();
+                avancer();
+              }}
+              className="min-h-12 min-w-0 flex-1 rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-base font-semibold text-ink active:bg-surface-2"
+            >
+              Pas sorti
+            </button>
+          ) : null}
+          {onPasSorti && onAidePasSorti ? (
+            <button
+              type="button"
+              onClick={onAidePasSorti}
+              aria-label="À quoi sert « Pas sorti » ?"
+              className="min-h-12 w-12 shrink-0 rounded-2xl bg-segment-fond text-base font-semibold text-ink-2 active:bg-surface-2"
+            >
+              ?
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {sousTitre ? <p className="mt-1.5 text-center text-sm text-ink-2">{sousTitre}</p> : null}
     </div>

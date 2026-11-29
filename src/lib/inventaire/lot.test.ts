@@ -132,3 +132,43 @@ test('LOI 10 : les fichiers d’inventaire n’importent jamais src/catalogue', 
     assert.doesNotMatch(source, /produitCatalogue/i, f);
   }
 });
+
+// --- « Pas sorti » (propriétaire, 29/11/2026) -------------------------------------------
+
+test('pas sorti : sans quantité, le reste vaut 0 et la ligne est marquée', () => {
+  const id = Number(PRODUITS[0].id);
+  const lot = preparerLot([{ produitId: id, unite: PRODUITS[0].unite, saisieId: 'geste-pas-sorti-1', pasSorti: true }], PRODUITS, JOUR);
+  assert.equal(lot.ok, true);
+  if (!lot.ok) return;
+  assert.equal(lot.lignes[0].valeurs.quantiteRestante, 0);
+  assert.equal(lot.lignes[0].pasSorti, true);
+});
+
+test('pas sorti : un comptage normal (0 compris) remet le signalement à faux', () => {
+  const id = Number(PRODUITS[0].id);
+  for (const quantiteRestante of [0, 5]) {
+    const lot = preparerLot([{ produitId: id, unite: PRODUITS[0].unite, quantiteRestante, pasSorti: false }], PRODUITS, JOUR);
+    assert.equal(lot.ok, true);
+    if (lot.ok) assert.equal(lot.lignes[0].pasSorti, false);
+  }
+});
+
+test('pas sorti : il reste des pièces → le produit est sorti, le signalement ne tient pas', () => {
+  const id = Number(PRODUITS[0].id);
+  const lot = preparerLot([{ produitId: id, unite: PRODUITS[0].unite, quantiteRestante: 4, pasSorti: true }], PRODUITS, JOUR);
+  assert.equal(lot.ok, true);
+  if (lot.ok) {
+    assert.equal(lot.lignes[0].valeurs.quantiteRestante, 4);
+    assert.equal(lot.lignes[0].pasSorti, false);
+  }
+});
+
+test('pas sorti : reste effacé (null) → plus de signalement ; autre champ seul → signalement non touché', () => {
+  const id = Number(PRODUITS[0].id);
+  const efface = preparerLot([{ produitId: id, unite: PRODUITS[0].unite, quantiteRestante: null }], PRODUITS, JOUR);
+  assert.equal(efface.ok, true);
+  if (efface.ok) assert.equal(efface.lignes[0].pasSorti, false);
+  const prevu = preparerLot([{ produitId: id, unite: PRODUITS[0].unite, quantitePrevue: 12 }], PRODUITS, JOUR);
+  assert.equal(prevu.ok, true);
+  if (prevu.ok) assert.equal(prevu.lignes[0].pasSorti, undefined);
+});

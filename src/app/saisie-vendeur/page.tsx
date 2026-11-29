@@ -41,7 +41,7 @@
 // quand il y a quelque chose à dire — rien ne recouvre la grille.
 
 import Link from 'next/link';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useProfil } from '@/components/ProfilAppareil';
 import { DEFINITIONS } from '@/lib/profils';
 import { Alerte, Bouton, Carte, Chargement, Entete, EtatVide } from '@/components/ui';
@@ -50,6 +50,7 @@ import { GestionParcours } from '@/components/GestionParcours';
 import { IndicateurSauvegarde } from '@/components/IndicateurSauvegarde';
 import { LigneSaisie } from '@/components/LigneSaisie';
 import { PaveSaisieProduit } from '@/components/inventaire/PaveSaisieProduit';
+import { AidePasSorti, BarreOutilsComptage, FenetreAjoutProduit, aidePasSortiJamaisVue } from '@/components/inventaire/OutilsComptage';
 import { focaliserLigne, useLigneActiveEnVue } from '@/components/inventaire/ligneActive';
 import { DispositionAvecPave } from '@/components/saisie/DispositionAvecPave';
 import { BasculeCotePave } from '@/components/saisie/BasculeCotePave';
@@ -157,6 +158,30 @@ export default function Comptage() {
       else trajet.noterPassage(produitId);
     },
     [saisie, trajet, date, debutControle]
+  );
+
+  /** « Pas sorti » : compte comme un passage devant le produit, comme n'importe quel comptage. */
+  const marquerPasSorti = useCallback(
+    (produitId: number) => {
+      if (debutControle?.date !== date && date === dateDuJour()) {
+        setDebutControle({ date, signalements: controleDebutInventaire(new Date(), saisie.heureFermeture) });
+      }
+      saisie.definirPasSorti(produitId);
+      trajet.noterPassage(produitId);
+    },
+    [saisie, trajet, date, debutControle]
+  );
+
+  // L'explication de « Pas sorti » : une fois par appareil, au premier comptage ; ensuite par le « ? » du pavé.
+  const [aidePasSortiOuverte, setAidePasSortiOuverte] = useState(false);
+  useEffect(() => {
+    if (aidePasSortiJamaisVue()) setAidePasSortiOuverte(true);
+  }, []);
+  const [ajoutProduitOuvert, setAjoutProduitOuvert] = useState(false);
+
+  // « Comme la dernière fois » ne touche jamais un produit déjà compté ce soir.
+  const commeHier = saisie.pasSortisDernierSoir.filter(
+    (id) => saisie.valeurs[id] === '' && saisie.produits.some((p) => p.id === id)
   );
 
   const changerDate = (suivante: string) => {
@@ -612,6 +637,8 @@ export default function Comptage() {
         peutAllerSuivant={peutValiderSuivant}
         onDernier={finDeParcours}
         libelleZero="Plus rien · 0"
+        onPasSorti={() => marquerPasSorti(produitSelectionne.id)}
+        onAidePasSorti={() => setAidePasSortiOuverte(true)}
         // Plein écran : le pavé reste ouvert ; « Fermer » n'annule qu'un recomptage.
         onFermer={pleinEcran && recomptage !== produitSelectionne.id ? undefined : fermerPave}
       />
@@ -635,6 +662,37 @@ export default function Comptage() {
       }
     />
   ));
+
+  /** Aides du comptage : « pas sortis comme la dernière fois » et produit absent de la liste. */
+  const outilsComptage = (classes: string) =>
+    saisie.chargement || date !== dateDuJour() ? null : (
+      <BarreOutilsComptage
+        className={classes}
+        nbCommeHier={commeHier.length}
+        onCommeHier={() => commeHier.forEach(marquerPasSorti)}
+        onAjouterProduit={() => setAjoutProduitOuvert(true)}
+      />
+    );
+
+  const fenetresComptage = (
+    <>
+      <AidePasSorti ouverte={aidePasSortiOuverte} onFermer={() => setAidePasSortiOuverte(false)} />
+      <FenetreAjoutProduit
+        ouverte={ajoutProduitOuvert}
+        onFermer={() => setAjoutProduitOuvert(false)}
+        onAjoute={(produit) => {
+          saisie.ajouterProduit(produit);
+          // Le produit vient d'entrer en fin de liste : la recherche l'amène sous le doigt.
+          setRechercheOuverte(true);
+          ouvrirOuFermerRecherche(produit.nom);
+        }}
+        onChercher={(nom) => {
+          setRechercheOuverte(true);
+          ouvrirOuFermerRecherche(nom);
+        }}
+      />
+    </>
+  );
 
   const boutonChercher = rechercheOuverte ? null : (
     <button
@@ -850,6 +908,8 @@ export default function Comptage() {
 
       {pave}
 
+      {outilsComptage('')}
+
       {/* Changer de page sans quitter le pavé des yeux. */}
       {!enRecherche && sections.length > 1 ? (
         <div className="grid grid-cols-2 gap-2">
@@ -937,6 +997,7 @@ export default function Comptage() {
                   nom={produit.nom}
                   unite={produit.unite}
                   valeur={saisie.valeurs[produit.id] ?? ''}
+                  etiquette={saisie.pasSortis.has(produit.id) ? 'pas sorti' : undefined}
                   onChange={(v) => compter(produit.id, v)}
                   main={preferences.main}
                   modePave
@@ -1003,6 +1064,8 @@ export default function Comptage() {
       />
       )}
 
+      {fenetresComptage}
+
       <DispositionAvecPave pave={pleinEcran ? colonnePave : pave}>
         {/* Tablette : hauteur de l'écran, la page ne défile pas ; la liste défile dans son cadre. */}
         <div
@@ -1022,6 +1085,8 @@ export default function Comptage() {
           {blocAvertissementDebut}
 
           {bandeauProgression(boutonChercher)}
+
+          {outilsComptage('mb-2 shrink-0')}
 
           {rechercheOuverte ? champRecherche('sans-impression mb-2 flex shrink-0 gap-2') : null}
 
@@ -1164,6 +1229,7 @@ export default function Comptage() {
                         nom={produit.nom}
                         unite={produit.unite}
                         valeur={saisie.valeurs[produit.id] ?? ''}
+                        etiquette={saisie.pasSortis.has(produit.id) ? 'pas sorti' : undefined}
                         onChange={(v) => compter(produit.id, v)}
                         indice={
                           recomptable ? 'déjà compté — touchez pour ajouter' : enRecherche ? produit.categorie : undefined

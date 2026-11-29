@@ -40,8 +40,7 @@ const DESCRIPTIONS: Record<string, { description: string; moment?: string }> = {
   },
   '/commandes/reglages': { description: 'Heures d’ouverture, tailles et goûts des gâteaux, photos modèles.' },
   '/inventaire': { description: 'Demandé, produit, restant et vendu sur une journée.' },
-  '/dashboard': { description: 'Ce qui est resté chaque soir, et ce qui a manqué.' },
-  '/historique-previsions': { description: 'Ce qui a été demandé, jour après jour.' },
+  '/dashboard': { description: 'Quoi produire : ce qui reste chaque soir, produit par produit.' },
 };
 
 /** Les quatre écrans qui forment le tour de la journée, dans l'ordre. */

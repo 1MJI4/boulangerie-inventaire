@@ -71,7 +71,8 @@ export const DEFINITIONS: Record<Profil, DefinitionProfil> = {
       '/inventaire',
       '/dashboard',
       '/saisie-production',
-      '/historique-previsions',
+      // « Historique » (prévisions) : remplacé par le tableau de bord (propriétaire, 29/11/2026).
+      // L'adresse /historique-previsions redirige vers /dashboard.
       '/commandes/reglages',
       // Comptage de la Glory (page de test du 17/11/2026) : RETIRÉ pour l'instant
       // (propriétaire, 19/11/2026). L'écran et ses règles restent dans le code
@@ -94,7 +95,6 @@ export const LIBELLES_ECRANS: Record<string, string> = {
   '/stock': 'Stock',
   '/inventaire': 'Inventaire',
   '/dashboard': 'Tableau de bord',
-  '/historique-previsions': 'Historique',
   '/glory': 'Glory',
 };
 

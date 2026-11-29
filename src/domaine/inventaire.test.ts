@@ -155,3 +155,42 @@ test('R57 à l’heure de fermeture ou après → rien ; minuit → signalé ; h
   assert.ok(tot.ok);
   assert.equal(tot.signalements.length, 0, 'heure de fermeture = donnée');
 });
+
+// --- Comptage du soir (propriétaire, 29/11/2026) ----------------------------------------
+
+test('pasSortiRetenu : seulement si le reste total est 0', async () => {
+  const { pasSortiRetenu } = await import('./inventaire.ts');
+  assert.equal(pasSortiRetenu(true, 0), true);
+  assert.equal(pasSortiRetenu(true, 3), false);
+  assert.equal(pasSortiRetenu(true, null), false);
+  assert.equal(pasSortiRetenu(false, 0), false);
+});
+
+test('validerNomProduitHorsListe : nom nettoyé, gardé tel qu’écrit (LOI 5)', async () => {
+  const { validerNomProduitHorsListe } = await import('./inventaire.ts');
+  const r = validerNomProduitHorsListe('  Pain   aux Noix ', ['Croissant']);
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.donnees, 'Pain aux Noix');
+});
+
+test('validerNomProduitHorsListe : vide, trop court ou trop long → refus', async () => {
+  const { validerNomProduitHorsListe, NOM_PRODUIT_MAX } = await import('./inventaire.ts');
+  const vide = validerNomProduitHorsListe('   ', []);
+  assert.equal(vide.ok, false);
+  if (!vide.ok) assert.equal(vide.code, 'ERR_CHAMP_OBLIGATOIRE');
+  for (const nom of ['a', 'x'.repeat(NOM_PRODUIT_MAX + 1), 12]) {
+    const r = validerNomProduitHorsListe(nom, []);
+    assert.equal(r.ok, false);
+  }
+});
+
+test('validerNomProduitHorsListe : déjà dans la liste (casse, accents, espaces ignorés) → refus avec le libellé existant', async () => {
+  const { validerNomProduitHorsListe } = await import('./inventaire.ts');
+  const r = validerNomProduitHorsListe('eclair  CHOCOLAT', ['Croissant', 'Éclair chocolat']);
+  assert.equal(r.ok, false);
+  if (!r.ok) {
+    assert.equal(r.code, 'ERR_PRODUIT_DEJA_DANS_LISTE');
+    assert.equal(r.valeurProposee, 'Éclair chocolat');
+    assert.match(r.message, /Éclair chocolat/);
+  }
+});

@@ -291,6 +291,8 @@ export type ParametresMessages = {
   ERR_TARIF_CHEVAUCHEMENT: Record<string, never>;
   ERR_TARIF_INCOHERENT: Record<string, never>;
   ERR_PRODUIT_EN_DOUBLE: Record<string, never>;
+  /** Comptage : le produit qu'un vendeur veut ajouter est déjà dans la liste d'inventaire. `nom` : libellé existant. */
+  ERR_PRODUIT_DEJA_DANS_LISTE: { nom: string };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1174,6 +1176,12 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     message: () =>
       `Un produit porte déjà ce nom. Choisissez un autre nom, ou modifiez le produit existant.`,
     correction: () => 'Choisir un autre nom',
+  },
+  ERR_PRODUIT_DEJA_DANS_LISTE: {
+    niveau: 'bloquant',
+    cas: 'Comptage : un vendeur ajoute un produit qui existe déjà dans la liste d’inventaire.',
+    message: (p) => `« ${p.nom} » est déjà dans la liste. Cherchez-le avec « Chercher » pour le compter.`,
+    correction: () => 'Chercher ce produit',
   },
 
   // --- Techniques ------------------------------------------------------------------------

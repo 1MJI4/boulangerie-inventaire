@@ -93,6 +93,9 @@ model Produit {
   // d'un plateau, ex. 36 pour Croissant et Couque au chocolat. null = a la
   // piece. Les quantites restent stockees en PIECES (src/domaine/plateaux.ts).
   piecesParPlateau Int?
+  // Ajoute par un vendeur pendant le comptage (29/11/2026) : compte le soir
+  // meme, « a ranger » tant que le manager n'a pas choisi son rayon et sa place.
+  aRanger   Boolean @default(false)
 
   inventaires Inventaire[]
   releves     Releve[]
@@ -210,6 +213,10 @@ model Inventaire {
   plateauCommandes Int?
   faitLe           DateTime? // Horodatage du "c'est produit" coche au fournil
   rupturePremiereA DateTime? // Heure du premier zero constate dans la journee
+  // « Pas sorti » (29/11/2026) : pas fait / pas mis en rayon ce jour-la. Le
+  // reste vaut alors 0 (contrainte Inventaire_pasSorti_reste_zero) ; ce n'est
+  // ni « tout vendu » ni une rupture.
+  pasSorti         Boolean   @default(false)
   unite            Unite     @default(piece) // doit egaler Produit.unite (declencheur)
 
   // LOI 10 — liste d'INVENTAIRE uniquement (cle vers "Produit", jamais

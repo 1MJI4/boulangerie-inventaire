@@ -47,6 +47,7 @@ import { POLICE_NOM_MIN, policeNomNormale } from '@/components/inventaire/dispos
 export function LigneSaisie({
   nom,
   valeur,
+  etiquette,
   onChange,
   indice,
   suggestion,
@@ -116,6 +117,11 @@ export function LigneSaisie({
   /** Unité du produit (LOI 2) : 'kg' → valeur en grammes, saisie au pavé décimal. */
   unite?: Unite;
   /**
+   * Mot affiché à la place du chiffre (« pas sorti ») : la valeur reste 0, mais
+   * l'écran dit pourquoi. Avec un champ tapé au clavier, il s'affiche sous le nom.
+   */
+  etiquette?: string;
+  /**
    * Un second champ, plus petit, à côté du premier. Sert à distinguer ce qui
    * sort normalement du four de ce qu'une commande client ajoute — le « 1 + 11 »
    * des anciennes feuilles.
@@ -144,7 +150,8 @@ export function LigneSaisie({
   const auPoids = unite === 'kg';
   // Un produit au kilo se saisit toujours au pavé décimal, jamais au clavier.
   const viaPave = modePave || auPoids;
-  const affichee = auPoids && rempli ? formaterQuantite('kg', Number(valeur)) : valeur;
+  const etiquetteDansChamp = etiquette !== undefined && viaPave;
+  const affichee = etiquetteDansChamp ? etiquette : auPoids && rempli ? formaterQuantite('kg', Number(valeur)) : valeur;
 
   // Grille fixe : si le nom dépasse la hauteur de la ligne, réduire SA police
   // pas à pas (mesure réelle du rendu), jusqu'à 13 px. Le nom n'est jamais
@@ -253,6 +260,9 @@ export function LigneSaisie({
         >
           {nom}
         </div>
+        {etiquette !== undefined && !etiquetteDansChamp ? (
+          <div className="mt-0.5 text-xs font-medium text-ink-2">{etiquette}</div>
+        ) : null}
         {indice && !compact && !fixe ? (
           <div className="mt-0.5 text-xs text-ink-3">{indice}</div>
         ) : null}
@@ -318,7 +328,7 @@ export function LigneSaisie({
           placeholder={auPoids ? '— kg' : '—'}
           aria-label={auPoids ? `${nom}, poids en kg` : suffixe ? `${nom}, en ${suffixe}` : nom}
           className={`chiffres rounded-xl border text-center transition-colors placeholder:text-ink-3 focus:border-accent focus:outline-none ${hauteurChamp} ${largeurChamp} ${
-            compact ? 'text-sm' : grande ? 'text-xl' : 'text-base'
+            etiquetteDansChamp ? 'text-xs' : compact ? 'text-sm' : grande ? 'text-xl' : 'text-base'
           } ${
             selectionne
               ? 'border-transparent bg-surface font-medium text-ink ring-2 ring-accent/30'

@@ -69,12 +69,6 @@ const ICONES: Record<string, ReactNode> = {
     </>
   ),
   '/dashboard': <path d="M5 20V11M12 20V5M19 20v-7" />,
-  '/historique-previsions': (
-    <>
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 7.500V12l3 2" />
-    </>
-  ),
 };
 
 const PAR_DEFAUT = <circle cx="12" cy="12" r="7.500" />;

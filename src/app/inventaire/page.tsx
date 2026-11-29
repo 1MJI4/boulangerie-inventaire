@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alerte, Carte, Chargement, Entete, EtatVide, Puce } from '@/components/ui';
 import { BandeSemaine } from '@/components/BandeSemaine';
+import { BandeauProduitsARanger } from '@/components/inventaire/BandeauProduitsARanger';
 import { bilanJournee } from '@/domaine/bilanInventaire';
 import { dateDuJour, decalerJours, formatDateLong } from '@/lib/dateProduction';
 import { trierCategories } from '@/lib/postes';
@@ -152,6 +153,8 @@ export default function InventaireComplet() {
         titre="Inventaire de la journée"
         sousTitre={<span className="capitalize">{formatDateLong(date)}</span>}
       />
+
+      <BandeauProduitsARanger className="mb-3" />
 
       <BandeSemaine
         titre="Soirs de la semaine"

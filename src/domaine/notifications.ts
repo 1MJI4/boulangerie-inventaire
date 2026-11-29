@@ -20,6 +20,7 @@ export type TypeNotification =
   | 'commande_creee'
   | 'commande_modifiee'
   | 'inventaire_termine'
+  | 'produit_a_ranger'
   | 'brouillon_non_paye'
   | 'inventaire_a_faire'
   | 'inventaire_incomplet'
@@ -246,6 +247,25 @@ export function notifInventaireTermine(date: string): Notification {
     titre: 'Inventaire terminé',
     corps: `Le comptage du ${jourCourt(date)} est fini.`,
     url: '/inventaire',
+    urgente: false,
+  };
+}
+
+/** Page où le manager range les produits ajoutés pendant le comptage. */
+export const URL_PRODUITS_A_RANGER = '/inventaire/a-ranger';
+
+/**
+ * Un vendeur a ajouté un produit pendant le comptage (propriétaire, 29/11/2026) :
+ * le manager est prévenu et arrive sur la page où il lui donne son rayon.
+ * Une clé par produit : un double envoi ne notifie qu'une fois.
+ */
+export function notifProduitARanger(produitId: number, nom: string): Notification {
+  return {
+    type: 'produit_a_ranger',
+    cle: `produit-a-ranger:${produitId}`,
+    titre: 'Nouveau produit à ranger',
+    corps: `« ${nom} » a été ajouté pendant le comptage. Choisissez son rayon.`,
+    url: URL_PRODUITS_A_RANGER,
     urgente: false,
   };
 }

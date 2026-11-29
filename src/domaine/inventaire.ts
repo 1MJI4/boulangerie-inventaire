@@ -240,3 +240,48 @@ export function verifierHeureInventaire(heureDebut: string, heureFermeture: stri
     signaler('AVERT_INVENTAIRE_AVANT_FERMETURE', { heureFermeture: formaterHeure(fermeture) }, { champ: 'heureDebut' }),
   );
 }
+
+/**
+ * Règle « pas sorti » (propriétaire, 29/11/2026) : le vendeur signale qu'un
+ * produit n'a pas été fait / mis en rayon ce jour-là. Le reste vaut alors 0 ;
+ * le signalement ne tient que si le total compté est bien 0 — un produit dont
+ * il reste des pièces est forcément sorti (un recomptage l'annule).
+ * Ce n'est ni « tout vendu » ni une rupture : l'appelant n'enregistre pas
+ * d'heure de rupture pour un produit pas sorti.
+ */
+export function pasSortiRetenu(signale: boolean, resteTotal: number | null | undefined): boolean {
+  return signale && resteTotal === 0;
+}
+
+/** Longueur d'un nom de produit ajouté pendant le comptage (caractères). */
+export const NOM_PRODUIT_MIN = 2;
+export const NOM_PRODUIT_MAX = 60;
+
+/** Comparaison de noms sans casse, accents ni espaces multiples (« Pain  Complet » = « pain complet »). */
+function cleNom(nom: string): string {
+  return nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Règle (propriétaire, 29/11/2026) : un vendeur peut ajouter pendant le
+ * comptage un produit absent de la liste d'INVENTAIRE (LOI 10 : jamais le
+ * catalogue de commande). Le produit est compté le soir même et reste
+ * « à ranger » jusqu'à ce que le manager lui donne son rayon et sa place.
+ * Niveau : BLOQUANT — nom vide ou trop court/long → ERR_CHAMP_OBLIGATOIRE /
+ * ERR_SAISIE_INVALIDE ; nom déjà dans la liste (actif ou retiré, sans tenir
+ * compte de la casse ni des accents) → ERR_PRODUIT_DEJA_DANS_LISTE, avec le
+ * libellé existant en `valeurProposee` (sortie : le chercher et le compter).
+ * Le nom est gardé tel que le vendeur l'écrit (LOI 5), espaces nettoyés.
+ */
+export function validerNomProduitHorsListe(nom: unknown, nomsExistants: readonly string[]): Resultat<string> {
+  const propre = typeof nom === 'string' ? nom.replace(/\s+/g, ' ').trim() : '';
+  if (propre === '') return signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'nom du produit' }, { champ: 'nom' });
+  if (propre.length < NOM_PRODUIT_MIN || propre.length > NOM_PRODUIT_MAX) {
+    return signaler('ERR_SAISIE_INVALIDE', { champLibelle: 'nom du produit' }, { champ: 'nom' });
+  }
+  const existant = nomsExistants.find((n) => cleNom(n) === cleNom(propre));
+  if (existant !== undefined) {
+    return signaler('ERR_PRODUIT_DEJA_DANS_LISTE', { nom: existant }, { champ: 'nom', valeurProposee: existant });
+  }
+  return succes(propre);
+}

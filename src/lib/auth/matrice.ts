@@ -76,6 +76,13 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     PUT: { role: 'gerant', action: 'modifier un produit' },
     DELETE: { role: 'gerant', action: 'retirer un produit' },
   },
+  // Produit ajouté par un vendeur pendant le comptage, puis rangé par le manager
+  // (propriétaire, 29/11/2026). Le profil « manager » est le filtre d'écran ; le
+  // PATCH ne touche que les produits encore « à ranger ».
+  'src/app/api/produits/hors-liste/route.ts': {
+    POST: { role: 'tablette', action: 'ajouter un produit au comptage' },
+    PATCH: { role: 'tablette', action: 'ranger un produit ajouté au comptage' },
+  },
   'src/app/api/produits/reorganiser/route.ts': {
     PUT: { role: 'gerant', action: 'réordonner le catalogue' },
   },

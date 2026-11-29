@@ -13,6 +13,7 @@
 import type { Echec, Signalement } from '../../domaine/resultat.ts';
 import { signaler } from '../../domaine/messages.ts';
 import {
+  pasSortiRetenu,
   totalInventaire,
   validerSaisieProduit,
   type ProduitInventaire,
@@ -39,6 +40,8 @@ export type LigneEntrante = {
   faitLe?: unknown;
   /** Horodatage du geste sur la tablette (ISO), pour l'heure du relevé (R57). */
   saisiLe?: unknown;
+  /** « Pas sorti » : pas fait / pas mis en rayon ce jour-là (reste = 0). */
+  pasSorti?: unknown;
 } & Partial<Record<ChampQuantite, unknown>>;
 
 export type LignePreparee = {
@@ -51,6 +54,8 @@ export type LignePreparee = {
   saisieIds: string[];
   valeurs: Partial<Record<ChampQuantite, number | null>>;
   faitLe?: Date | null;
+  /** Défini seulement quand le reste est touché : vrai = « pas sorti », faux = compté normalement. */
+  pasSorti?: boolean;
 };
 
 export type LotPrepare = {
@@ -116,6 +121,8 @@ export function preparerLot(
   const groupes = new Map<string, Groupe>();
   const parLigne = new Map<string, LignePreparee>();
   const effacements: { cle: string; champ: ChampQuantite }[] = [];
+  /** Lignes signalées « pas sorti » (le domaine tranche après le total). */
+  const signalesPasSortis = new Set<string>();
 
   for (let i = 0; i < lignes.length; i++) {
     const ligne = lignes[i] ?? {};
@@ -153,8 +160,11 @@ export function preparerLot(
     let aDesValeurs = false;
 
     for (const champ of CHAMPS_QUANTITE) {
-      const valeur = ligne[champ];
+      // « Pas sorti » sans quantité : le reste vaut 0 (rien en rayon).
+      const pasSorti = champ === 'quantiteRestante' && ligne.pasSorti === true;
+      const valeur = pasSorti && (ligne[champ] === undefined || ligne[champ] === null || ligne[champ] === '') ? 0 : ligne[champ];
       if (valeur === undefined) continue;
+      if (pasSorti) signalesPasSortis.add(cle);
       aDesValeurs = true;
       if (valeur === null || valeur === '') {
         effacements.push({ cle, champ });
@@ -203,6 +213,11 @@ export function preparerLot(
       const preparee = parLigne.get(`${l.produitId}|${groupe.date}`);
       if (preparee) preparee.valeurs[groupe.champ] = l.quantite;
     }
+  }
+
+  for (const [cle, l] of parLigne) {
+    const reste = l.valeurs.quantiteRestante;
+    if (reste !== undefined) l.pasSorti = pasSortiRetenu(signalesPasSortis.has(cle), reste);
   }
 
   return { ok: true, lignes: [...parLigne.values()], signalements };

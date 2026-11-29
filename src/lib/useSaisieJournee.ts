@@ -24,6 +24,7 @@ import type { Poste } from './postes';
 import type { Echec, Signalement } from '@/domaine/resultat';
 import type { Unite } from '@/domaine/types';
 import { nouvelIdSaisie } from './inventaire/controles';
+import { decalerJours } from './dateProduction';
 
 export type ChampSaisie =
   | 'quantiteRestante'
@@ -42,6 +43,8 @@ export type Produit = {
   unite: Unite;
   /** Prévisions en plateaux entiers de N pièces ; null = à la pièce (`domaine/plateaux`). */
   piecesParPlateau?: number | null;
+  /** Ajouté par un vendeur pendant le comptage, pas encore rangé par le manager. */
+  aRanger?: boolean;
 };
 
 export type LigneInventaire = {
@@ -51,6 +54,8 @@ export type LigneInventaire = {
   quantitePrevue: number | null;
   quantiteCommande: number | null;
   faitLe: string | null;
+  /** « Pas sorti » : pas fait / pas mis en rayon ce jour-là (le reste vaut 0). */
+  pasSorti?: boolean;
 };
 
 export type StatutSauvegarde =
@@ -78,7 +83,12 @@ type Brouillon = {
   horodatage: number;
   /** Absent des brouillons écrits avant l'idempotence : un nouveau geste est créé. */
   gestes?: Record<string, Geste>;
+  /** Produits signalés « pas sorti » (comptage du restant). Absent des anciens brouillons. */
+  pasSortis?: number[];
 };
+
+/** Jours regardés en arrière pour retrouver le dernier soir compté (« comme hier »). */
+const JOURS_POUR_DERNIER_COMPTAGE = 7;
 
 /** Envoi échoué sans réponse lisible (LOI 9 : jamais de code HTTP à l'écran). */
 const MESSAGE_ENVOI_IMPOSSIBLE =
@@ -154,6 +164,11 @@ export function useSaisieJournee({
   const [avertissementsServeur, setAvertissementsServeur] = useState<Map<number, Signalement[]>>(new Map());
   /** Heure de fermeture (réglage en base), lue avec le chargement du comptage. */
   const [heureFermeture, setHeureFermeture] = useState<string | null>(null);
+  /** Produits signalés « pas sorti » ce jour-là (leur valeur est '0'). */
+  const [pasSortis, setPasSortis] = useState<ReadonlySet<number>>(new Set());
+  const pasSortisRef = useRef<Set<number>>(new Set());
+  /** Produits « pas sortis » au dernier soir compté avant cette date (bouton « comme hier »). */
+  const [pasSortisDernierSoir, setPasSortisDernierSoir] = useState<number[]>([]);
 
   // Les identifiants dont la valeur a été touchée depuis le dernier envoi réussi.
   const modifies = useRef<Set<number>>(new Set());
@@ -228,7 +243,13 @@ export function useSaisieJournee({
       // il contient forcément des frappes qui n'ont pas encore pu partir.
       const brouillon = lireBrouillon(champ, date);
       gestes.current = new Map();
+      const signales = new Set<number>(
+        champ === 'quantiteRestante' ? listeInventaires.filter((i) => i.pasSorti === true).map((i) => Number(i.produitId)) : []
+      );
       if (brouillon) {
+        // Même règle que pour les valeurs : pour une ligne en attente, le brouillon l'emporte.
+        for (const id of brouillon.modifies) signales.delete(id);
+        for (const id of brouillon.pasSortis ?? []) if (brouillon.modifies.includes(id)) signales.add(id);
         modifies.current = new Set(brouillon.modifies);
         // Seuls les gestes encore en attente sont repris : un geste déjà
         // enregistré ne doit jamais porter une nouvelle valeur.
@@ -253,6 +274,8 @@ export function useSaisieJournee({
       setAvertissementsServeur(new Map());
       valeursRef.current = depuisServeur;
       setValeurs(depuisServeur);
+      pasSortisRef.current = signales;
+      setPasSortis(new Set(signales));
       synchroniserCompteur();
     } catch (e) {
       console.error(e);
@@ -267,6 +290,31 @@ export function useSaisieJournee({
   useEffect(() => {
     void charger();
   }, [charger]);
+
+  // « Comme hier » : les produits pas sortis au dernier soir compté. Un confort,
+  // chargé à part : son échec (hors ligne) ne gêne jamais le comptage.
+  useEffect(() => {
+    if (!actif || champ !== 'quantiteRestante') return;
+    let annule = false;
+    (async () => {
+      try {
+        const debut = decalerJours(date, -JOURS_POUR_DERNIER_COMPTAGE);
+        const fin = decalerJours(date, -1);
+        const reponse = await fetch(`/api/inventaires?debut=${debut}&fin=${fin}&limit=2000`);
+        if (!reponse.ok) return;
+        const lignes = (await reponse.json()) as (LigneInventaire & { dateInventaire: string })[];
+        // La route trie du plus récent au plus ancien : le premier reste compté donne le dernier soir.
+        const dernier = lignes.find((l) => l.quantiteRestante != null)?.dateInventaire;
+        const ids = dernier ? lignes.filter((l) => l.dateInventaire === dernier && l.pasSorti === true).map((l) => Number(l.produitId)) : [];
+        if (!annule) setPasSortisDernierSoir(ids);
+      } catch {
+        if (!annule) setPasSortisDernierSoir([]);
+      }
+    })();
+    return () => {
+      annule = true;
+    };
+  }, [actif, champ, date]);
 
   /* ---------------------------------------------------------- Enregistrement */
 
@@ -285,6 +333,7 @@ export function useSaisieJournee({
     setStatut('envoi');
 
     const instantane = new Map(aEnvoyer.map((id) => [id, valeursRef.current[id] ?? '']));
+    const signalesAuDepart = new Set(aEnvoyer.filter((id) => pasSortisRef.current.has(id)));
     let relancer = false;
 
     try {
@@ -302,6 +351,7 @@ export function useSaisieJournee({
               saisiLe: geste ? new Date(geste.le).toISOString() : undefined,
               // Chaîne vide => null : la valeur est effacée, pas remise à zéro.
               [champ]: instantane.get(id) === '' ? null : Number(instantane.get(id)),
+              ...(champ === 'quantiteRestante' ? { pasSorti: signalesAuDepart.has(id) } : {}),
             };
           }),
         }),
@@ -339,7 +389,7 @@ export function useSaisieJournee({
       // Seules les lignes envoyées sont retirées de la file : celles saisies
       // pendant la requête restent en attente pour le prochain envoi.
       for (const [id, valeur] of instantane) {
-        if (valeursRef.current[id] === valeur) {
+        if (valeursRef.current[id] === valeur && pasSortisRef.current.has(id) === signalesAuDepart.has(id)) {
           modifies.current.delete(id);
           gestes.current.delete(id); // geste enregistré : la prochaine frappe en ouvre un nouveau
         }
@@ -373,10 +423,14 @@ export function useSaisieJournee({
     envoyerRef.current = envoyer;
   }, [envoyer]);
 
-  const definir = useCallback(
-    (produitId: number, saisie: string) => {
-      const valeur = nettoyerQuantite(saisie, unites.current.get(produitId) ?? 'piece');
-      if (valeursRef.current[produitId] === valeur) return;
+  /** Écrit la valeur d'un produit et son signalement « pas sorti » (qui impose la valeur 0). */
+  const appliquer = useCallback(
+    (produitId: number, saisie: string, pasSorti: boolean) => {
+      const valeur = pasSorti ? '0' : nettoyerQuantite(saisie, unites.current.get(produitId) ?? 'piece');
+      if (valeursRef.current[produitId] === valeur && pasSortisRef.current.has(produitId) === pasSorti) return;
+      if (pasSorti) pasSortisRef.current.add(produitId);
+      else pasSortisRef.current.delete(produitId);
+      setPasSortis(new Set(pasSortisRef.current));
 
       // Un nouveau geste commence si le précédent sur ce produit est enregistré,
       // ou s'il est en cours d'envoi (sa valeur est déjà partie, elle ne change plus).
@@ -405,6 +459,7 @@ export function useSaisieJournee({
         modifies: [...modifies.current],
         horodatage: Date.now(),
         gestes: Object.fromEntries(gestes.current),
+        pasSortis: [...pasSortisRef.current],
       });
 
       setValeurs(suivant);
@@ -416,6 +471,23 @@ export function useSaisieJournee({
     },
     [champ, date, envoyer, synchroniserCompteur]
   );
+
+  /** Saisie d'une quantité : un produit compté n'est plus « pas sorti ». */
+  const definir = useCallback((produitId: number, saisie: string) => appliquer(produitId, saisie, false), [appliquer]);
+
+  /** « Pas sorti » : pas fait / pas mis en rayon aujourd'hui. Compte comme compté, reste 0. */
+  const definirPasSorti = useCallback((produitId: number) => appliquer(produitId, '0', true), [appliquer]);
+
+  /** Produit que le vendeur vient d'ajouter pendant le comptage : il apparaît sans recharger la liste. */
+  const ajouterProduit = useCallback((produit: Produit) => {
+    const unite: Unite = produit.unite === 'kg' ? 'kg' : 'piece';
+    unites.current.set(produit.id, unite);
+    setProduits((liste) => (liste.some((p) => p.id === produit.id) ? liste : [...liste, { ...produit, unite }]));
+    if (valeursRef.current[produit.id] === undefined) {
+      valeursRef.current = { ...valeursRef.current, [produit.id]: '' };
+      setValeurs(valeursRef.current);
+    }
+  }, []);
 
   const enregistrerMaintenant = useCallback(async () => {
     if (minuteur.current) clearTimeout(minuteur.current);
@@ -492,6 +564,10 @@ export function useSaisieJournee({
     categories,
     valeurs,
     definir,
+    definirPasSorti,
+    pasSortis,
+    pasSortisDernierSoir,
+    ajouterProduit,
     chargement,
     erreurChargement,
     recharger: charger,

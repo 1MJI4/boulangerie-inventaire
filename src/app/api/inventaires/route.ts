@@ -263,11 +263,14 @@ export async function POST(request: Request) {
       // Heure de rupture : on retient le PREMIER zéro de la journée.
       // Un réassort l'annule ; un zéro après la fermeture (inventaire du soir)
       // ou pour une journée passée n'en est pas une.
+      // Un produit « pas sorti » n'est pas une rupture : rien n'a été mis en rayon.
       const comptage = valeurs.quantiteRestante;
       const rupture =
         comptage === undefined
           ? {}
-          : comptage === 0
+          : p.pasSorti
+            ? { rupturePremiereA: null }
+            : comptage === 0
             ? estUneRupture(p.date, maintenant)
               ? { rupturePremiereA: precedent?.rupture ?? maintenant }
               : {}
@@ -276,6 +279,7 @@ export async function POST(request: Request) {
       const donnees = {
         ...valeurs,
         ...rupture,
+        ...(p.pasSorti !== undefined ? { pasSorti: p.pasSorti } : {}),
         ...(p.faitLe !== undefined ? { faitLe: p.faitLe } : {}),
       };
 

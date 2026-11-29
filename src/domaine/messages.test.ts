@@ -170,6 +170,7 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_TARIF_CHEVAUCHEMENT: {},
   ERR_TARIF_INCOHERENT: {},
   ERR_PRODUIT_EN_DOUBLE: {},
+  ERR_PRODUIT_DEJA_DANS_LISTE: { nom: 'Éclair chocolat' },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },
