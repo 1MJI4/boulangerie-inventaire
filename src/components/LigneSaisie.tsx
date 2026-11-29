@@ -69,7 +69,13 @@ export function LigneSaisie({
   suffixe,
   sansZero = false,
   faitQuandRempli = false,
+  obligatoire = false,
 }: {
+  /**
+   * Quantité à saisir sans exception (prévisions du fournil) : la case porte la teinte
+   * d'accent, sobre mais reconnaissable, pas de rouge. Rempli, elle redevient normale.
+   */
+  obligatoire?: boolean;
   /**
    * Une seule case par ligne, comme sur la feuille (propriétaire, 19/11/2026) :
    * le bouton « 0 » à côté du champ se lisait comme un zéro déjà saisi. Le zéro
@@ -318,8 +324,10 @@ export function LigneSaisie({
               ? 'border-transparent bg-surface font-medium text-ink ring-2 ring-accent/30'
               : rempli
                 ? `border-transparent bg-segment-fond text-ink ${faitQuandRempli ? 'font-semibold' : 'font-medium'}`
-                : // Case vide = case à remplir : en pointillés, comme la case blanche de la feuille.
-                  `${faitQuandRempli ? 'border-dashed border-line-fort bg-transparent' : 'border-line bg-surface-2'} text-ink-2`
+                : obligatoire
+                  ? 'border-accent/60 bg-accent-doux text-ink-2'
+                  : // Case vide = case à remplir : en pointillés, comme la case blanche de la feuille.
+                    `${faitQuandRempli ? 'border-dashed border-line-fort bg-transparent' : 'border-line bg-surface-2'} text-ink-2`
           }`}
         />
 

@@ -457,6 +457,7 @@ export default function SaisiePrevisions() {
                               produitId={produit.id}
                               onEntree={() => passerAuSuivant(produit.id)}
                               nom={produit.nom}
+                              obligatoire={estObligatoire(produit.nom, PREVISIONS_OBLIGATOIRES)}
                               unite={produit.unite}
                               selectionne={pesee === produit.id}
                               onSelectionner={auPoids ? () => setPesee(produit.id) : undefined}
