@@ -45,6 +45,8 @@ export type Produit = {
   piecesParPlateau?: number | null;
   /** Ajouté par un vendeur pendant le comptage, pas encore rangé par le manager. */
   aRanger?: boolean;
+  /** Ce qui distingue le produit (« Aux raisins », « Mini baguette ») ; donnée, jamais déduite du nom. */
+  indication?: string | null;
 };
 
 export type LigneInventaire = {

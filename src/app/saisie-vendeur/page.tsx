@@ -90,6 +90,10 @@ type Section = {
 
 const GRAVITE: Record<Niveau, number> = { bloquant: 3, avertissement: 2, information: 1 };
 
+/** Texte dont la grille réserve la place : le nom, suivi de son indication quand il en a une. */
+const nomAvecIndication = (p: { nom: string; indication?: string | null }) =>
+  p.indication ? `${p.nom} · ${p.indication}` : p.nom;
+
 export default function Comptage() {
   const { profil } = useProfil();
   const [date, setDate] = useState(() => dateDuJour());
@@ -285,7 +289,7 @@ export default function Comptage() {
           section.produits.length,
           largeurGrille,
           hauteurGrille,
-          section.produits.map((p) => ({ nom: p.nom, unite: p.unite }))
+          section.produits.map((p) => ({ nom: nomAvecIndication(p), unite: p.unite }))
         );
         if (sousPages <= 1) return [section];
         const tranches = scinderEnSousPages(section.produits, sousPages);
@@ -308,7 +312,10 @@ export default function Comptage() {
       {
         cle: 'recherche',
         libelle: `Résultats pour « ${recherche.trim()} »`,
-        produits: produitsOrdonnes.filter((p) => p.nom.toLowerCase().includes(terme)),
+        produits: produitsOrdonnes.filter(
+          // « mini baguette » trouve aussi le Piccolo : l'indication se cherche comme le nom.
+          (p) => p.nom.toLowerCase().includes(terme) || (p.indication ?? '').toLowerCase().includes(terme)
+        ),
       },
     ]);
   }, [enRecherche, recherche, produitsOrdonnes, sectionsAffichees, scinder]);
@@ -606,7 +613,7 @@ export default function Comptage() {
   // Grille plein écran de la page courante : tout tient, sans défilement.
   const disposition =
     pleinEcran && hauteurGrille > 0 && largeurGrille > 0
-      ? calculerDisposition(produitsVisibles.length, largeurGrille, hauteurGrille, produitsVisibles.map((p) => ({ nom: p.nom, unite: p.unite })))
+      ? calculerDisposition(produitsVisibles.length, largeurGrille, hauteurGrille, produitsVisibles.map((p) => ({ nom: nomAvecIndication(p), unite: p.unite })))
       : null;
 
   const avertissementDebut = debutControle?.date === date ? debutControle.signalements : [];
@@ -995,6 +1002,7 @@ export default function Comptage() {
                   key={produit.id}
                   produitId={produit.id}
                   nom={produit.nom}
+                  indication={produit.indication}
                   unite={produit.unite}
                   valeur={saisie.valeurs[produit.id] ?? ''}
                   etiquette={saisie.pasSortis.has(produit.id) ? 'pas sorti' : undefined}
@@ -1126,6 +1134,9 @@ export default function Comptage() {
                 <h2 className="mx-auto mt-3 max-w-sm text-2xl font-semibold text-ink text-balance">
                   {produitSelectionne.nom}
                 </h2>
+                {produitSelectionne.indication ? (
+                  <p className="mx-auto mt-1 max-w-sm text-base text-ink-2">{produitSelectionne.indication}</p>
+                ) : null}
 
                 <div className="mt-6 flex items-center justify-center gap-3">
                   <button
@@ -1227,6 +1238,7 @@ export default function Comptage() {
                         produitId={produit.id}
                         onEntree={() => entreeSurLigne(produit.id)}
                         nom={produit.nom}
+                        indication={produit.indication}
                         unite={produit.unite}
                         valeur={saisie.valeurs[produit.id] ?? ''}
                         etiquette={saisie.pasSortis.has(produit.id) ? 'pas sorti' : undefined}

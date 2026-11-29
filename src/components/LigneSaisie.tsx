@@ -48,6 +48,7 @@ export function LigneSaisie({
   nom,
   valeur,
   etiquette,
+  indication,
   onChange,
   indice,
   suggestion,
@@ -121,6 +122,11 @@ export function LigneSaisie({
    * l'écran dit pourquoi. Avec un champ tapé au clavier, il s'affiche sous le nom.
    */
   etiquette?: string;
+  /**
+   * Ce qui distingue le produit de ses voisins (« Aux raisins », « Rond, bombé ») :
+   * une donnée du produit, écrite en petit après le nom — le nom, lui, ne change pas (LOI 5).
+   */
+  indication?: string | null;
   /**
    * Un second champ, plus petit, à côté du premier. Sert à distinguer ce qui
    * sort normalement du four de ce qu'une commande client ajoute — le « 1 + 11 »
@@ -259,7 +265,12 @@ export function LigneSaisie({
           aria-label={nom}
         >
           {nom}
+          {indication && fixe ? (
+            // Dans le bloc du nom : la réduction de police en tient compte.
+            <span className="text-[0.82em] font-normal text-ink-2"> · {indication}</span>
+          ) : null}
         </div>
+        {indication && !fixe ? <div className="mt-0.5 truncate text-xs text-ink-2">{indication}</div> : null}
         {etiquette !== undefined && !etiquetteDansChamp ? (
           <div className="mt-0.5 text-xs font-medium text-ink-2">{etiquette}</div>
         ) : null}

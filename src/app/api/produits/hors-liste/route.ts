@@ -28,7 +28,7 @@ const ROUTE_PATCH = 'PATCH /api/produits/hors-liste';
 const CATEGORIE_A_RANGER = 'À ranger';
 const ORDRE_FIN_DE_LISTE = 9999;
 
-const CHAMPS = { id: true, nom: true, ordre: true, categorie: true, poste: true, actif: true, unite: true, piecesParPlateau: true, aRanger: true } as const;
+const CHAMPS = { id: true, nom: true, ordre: true, categorie: true, poste: true, actif: true, unite: true, piecesParPlateau: true, aRanger: true, indication: true } as const;
 
 function refus(echec: Parameters<typeof reponseEchec>[0], route: string) {
   const { corps, statut } = reponseEchec(echec, route);

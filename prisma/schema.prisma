@@ -96,6 +96,10 @@ model Produit {
   // Ajoute par un vendeur pendant le comptage (29/11/2026) : compte le soir
   // meme, « a ranger » tant que le manager n'a pas choisi son rayon et sa place.
   aRanger   Boolean @default(false)
+  // Ce qui distingue le produit de ses voisins au comptage (proprietaire,
+  // 29/11/2026) : « Aux raisins », « Rond, bombe », « Mini baguette ». Affichee
+  // en petit a cote du nom, qui reste celui de la feuille (LOI 5). null = rien.
+  indication String?
 
   inventaires Inventaire[]
   releves     Releve[]

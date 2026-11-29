@@ -33,7 +33,8 @@ import { SaisieQuantite } from '@/components/saisie';
 import type { Unite } from '@/domaine/types';
 
 export type PropsPaveSaisieProduit = {
-  produit: { id: number; nom: string; unite: Unite };
+  /** `indication` : ce qui distingue le produit (« Aux raisins », « Rond, bombé »), dite sous le pavé. */
+  produit: { id: number; nom: string; unite: Unite; indication?: string | null };
   /** Texte de la ligne (pièces ou grammes), '' = pas encore compté. */
   valeur: string;
   onChange: (valeur: string) => void;
@@ -182,8 +183,12 @@ export function PaveSaisieProduit({
           onValider={valider}
         />
       )}
+      {produit.indication ? (
+        <p className="mt-1.5 text-center text-[15px] font-medium text-ink-2">{produit.indication}</p>
+      ) : null}
       {(libelleZero || onPasSorti) && !enAjout ? (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {/* Libellés jamais coupés en deux : chaque bouton prend la place de son texte. */}
           {libelleZero ? (
             <button
               type="button"
@@ -191,7 +196,7 @@ export function PaveSaisieProduit({
                 onChange('0');
                 avancer();
               }}
-              className="min-h-12 min-w-0 flex-1 rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-base font-semibold text-ink active:bg-surface-2"
+              className="min-h-12 flex-auto whitespace-nowrap rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-[15px] font-semibold text-ink active:bg-surface-2"
             >
               {libelleZero}
             </button>
@@ -203,7 +208,7 @@ export function PaveSaisieProduit({
                 onPasSorti();
                 avancer();
               }}
-              className="min-h-12 min-w-0 flex-1 rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-base font-semibold text-ink active:bg-surface-2"
+              className="min-h-12 flex-auto whitespace-nowrap rounded-2xl border-2 border-transparent bg-segment-fond px-2 text-[15px] font-semibold text-ink active:bg-surface-2"
             >
               Pas sorti
             </button>
@@ -213,7 +218,7 @@ export function PaveSaisieProduit({
               type="button"
               onClick={onAidePasSorti}
               aria-label="À quoi sert « Pas sorti » ?"
-              className="min-h-12 w-12 shrink-0 rounded-2xl bg-segment-fond text-base font-semibold text-ink-2 active:bg-surface-2"
+              className="min-h-12 w-11 shrink-0 rounded-2xl bg-segment-fond text-base font-semibold text-ink-2 active:bg-surface-2"
             >
               ?
             </button>

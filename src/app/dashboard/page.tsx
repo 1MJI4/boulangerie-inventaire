@@ -99,6 +99,9 @@ const versDate = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`);
 /** « sam. 28 nov. » */
 const dateCourte = (iso: string) =>
   versDate(iso).toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** « sam. 28 nov » : en fin de phrase, le point de l'abréviation ne se double pas. */
+const sansPointFinal = (texte: string) => texte.replace(/\.$/, '');
+const dateCourteSansPoint = (iso: string) => sansPointFinal(dateCourte(iso));
 /** « samedi 28 novembre » */
 const dateLongue = (iso: string) =>
   versDate(iso).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -304,9 +307,9 @@ export default function TableauDeBord() {
           <p className="mt-4 text-sm text-ink-2">
             {fenetre.length === 1
               ? `Un seul soir compté : ${dateLongue(premierSoir)}.`
-              : `Sur les ${fenetre.length} derniers soirs comptés, du ${dateCourte(premierSoir)} au ${dateCourte(dernierSoir)}.`}
-            {fermesDansFenetre.length > 0 ? ` Fermé : ${fermesDansFenetre.map((j) => dateCourte(j.date)).join(', ')}.` : ''}
-            {nonComptesDansFenetre.length > 0 ? ` Pas compté : ${nonComptesDansFenetre.map((j) => dateCourte(j.date)).join(', ')}.` : ''}
+              : `Sur les ${fenetre.length} derniers soirs comptés, du ${dateCourte(premierSoir)} au ${dateCourteSansPoint(dernierSoir)}.`}
+            {fermesDansFenetre.length > 0 ? ` Fermé : ${sansPointFinal(fermesDansFenetre.map((j) => dateCourte(j.date)).join(', '))}.` : ''}
+            {nonComptesDansFenetre.length > 0 ? ` Pas compté : ${sansPointFinal(nonComptesDansFenetre.map((j) => dateCourte(j.date)).join(', '))}.` : ''}
             {etatAujourdhui === 'ferme' ? ' Aujourd’hui : fermé.' : etatAujourdhui === 'non_compte' ? ' Ce soir : pas encore compté.' : ''}
           </p>
           {incomplet ? (
