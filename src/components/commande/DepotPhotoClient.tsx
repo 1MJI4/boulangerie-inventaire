@@ -21,7 +21,7 @@ import { cheminSvgQr, matriceQr } from '@/lib/qrCode';
 import { echecReseau, lireReponse } from './modele';
 
 type Photo = { id: number; depotId: number; recueLe: string };
-type Depot = { depotId: number; jeton: string; expireLe: string; max: number; mode: 'comptoir' | 'lien' };
+type Depot = { depotId: number; jeton: string; expireLe: string; max: number; base?: string | null; mode: 'comptoir' | 'lien' };
 
 const CADRE_FENETRE =
   'fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-w-md border-0 bg-transparent p-0 text-ink backdrop:bg-voile';
@@ -125,7 +125,8 @@ export function PhotosClient({
     }
   };
 
-  const lien = depot && typeof window !== 'undefined' ? `${window.location.origin}/photo/${depot.jeton}` : '';
+  // Adresse propre déclarée par le gérant (ADRESSE_PUBLIQUE), sinon celle de l'application.
+  const lien = depot && typeof window !== 'undefined' ? `${depot.base || window.location.origin}/photo/${depot.jeton}` : '';
   const copier = async () => {
     try {
       await navigator.clipboard.writeText(lien);

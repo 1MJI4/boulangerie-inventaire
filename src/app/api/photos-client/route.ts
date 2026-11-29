@@ -19,6 +19,7 @@ import type { Echec } from '@/domaine/resultat';
 import { nouvelleReference } from '@/lib/journal';
 import { PHOTOS_MAX_PAR_DEPOT, echeanceDepot, estModeDepot } from '@/domaine/photosClient';
 import { dossierClients, empreinteJeton, nouveauJetonDepot, retirerPhotoClient } from '@/lib/photosClientDisque';
+import { adressePublique } from '@/lib/serveur/adressePublique';
 
 const SANS_CACHE = { 'Cache-Control': 'no-store' };
 
@@ -55,7 +56,8 @@ export async function POST(request: Request) {
       select: { id: true, expireLe: true },
     });
     return NextResponse.json(
-      { depotId: depot.id, jeton, expireLe: depot.expireLe.toISOString(), max: PHOTOS_MAX_PAR_DEPOT },
+      // `base` : adresse propre à montrer au client, si le gérant en a déclaré une (sinon null).
+      { depotId: depot.id, jeton, expireLe: depot.expireLe.toISOString(), max: PHOTOS_MAX_PAR_DEPOT, base: adressePublique() },
       { status: 201, headers: SANS_CACHE },
     );
   } catch (error) {

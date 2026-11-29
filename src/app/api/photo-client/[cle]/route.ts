@@ -9,8 +9,10 @@
 // reçue — seulement « ouvert / combien de photos reçues ». Elle ne fait
 // qu'accepter une image, bornée en poids, en nombre et en durée.
 //
-// GET  : état du dépôt (la page du client sait quoi afficher).
-// POST : une image (multipart, champ « image »).
+// GET    : état du dépôt (la page du client sait quoi afficher).
+// POST   : une image (multipart, champ « image »).
+// DELETE : `?id=` retire une photo DE CE DÉPÔT, tant qu'il est ouvert — le client
+//          qui s'est trompé de photo la reprend lui-même.
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -104,7 +106,29 @@ export async function POST(requete: Request, { params }: Contexte) {
       await retirerPhotoClient(dossier.donnees, ligne.id);
       return refus(signaler('ERR_TROP_DE_PHOTOS', { max: PHOTOS_MAX_PAR_DEPOT }, { champ: 'image' }), route);
     }
-    return NextResponse.json({ recues: total, max: PHOTOS_MAX_PAR_DEPOT }, { status: 201, headers: SANS_CACHE });
+    return NextResponse.json({ id: ligne.id, recues: total, max: PHOTOS_MAX_PAR_DEPOT }, { status: 201, headers: SANS_CACHE });
+  } catch (error) {
+    const { corps, statut } = traiterErreur(error, route);
+    return NextResponse.json(corps, { status: statut, headers: SANS_CACHE });
+  }
+}
+
+export async function DELETE(requete: Request, { params }: Contexte) {
+  const { cle } = await params;
+  if (!cleValide(cle)) return refus(lienExpire(), 'DELETE /api/photo-client/[cle]');
+  const route = 'DELETE /api/photo-client/[cle]';
+  try {
+    const depot = await depotOuvert(cle, Date.now());
+    if (!depot) return refus(lienExpire(), route);
+    const id = Number(new URL(requete.url).searchParams.get('id'));
+    const dossier = dossierClients();
+    if (!dossier.ok) return refus(dossier, route);
+    // Seulement une photo de CE dépôt : le jeton ne donne la main sur rien d'autre.
+    const retirees = Number.isSafeInteger(id) && id > 0 ? await prisma.photoClient.deleteMany({ where: { id, depotId: depot.id } }) : { count: 0 };
+    if (retirees.count > 0) await retirerPhotoClient(dossier.donnees, id);
+    // Déjà retirée (par la tablette, ou deux touchers) : même réponse, l'état à jour.
+    const recues = await prisma.photoClient.count({ where: { depotId: depot.id } });
+    return NextResponse.json({ recues, max: PHOTOS_MAX_PAR_DEPOT }, { headers: SANS_CACHE });
   } catch (error) {
     const { corps, statut } = traiterErreur(error, route);
     return NextResponse.json(corps, { status: statut, headers: SANS_CACHE });

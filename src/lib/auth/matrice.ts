@@ -138,6 +138,7 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
   'src/app/api/photo-client/[cle]/route.ts': {
     GET: { role: 'cle', action: 'ouvrir le dépôt de photo' },
     POST: { role: 'cle', action: 'déposer une photo' },
+    DELETE: { role: 'cle', action: 'retirer une photo déposée' },
   },
   'src/app/api/impression/route.ts': {
     GET: { role: 'tablette', action: "suivre l'impression" },
