@@ -271,6 +271,16 @@ export function ChampMinimum({
   );
 }
 
+/**
+ * Un refus sans valeur à appliquer dont le champ n'est pas dans cette fenêtre ne peut
+ * pas être « corrigé » ici : son bouton dit « Fermer » (jamais un bouton qui cherche un champ absent).
+ * `cibles` : champs réellement présents et atteignables dans la fenêtre.
+ */
+export function sortieSansCible(e: Echec, cibles: readonly string[]): string | undefined {
+  if (e.valeurProposee !== undefined || e.code === 'ERR_SERVEUR_INDISPONIBLE') return undefined;
+  return e.champ !== undefined && cibles.includes(e.champ) ? undefined : 'Fermer';
+}
+
 /** Pourquoi un bouton est inactif : dit à côté du bouton, jamais un bouton muet. */
 export function PourquoiInactif({ texte }: { texte: string | null }) {
   return texte ? <p className="w-full text-right text-sm text-ink-2">{texte}</p> : null;

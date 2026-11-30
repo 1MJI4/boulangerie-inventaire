@@ -34,6 +34,8 @@ export function FenetreProduitSimple({
   const [padPrix, setPadPrix] = useState(false);
   const [refus, setRefus] = useState<Echec | null>(null);
   const [occupe, setOccupe] = useState(false);
+  /** « Le remettre en vente » en cours (écriture faite par la liste) : la fenêtre attend, rien ne se touche. */
+  const [enRemise, setEnRemise] = useState(false);
   const enCours = useRef(false);
 
   const enregistrer = async () => {
@@ -59,10 +61,17 @@ export function FenetreProduitSimple({
   };
   const onCorriger = async (e: Echec) => {
     if (e.code !== 'ERR_PRODUIT_DEJA_AU_TARIF') return;
+    setEnRemise(true);
+    setOccupe(true);
     const suite = await doublon.agir(e);
+    setEnRemise(false);
+    setOccupe(false);
     if (suite) setRefus(suite);
   };
-  const refusDe = (champs: string[], autres = false) => (
+  const refusDe = (champs: string[], autres = false) =>
+    enRemise ? (
+      autres ? <p className="text-base font-semibold text-ink-2">Un instant…</p> : null
+    ) : (
     <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={onCorriger} onAutre={onAutre} libelleSurcharge={doublon.libelle} />
   );
   const CHAMPS_SAISIE = ['nom', 'rayon', 'prixCentimes', 'prix'];

@@ -189,6 +189,26 @@ export function actionsProduit(p: ProduitAjouteVue): { ajouterTaille: boolean; a
   };
 }
 
+export function corpsPrix(cleCatalogue: string, prix: string, par: string) {
+  return { action: 'prix' as const, cleCatalogue, prix, par };
+}
+
+export function corpsBasculerProduit(p: ProduitAjouteVue, retirer: boolean) {
+  return { action: retirer ? ('retirer' as const) : ('remettre' as const), cle: p.cle, type: p.type };
+}
+
+/** `parts` null (aucune taille choisie) part vide : la route le refuse en clair. */
+export function corpsAjouterTaille(p: ProduitAjouteVue, parts: number | null, prix: string, par: string) {
+  return { action: 'ajouterTaille' as const, cle: p.cle, parts: parts === null ? '' : parts, prix, par };
+}
+
+/** Vrai si `parts` est la SEULE taille fixe encore en vente du gâteau (la retirer arrêterait le gâteau). */
+export function derniereTailleActive(p: ProduitAjouteVue, parts: number): boolean {
+  if (p.type !== 'gateau') return false;
+  const actives = p.prix.filter((l) => l.parts !== null && l.actif);
+  return actives.length === 1 && actives[0].parts === parts;
+}
+
 export function corpsRenommer(p: ProduitAjouteVue, nom: string) {
   return { action: 'renommer' as const, cle: p.cle, type: p.type, nom };
 }

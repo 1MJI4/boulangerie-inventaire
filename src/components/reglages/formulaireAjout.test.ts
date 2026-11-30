@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signaler } from '../../domaine/messages.ts';
+import { lirePatch, lirePost } from '../../app/api/catalogue/produits/corps.ts';
 import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
 import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
@@ -20,6 +21,10 @@ import {
   lignesRecapGateau,
   lignesRecapSimple,
   retrouverDoublon,
+  derniereTailleActive,
+  corpsPrix,
+  corpsBasculerProduit,
+  corpsAjouterTaille,
   sortieDoublon,
   actionsLigne,
   actionsProduit,
@@ -235,4 +240,50 @@ test('manquants avant l’enregistrement : dit quoi, vide quand tout est là', (
   const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 6, prix: '' }], parPersonne: true, prixPar: '' };
   assert.deepEqual(manquantsGateau(f), ['Le prix des 6 parts', 'Le prix par personne']);
   assert.deepEqual(manquantsGateau({ ...f, tailles: [{ parts: 6, prix: PRIX_A }], prixPar: PRIX_C }), []);
+});
+
+// ------------------------------------------------------------ Dernière taille, et accord écran / route
+
+test('dernière taille active : seule la dernière taille fixe active d’un gâteau', () => {
+  const une = gateau('g', 'G', { tailles: [10] });
+  assert.equal(derniereTailleActive(une, 10), true);
+  const deux = gateau('g', 'G', { tailles: [10, 15] });
+  assert.equal(derniereTailleActive(deux, 10), false);
+  deux.prix[0] = { ...deux.prix[0], actif: false };
+  assert.equal(derniereTailleActive(deux, 15), true);
+  assert.equal(derniereTailleActive(deux, 10), false);
+  assert.equal(derniereTailleActive(simple('s', 'S', 'R'), 6), false);
+});
+
+test('garde-fou : chaque corps construit par l’écran est accepté par la route et lu comme prévu', () => {
+  const centimes = (t: string): number => {
+    const r = lireMontant(t);
+    assert.ok(r.ok);
+    return r.donnees;
+  };
+  const dit = <T>(r: { ok: boolean; donnees?: T }): T => {
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r.donnees as T;
+  };
+  const g = gateau('g', 'G', { tailles: [6, 8] });
+
+  const s = dit(lirePost(corpsSimple({ nom: 'Brioche', rayon: 'Rayon test', prix: PRIX_B, enGrille: true }, PAR)));
+  assert.deepEqual(s, { type: 'simple', par: PAR, saisie: { nom: 'Brioche', rayon: 'Rayon test', prixCentimes: centimes(PRIX_B), enGrille: true } });
+
+  const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 6, prix: PRIX_A }, { parts: 8, prix: PRIX_B }], parPersonne: true, prixPar: PRIX_C, minimum: '12' };
+  assert.deepEqual(dit(lirePost(corpsGateau(f, PAR))), {
+    type: 'gateau', par: PAR,
+    saisie: { nom: 'G', tailles: [{ parts: 6, prixCentimes: centimes(PRIX_A) }, { parts: 8, prixCentimes: centimes(PRIX_B) }], parPersonne: { prixCentimes: centimes(PRIX_C), minimum: 12 } },
+  });
+  assert.equal(dit(lirePost(corpsGateau({ ...f, minimum: '' }, PAR))).type, 'gateau');
+
+  assert.deepEqual(dit(lirePatch(corpsPrix('cle-prix', PRIX_B, PAR))), { action: 'prix', cleCatalogue: 'cle-prix', prixCentimes: centimes(PRIX_B), par: PAR });
+  assert.deepEqual(dit(lirePatch(corpsBasculerProduit(g, true))), { action: 'basculer', cle: 'g', type: 'gateau', actif: false });
+  assert.deepEqual(dit(lirePatch(corpsBasculerProduit(g, false))), { action: 'basculer', cle: 'g', type: 'gateau', actif: true });
+  assert.deepEqual(dit(lirePatch(corpsAjouterTaille(g, 10, PRIX_A, PAR))), { action: 'ajouterTaille', cle: 'g', parts: 10, prixCentimes: centimes(PRIX_A), par: PAR });
+  assert.deepEqual(dit(lirePatch(corpsBasculerTaille(g, 6, true))), { action: 'basculerTaille', cle: 'g', parts: 6, actif: false });
+  assert.deepEqual(dit(lirePatch(corpsBasculerTaille(g, 6, false))), { action: 'basculerTaille', cle: 'g', parts: 6, actif: true });
+  assert.deepEqual(dit(lirePatch(corpsParPersonne(g, PRIX_C, '12', PAR))), { action: 'parPersonne', cle: 'g', prixCentimes: centimes(PRIX_C), minimum: 12, par: PAR });
+  assert.deepEqual(dit(lirePatch(corpsParPersonne(g, PRIX_C, '', PAR))), { action: 'parPersonne', cle: 'g', prixCentimes: centimes(PRIX_C), minimum: null, par: PAR });
+  assert.deepEqual(dit(lirePatch(corpsRenommer(g, 'Nouveau'))), { action: 'renommer', cle: 'g', type: 'gateau', nom: 'Nouveau' });
 });
