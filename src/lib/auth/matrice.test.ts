@@ -150,6 +150,10 @@ test('écritures sensibles réservées au gérant, tout le reste ouvert à la ta
     'src/app/api/photos-modeles/gestion/route.ts GET',
     'src/app/api/photos-modeles/gestion/route.ts POST',
     'src/app/api/photos-modeles/gestion/route.ts PATCH',
+    // Produits ajoutés par le gérant (30/11/2026), lecture comprise (retirés compris).
+    'src/app/api/catalogue/produits/route.ts GET',
+    'src/app/api/catalogue/produits/route.ts POST',
+    'src/app/api/catalogue/produits/route.ts PATCH',
     // Notifications du manager (21/11/2026) : seul le profil manager abonne un appareil.
     'src/app/api/notifications/abonnement/route.ts POST',
     'src/app/api/notifications/abonnement/route.ts DELETE',

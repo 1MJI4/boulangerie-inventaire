@@ -96,6 +96,12 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     POST: { role: 'gerant', action: 'créer un tarif' },
     PATCH: { role: 'gerant', action: 'modifier un tarif' },
   },
+  // Produits ajoutés par le gérant depuis les réglages (30/11/2026) : lecture et écriture gérant.
+  'src/app/api/catalogue/produits/route.ts': {
+    GET: { role: 'gerant', action: 'gérer les produits ajoutés' },
+    POST: { role: 'gerant', action: 'ajouter un produit' },
+    PATCH: { role: 'gerant', action: 'modifier un produit ajouté' },
+  },
   'src/app/api/gateaux/route.ts': {
     GET: { role: 'tablette', action: 'consulter les gâteaux' },
     POST: { role: 'gerant', action: 'ajouter une option de gâteau' },
