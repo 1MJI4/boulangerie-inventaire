@@ -230,7 +230,8 @@ function useEcranEtroit(): boolean {
 
 /** Libellé discret du régime, LU sur le produit (LOI 6). */
 function libelleRegime(fiche: FicheTarifee | null, libre: boolean): string {
-  if (libre) return 'Autre demande — à confirmer par le pâtissier';
+  // R78 : qui confirme dépend de « Qui fait ce produit ? » — l'écran ne nomme plus un poste d'office.
+  if (libre) return 'Autre demande — à confirmer';
   const regime = fiche?.produit.regimePrix ?? null;
   return regime === 'B' ? 'Salé sur commande' : regime === 'C' ? 'Gâteau sur commande' : regime === 'A' ? 'Comptoir' : '';
 }

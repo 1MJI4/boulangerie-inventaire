@@ -208,6 +208,16 @@ la recette était déjà refusé avant l'essai (dates de prix de la base de test
 ajoutés n'y ajoutent aucun blocage, mais la ligne « géré dans les réglages » n'a pas pu être
 lue à l'écran.
 
+**Même déploiement : « Autre demande — Qui fait ce produit ? » (R78).** Une colonne de plus
+(`LigneCommande.postesLibres`), ajoutée par la même commande. **Avant de déployer, vérifier
+qu'aucun brouillon WhatsApp n'attend un paiement** (écran Manager → Brouillons, « En attente »
+et « Expirés » à relancer) : un brouillon créé avant la mise à jour et qui porte une « Autre
+demande » ne pourra plus être confirmé par « Paiement reçu » — il faudrait ressaisir la
+commande. De même, une commande restée en file sur une tablette hors ligne avec une « Autre
+demande » sera refusée et devra être reprise à l'écran. Essai du 30/11/2026 en recette :
+« Matadi individuels », Boulanger + Cuisine cochés → bons Boulanger et Atelier, pas de bon
+Pâtissier, mention « à confirmer par le boulanger et l'atelier ».
+
 **Retour arrière du code** (procédure plus haut) : sans danger **tant que le manager n'a ajouté
 aucun produit**. Après un premier ajout, l'ancienne version ne connaît pas ces produits : ne pas
 revenir en arrière sans en parler.
