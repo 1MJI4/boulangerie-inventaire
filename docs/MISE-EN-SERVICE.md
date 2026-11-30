@@ -145,7 +145,7 @@ migration pour revenir en arrière.
 
 Cette version ajoute **une colonne** (`ProduitCatalogue.ajoutePar`) et **deux tables**
 (`GateauAjoute`, `TailleGateauAjoute`). **Toute lecture du catalogue et toute commande en
-dépendent désormais** : un code neuf sur une base non migrée (ou l'inverse) casse l'écran de
+dépendent désormais** : un code neuf sur une base non migrée casse l'écran de
 commande.
 
 **Seule façon de déployer : le script.** Jamais un `git pull` suivi d'un redémarrage à la
@@ -156,12 +156,19 @@ main (la migration et la construction seraient sautées).
    sudo systemctl start pain-sauvegarde
    sudo cat /var/backups/pain-patisserie/DERNIERE-VERIFICATION   # doit commencer par OK
    ```
-2. Déployer : `sudo bash /opt/pain-patisserie/deploiement/vps/deployer.sh` — il installe,
-   migre, construit, redémarre ; si une étape échoue, rien n'est redémarré et l'ancienne
-   version continue de tourner.
+2. Déployer, **en nommant la branche** (sans `BRANCHE=`, le script vise `main`, qui est très en
+   retard sur la production) :
+   ```bash
+   sudo BRANCHE=refonte/lot-2 bash /opt/pain-patisserie/deploiement/vps/deployer.sh
+   ```
+   Il installe, migre, construit, redémarre ; si une étape échoue, rien n'est redémarré et
+   l'ancienne version continue de tourner. **Avant cela**, la branche de travail
+   `feat/produits-ajoutes` doit avoir été fusionnée dans `refonte/lot-2` et poussée : tant que
+   ce n'est pas fait, la commande déploie une version **sans** cette fonction.
 
 **Avant le magasin : un essai complet sur la base de recette et une tablette**
-(`npm run recette:base`, puis `npm run recette:tablette`). Les 13 vérifications :
+(`npm run recette:base`, `npm run recette:migrer`, `npm run recette:donnees`, puis
+`npm run recette:tablette`). Les 13 vérifications :
 
 1. La base de recette démarre et la migration passe (y compris la règle « nombre de parts
    supérieur à zéro » sur les tailles).
