@@ -708,3 +708,11 @@ l'avez pas confirmé ici.
      prix. L'import doit-il prévenir avec les deux montants ?** *(en attendant : l'import garde
      le prix des réglages et écrit seulement une ligne d'information « géré dans les
      réglages », sans montrer l'écart de prix.)*
+
+132. **Un gâteau ajouté peut-il avoir à la fois des tailles à prix fixe (6P, 8P) et un minimum
+     de parts pour le prix par personne (« au-dessus : par personne, à partir de 10 ») ?**
+     *(trouvé à l'essai du 30/11/2026 : avec un minimum de 10, les tailles 6P et 8P ne
+     pouvaient plus se vendre, le minimum les bloquait. En attendant : l'application refuse
+     cette combinaison — le minimum n'existe que pour un gâteau vendu uniquement par
+     personne. Un gâteau « 6P / 8P puis par personne » n'a pas de minimum, comme la Crème
+     fraîche : 4 parts restent possibles au prix par personne.)*

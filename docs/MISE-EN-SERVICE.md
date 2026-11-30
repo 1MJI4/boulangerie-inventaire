@@ -179,9 +179,11 @@ main (la migration et la construction seraient sautées).
    le bouton « Salé » n'a pas changé.
 4. Ajouter « Brésilienne » 6P / 8P : une tuile dans « Gâteau », deux boutons, les prix exacts,
    le papier du pâtissier est juste.
-5. Ajouter un gâteau 6P / 8P avec un prix par personne et un minimum : 6 parts au prix du
-   comptoir, non modifiable ; 10 parts au prix par personne ; sous le minimum, refus avec son
-   bouton ; le serveur accepte exactement ce que l'écran montre.
+5. Ajouter un gâteau 6P / 8P avec un prix par personne (sans minimum : l'application refuse
+   un minimum sur un gâteau qui a des tailles fixes) : 6 parts au prix du comptoir, non
+   modifiable ; 10 parts au prix par personne. Ajouter un gâteau vendu seulement par personne
+   avec un minimum : sous le minimum, refus avec son bouton. Le serveur accepte exactement ce
+   que l'écran montre.
 6. Changer un prix : « demain : » s'affiche, la commande du jour garde le prix du jour ; le
    changer une deuxième fois le même jour.
 7. Retirer puis remettre un produit, et une seule taille ; rouvrir une commande qui le porte.
@@ -195,6 +197,16 @@ main (la migration et la construction seraient sautées).
     ajouté dont l'identifiant est aussi dans le fichier.
 13. Chronométrer un ajout : s'il prend une dizaine de secondes, la base n'accepte qu'une
     connexion à la fois (réglage de connexion à corriger avant le magasin).
+
+**Essai du 30/11/2026 (base de recette, écran en largeur tablette et téléphone)** : points 1,
+3 à 10, 12 et 13 passés. Trois défauts trouvés et corrigés le jour même (minimum avec tailles
+fixes, doublon de nom après une correction de nom, libellé d'un bouton). **Restent à faire sur
+une vraie tablette avant le magasin** : le point 2 pour une commande ancienne encore ouverte
+(celles de la recette étaient archivées : elles s'ouvrent avec les bons prix mais ne se
+modifient plus), et le point 11 (accès manager expiré avec une fenêtre ouverte). L'import de
+la recette était déjà refusé avant l'essai (dates de prix de la base de test) : les produits
+ajoutés n'y ajoutent aucun blocage, mais la ligne « géré dans les réglages » n'a pas pu être
+lue à l'écran.
 
 **Retour arrière du code** (procédure plus haut) : sans danger **tant que le manager n'a ajouté
 aucun produit**. Après un premier ajout, l'ancienne version ne connaît pas ces produits : ne pas

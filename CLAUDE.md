@@ -185,7 +185,11 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
   Retirer = archiver ; les commandes prises restent lisibles. L'import n'y touche jamais
   (`INFO_GERE_DANS_REGLAGES`). Refus : `ERR_CHAMP_OBLIGATOIRE`, `ERR_NOM_TROP_LONG`, `ERR_PRIX_INVALIDE`,
   `ERR_PRODUIT_DEJA_AU_TARIF`, `ERR_TAILLE_AJOUT_NON_STANDARD`, `ERR_TAILLE_FIXE_TROP_GRANDE`,
-  `ERR_TAILLE_EN_DOUBLE`, `ERR_DERNIERE_TAILLE`, `ERR_PRODUIT_DEJA_COMMANDE`. Règles :
+  `ERR_TAILLE_EN_DOUBLE`, `ERR_DERNIERE_TAILLE`, `ERR_PRODUIT_DEJA_COMMANDE`,
+  `ERR_MINIMUM_AVEC_TAILLES_FIXES`, `ERR_TAILLE_AVEC_MINIMUM`. **Jamais tailles fixes et minimum
+  ensemble** (essai du 30/11/2026 : le minimum rendait les tailles invendables ; question 132) : le
+  minimum n'existe que pour un gâteau vendu seulement par personne. Doublon = même **nom affiché**
+  dans le rayon (casse et accents ignorés, retirés compris), pas seulement la même clé. Règles :
   `src/domaine/ajoutProduit.ts` ; tuiles et correspondances : `src/catalogue/produitsAjoutes.ts`.
 
 ## LOI N°7 — Tous les minimums sont BLOQUANTS
