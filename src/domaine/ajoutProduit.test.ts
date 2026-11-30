@@ -4,8 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  LONGUEUR_MAX_NOM,
+  PRIX_MAX_CENTIMES,
   TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE,
   validerGateauAjoute,
+  validerNomAjout,
+  validerPrixAjout,
   validerProduitSimple,
   type ContexteAjout,
   type SaisieGateau,
@@ -228,4 +232,58 @@ test('un par personne déjà sur commande → ERR_PRODUIT_DEJA_AU_TARIF (rayon s
   refus(r);
   assert.equal(r.code, 'ERR_PRODUIT_DEJA_AU_TARIF');
   assert.deepEqual(vus, [[RAYON_COMMANDE, 'Tarte test', null]]);
+});
+
+// ------------------------------------------------------------ Bornes du serveur (revue finale)
+
+test('bornes : nom de 60 caractères, prix plafonné à la colonne entière de la base', () => {
+  assert.equal(LONGUEUR_MAX_NOM, 60);
+  assert.equal(PRIX_MAX_CENTIMES, 2 ** 31 - 1);
+});
+
+test('nom de plus de LONGUEUR_MAX_NOM caractères (après rognage) → ERR_NOM_TROP_LONG, champ nom', () => {
+  const long = 'B'.repeat(LONGUEUR_MAX_NOM + 1);
+  for (const r of [validerProduitSimple(simple({ nom: long }), contexte()), validerGateauAjoute(gateau({ nom: long }), contexte())]) {
+    refus(r);
+    assert.equal(r.code, 'ERR_NOM_TROP_LONG');
+    assert.equal(r.champ, 'nom');
+    assert.equal(r.niveau, 'bloquant');
+  }
+  // Pile la limite, espaces de bord compris : accepté (les espaces ne comptent pas).
+  const juste = validerProduitSimple(simple({ nom: `   ${'B'.repeat(LONGUEUR_MAX_NOM)}   ` }), contexte());
+  assert.equal(juste.ok, true);
+});
+
+test('prix au-delà de PRIX_MAX_CENTIMES → ERR_PRIX_INVALIDE (produit simple, taille, par personne) ; la borne elle-même passe', () => {
+  const trop = PRIX_MAX_CENTIMES + 1;
+  const s = validerProduitSimple(simple({ prixCentimes: trop }), contexte());
+  refus(s);
+  assert.equal(s.code, 'ERR_PRIX_INVALIDE');
+  const t = validerGateauAjoute(gateau({ tailles: [{ parts: 6, prixCentimes: trop }] }), contexte());
+  refus(t);
+  assert.equal(t.code, 'ERR_PRIX_INVALIDE');
+  const p = validerGateauAjoute(gateau({ tailles: [], parPersonne: { prixCentimes: trop, minimum: null } }), contexte());
+  refus(p);
+  assert.equal(p.code, 'ERR_PRIX_INVALIDE');
+  assert.equal(validerProduitSimple(simple({ prixCentimes: PRIX_MAX_CENTIMES }), contexte()).ok, true);
+});
+
+test('validerNomAjout / validerPrixAjout : les mêmes contrôles, pour renommer et changer un prix', () => {
+  const utilisable = (n: string) => /[a-z0-9]/i.test(n);
+  const ok = validerNomAjout('  Brioche   nature ', utilisable);
+  assert.ok(ok.ok);
+  if (ok.ok) assert.equal(ok.donnees, 'Brioche nature');
+  const vide = validerNomAjout('???', utilisable);
+  refus(vide);
+  assert.equal(vide.code, 'ERR_CHAMP_OBLIGATOIRE');
+  const long = validerNomAjout('B'.repeat(LONGUEUR_MAX_NOM + 1), utilisable);
+  refus(long);
+  assert.equal(long.code, 'ERR_NOM_TROP_LONG');
+  assert.ok(validerPrixAjout(PRIX_TEST, 'prix').ok);
+  for (const p of [null, 0, -1, 1.5, PRIX_MAX_CENTIMES + 1, '12' as unknown]) {
+    const r = validerPrixAjout(p, 'prix');
+    refus(r);
+    assert.equal(r.code, 'ERR_PRIX_INVALIDE');
+    assert.equal(r.champ, 'prix');
+  }
 });

@@ -37,7 +37,7 @@ import { signaler } from "../domaine/messages.ts";
 import type { Echec } from "../domaine/resultat.ts";
 import { journaliser, nouvelleReference } from "../lib/journal.ts";
 import type { ContexteAjout, SaisieGateau, SaisieProduitSimple } from "../domaine/ajoutProduit.ts";
-import { lireReglages, TAILLES_GATEAU_DEFAUT } from "../lib/serveur/reglages.ts";
+import { lireReglages } from "../lib/serveur/reglages.ts";
 import {
   creerProduitsAjoutes,
   type DepotProduitsAjoutes,
@@ -607,15 +607,11 @@ async function produitsAjoutes(): Promise<ProduitsAjoutesBase | Echec> {
   }
   produitsAjoutesPartage = creerProduitsAjoutes(depotProduitsAjoutesPrisma(prisma, prisma.$transaction.bind(prisma)), {
     aujourdhui: () => aujourdhuiMagasin(),
-    // Même lecteur que la route des commandes (réglage du gérant) ; illisible → tailles par défaut.
-    taillesStandard: async () => {
-      try {
-        return (await lireReglages(prisma as never)).reglement.taillesGateau;
-      } catch (e) {
-        journaliser({ niveau: "avertissement", code: "INFO_HYPOTHESE", route: "catalogue/produits-ajoutes", piste: "Réglage des tailles de gâteau illisible : tailles par défaut.", detail: e });
-        return TAILLES_GATEAU_DEFAUT;
-      }
-    },
+    // Même lecteur que la route des commandes (réglage du gérant). Appelé AVANT
+    // d'ouvrir la transaction (jamais une 2e connexion pendant qu'elle est ouverte,
+    // le pool peut n'en avoir qu'une). Illisible → l'erreur remonte : l'écriture est
+    // refusée par un échec typé, jamais de tailles par défaut en silence.
+    taillesStandard: async () => (await lireReglages(prisma as never)).reglement.taillesGateau,
   });
   return produitsAjoutesPartage;
 }

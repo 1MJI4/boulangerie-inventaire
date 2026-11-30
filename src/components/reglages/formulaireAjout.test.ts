@@ -34,6 +34,7 @@ import {
   manquantsSimple,
   manquantsGateau,
   taillesOffertes,
+  consigneTailleTropGrande,
 } from './formulaireAjout.ts';
 
 const PAR = 'Nadia';
@@ -147,7 +148,7 @@ test('récapitulatif : prix par personne seul, avec minimum', () => {
 
 test('récapitulatif : tailles, prix par personne, sans minimum', () => {
   const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 4, prix: PRIX_A }], parPersonne: true, prixPar: PRIX_C };
-  assert.deepEqual(lignesRecapGateau(f), ['G', `4 parts : ${euros(PRIX_A)}`, `Au-dessus : ${euros(PRIX_C)} / personne`, 'Sans minimum de parts']);
+  assert.deepEqual(lignesRecapGateau(f), ['G', `4 parts : ${euros(PRIX_A)}`, `Les autres tailles : ${euros(PRIX_C)} / personne`, 'Sans minimum de parts']);
 });
 
 // ------------------------------------------------------------ Doublon, actions, corps, manquants
@@ -286,4 +287,31 @@ test('garde-fou : chaque corps construit par l’écran est accepté par la rout
   assert.deepEqual(dit(lirePatch(corpsParPersonne(g, PRIX_C, '12', PAR))), { action: 'parPersonne', cle: 'g', prixCentimes: centimes(PRIX_C), minimum: 12, par: PAR });
   assert.deepEqual(dit(lirePatch(corpsParPersonne(g, PRIX_C, '', PAR))), { action: 'parPersonne', cle: 'g', prixCentimes: centimes(PRIX_C), minimum: null, par: PAR });
   assert.deepEqual(dit(lirePatch(corpsRenommer(g, 'Nouveau'))), { action: 'renommer', cle: 'g', type: 'gateau', nom: 'Nouveau' });
+});
+
+test('récapitulatif : tailles fixes 6 et 8 + prix par personne → « Les autres tailles », jamais « Au-dessus »', () => {
+  const f = {
+    ...formulaireGateauVide(),
+    nom: 'G',
+    tailles: [{ parts: 6, prix: PRIX_A }, { parts: 8, prix: PRIX_B }],
+    parPersonne: true,
+    prixPar: PRIX_C,
+    minimum: '12',
+  };
+  const l = lignesRecapGateau(f);
+  assert.ok(l.includes(`Les autres tailles : ${euros(PRIX_C)} / personne`));
+  assert.ok(!l.some((x) => x.startsWith('Au-dessus')));
+});
+
+test('taille trop grande qui est la dernière en vente : la fenêtre dit le détour (8 depuis la constante, N depuis le refus)', () => {
+  const une = gateau('g', 'G', { tailles: [10] });
+  const refus = signaler('ERR_TAILLE_FIXE_TROP_GRANDE', { parts: 10, maximum: TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE }, { champ: 'tailles', valeurProposee: 10 });
+  assert.equal(
+    consigneTailleTropGrande(refus, une),
+    `Ajoutez d’abord une taille de ${TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE} parts ou moins, puis retirez celle de 10 parts.`,
+  );
+  // Une autre taille reste en vente : la sortie « Retirer la taille » est vraie, pas de détour.
+  assert.equal(consigneTailleTropGrande(refus, gateau('g', 'G', { tailles: [10, 15] })), null);
+  // Autre refus : rien.
+  assert.equal(consigneTailleTropGrande(signaler('ERR_PRIX_INVALIDE', {}, { champ: 'prix' }), une), null);
 });

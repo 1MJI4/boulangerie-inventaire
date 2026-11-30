@@ -10,6 +10,8 @@
 //
 // Ordre imposé à toute écriture :
 //   1. la saisie est VALIDÉE par le domaine (src/domaine/ajoutProduit.ts), rejouée ici ;
+//      les tailles standard (réglage du gérant) sont lues AVANT d'ouvrir la
+//      transaction : jamais une deuxième connexion pendant qu'elle est ouverte ;
 //   2. tout s'écrit dans UNE transaction (fiches + prix + gâteau + tailles) ;
 //   3. un P2002 (clé déjà prise, ex. deux tablettes en même temps) devient
 //      ERR_PRODUIT_DEJA_AU_TARIF ; toute autre panne passe par `diagnostiquer`.
@@ -24,6 +26,8 @@ import { succes, type Echec, type Resultat } from "../domaine/resultat.ts";
 import {
   TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE,
   validerGateauAjoute,
+  validerNomAjout,
+  validerPrixAjout,
   validerProduitSimple,
   type ContexteAjout,
   type SaisieGateau,
@@ -139,7 +143,11 @@ export interface DepotProduitsAjoutes {
 export interface OptionsProduitsAjoutes {
   /** Date du jour du MAGASIN (Europe/Brussels). */
   aujourdhui: () => DateISO;
-  /** Tailles standard des gâteaux : réglage du gérant, lu par l'appelant. */
+  /**
+   * Tailles standard des gâteaux : réglage du gérant, lu par l'appelant. Appelé
+   * HORS de toute transaction. Une lecture en échec doit LEVER (jamais de tailles
+   * par défaut en silence) : l'écriture est alors refusée par un échec typé.
+   */
   taillesStandard: () => Promise<readonly number[]>;
 }
 
@@ -205,14 +213,6 @@ function enVigueur(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
 
 function prochaine(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
   return f.prix.filter((v) => v.valideDu > jour).sort((a, b) => (a.valideDu < b.valideDu ? -1 : 1))[0];
-}
-
-function nettoyerNom(nom: string): string {
-  return nom.replace(/\s+/g, " ").trim();
-}
-
-function prixValide(p: unknown): p is number {
-  return typeof p === "number" && Number.isSafeInteger(p) && p > 0;
 }
 
 /** Clé d'une fiche candidate, construite par les fonctions de ./produitsAjoutes.ts (jamais re-dérivée). */
@@ -305,10 +305,6 @@ function refusPar(par: unknown): Echec | null {
   return typeof par === "string" && par.trim() !== "" ? null : signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "prénom du manager" }, { champ: "par" });
 }
 
-function refusPrix(champ: string): Echec {
-  return signaler("ERR_PRIX_INVALIDE", {}, { champ });
-}
-
 // ------------------------------------------------------------ Logique
 
 export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: OptionsProduitsAjoutes): ProduitsAjoutesBase {
@@ -321,8 +317,9 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
     }
   }
 
-  async function construireContexte(lecteur: DepotProduitsAjoutes): Promise<ContexteAjout> {
-    const [rayonsBruts, etats, taillesStandard] = await Promise.all([lecteur.rayons(options.aujourdhui()), lecteur.etatDesFiches(), options.taillesStandard()]);
+  /** `taillesStandard` : lues par l'appelant AVANT la transaction (voir l'en-tête). */
+  async function construireContexte(lecteur: DepotProduitsAjoutes, taillesStandard: readonly number[]): Promise<ContexteAjout> {
+    const [rayonsBruts, etats] = await Promise.all([lecteur.rayons(options.aujourdhui()), lecteur.etatDesFiches()]);
     // Un produit simple se range au COMPTOIR : rayons de régime A, à la pièce, actifs, au tarif du jour.
     const rayons = [
       ...new Set(
@@ -366,7 +363,8 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
   async function ficheAjoutee(lecteur: DepotProduitsAjoutes, cle: string): Promise<Resultat<FicheBase>> {
     const f = (await lecteur.lireFiches([cle]))[0];
     if (!f) return refusInconnu();
-    if (f.ajoutePar === null) {
+    // Seul un vrai nom de manager dit « ajouté » : NULL ou champ absent = produit importé.
+    if (typeof f.ajoutePar !== "string") {
       return signaler("ERR_DROIT_INSUFFISANT", { role: "manager", action: "changer ce produit, qui vient du tarif importé (il se change par un nouvel import de tarif)" }, { champ: "cleCatalogue" });
     }
     return succes(f);
@@ -403,27 +401,29 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
   }
 
   return {
-    contexteAjout: () => proteger("", async () => succes(await construireContexte(depot))),
+    contexteAjout: () => proteger("", async () => succes(await construireContexte(depot, await options.taillesStandard()))),
 
     ajouterProduitSimple: (s, par) =>
-      proteger(s.nom, () =>
-        depot.transaction(async (tx) => {
+      proteger(s.nom, async () => {
+        const taillesStandard = await options.taillesStandard();
+        return depot.transaction(async (tx) => {
           const sansPar = refusPar(par);
           if (sansPar) return sansPar;
-          const v = validerProduitSimple(s, await construireContexte(tx));
+          const v = validerProduitSimple(s, await construireContexte(tx, taillesStandard));
           if (!v.ok) return v;
           const fiche = ficheDuProduitSimple(v.donnees);
           await tx.creerFiche({ ...fiche, ajoutePar: par.trim(), actif: true, valideDu: options.aujourdhui(), ...enteteVersion(par.trim()) });
           return succes(await vueDeLaFiche(tx, fiche.cle));
-        }),
-      ),
+        });
+      }),
 
     ajouterGateau: (s, par) =>
-      proteger(s.nom, () =>
-        depot.transaction(async (tx) => {
+      proteger(s.nom, async () => {
+        const taillesStandard = await options.taillesStandard();
+        return depot.transaction(async (tx) => {
           const sansPar = refusPar(par);
           if (sansPar) return sansPar;
-          const v = validerGateauAjoute(s, await construireContexte(tx));
+          const v = validerGateauAjoute(s, await construireContexte(tx, taillesStandard));
           if (!v.ok) return v;
           const { cleGateau, tailles, surCommande } = fichesDuGateau(v.donnees);
           // Jamais un gâteau sans taille ET sans prix par personne.
@@ -444,8 +444,8 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           const g = await tx.lireGateau(cleGateau);
           if (!g) throw new Error(`Gâteau ajouté introuvable après création : ${cleGateau}.`);
           return succes(await vueDuGateauParCle(tx, g));
-        }),
-      ),
+        });
+      }),
 
     listerProduitsAjoutes: () =>
       proteger("", async () => {
@@ -466,10 +466,11 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
         depot.transaction(async (tx) => {
           const sansPar = refusPar(par);
           if (sansPar) return sansPar;
-          if (!prixValide(prixCentimes)) return refusPrix("prixCentimes");
+          const prix = validerPrixAjout(prixCentimes, "prixCentimes");
+          if (!prix.ok) return prix;
           const f = await ficheAjoutee(tx, cleCatalogue);
           if (!f.ok) return f;
-          await appliquerPrix(tx, f.donnees, prixCentimes, undefined, par.trim());
+          await appliquerPrix(tx, f.donnees, prix.donnees, undefined, par.trim());
           return succes(await vueDeLaFiche(tx, cleCatalogue));
         }),
       ),
@@ -499,8 +500,9 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
       ),
 
     completerGateau: (cle, ajout, par) =>
-      proteger("", () =>
-        depot.transaction(async (tx) => {
+      proteger("", async () => {
+        const taillesStandard = await options.taillesStandard();
+        return depot.transaction(async (tx) => {
           const sansPar = refusPar(par);
           if (sansPar) return sansPar;
           const g = await gateauExistant(tx, cle);
@@ -519,7 +521,7 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
             }
           }
           // Validation du domaine sur ce qui est ajouté ; ce que le gâteau a déjà ne compte pas comme doublon.
-          const contexte = await construireContexte(tx);
+          const contexte = await construireContexte(tx, taillesStandard);
           const siens = new Set(clesDuGateau(g.donnees));
           const dePar = existantePar ? enVigueur(existantePar, options.aujourdhui()) ?? existantePar.prix[existantePar.prix.length - 1] : undefined;
           const v = validerGateauAjoute(
@@ -557,8 +559,8 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           }
           const apres = await tx.lireGateau(g.donnees.cle);
           return succes(await vueDuGateauParCle(tx, apres ?? g.donnees));
-        }),
-      ),
+        });
+      }),
 
     basculerTaille: (cle, parts, actif) =>
       proteger("", () =>
@@ -587,8 +589,10 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
       proteger(typeof nom === "string" ? nom : "", () =>
         depot.transaction(async (tx) => {
           if (type !== "simple" && type !== "gateau") return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "type de produit" }, { champ: "type" });
-          const propre = typeof nom === "string" ? nettoyerNom(nom) : "";
-          if (propre === "" || slug(propre) === "") return signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "nom du produit" }, { champ: "nom" });
+          // Mêmes contrôles qu'à la création (vide, sans identifiant, trop long).
+          const nomValide = validerNomAjout(nom, (n) => slug(n) !== "");
+          if (!nomValide.ok) return nomValide;
+          const propre = nomValide.donnees;
           const etats = await tx.etatDesFiches();
 
           if (type === "simple") {

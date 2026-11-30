@@ -30,6 +30,7 @@ import {
   dateBaseVersIso,
   grilleDuRegime,
   prixEstPlancherDepuisBase,
+  produitDepuisBase,
   type LignePrixBase,
   type LigneProduitBase,
   type ProduitAvecPrixBase,
@@ -528,6 +529,37 @@ test("produit importé (ajoutePar null) hors fichiers : AVERT_PRODUIT_HORS_FICHI
   const { produits } = attenduDepuisCatalogue(CAT);
   const plan = planifierEcriture(produits, [produitAjoute("import/hors-fichiers", { ajoutePar: null })], AUJOURDHUI);
   assert.ok(plan.signalements.some((s) => s.code === "AVERT_PRODUIT_HORS_FICHIERS" && s.produitId === "import/hors-fichiers"));
+});
+
+/** Même ligne SANS la propriété `ajoutePar` (base lue sans la colonne, vieux client) : jamais lue comme « ajoutée ». */
+function sansAjoutePar<T extends { ajoutePar?: string | null }>(x: T): T {
+  const copie = { ...x };
+  delete copie.ajoutePar;
+  return copie;
+}
+
+test("ligne sans la propriété ajoutePar : traitée comme un produit importé, plan identique à ajoutePar null", () => {
+  const { produits } = attenduDepuisCatalogue(CAT);
+  const [premier] = produits;
+  // Une ligne dont la clé est dans les fichiers, une ligne hors fichiers.
+  const dansFichiers = produitAjoute(premier.cle, { id: 901, ajoutePar: null, nom: "Autre nom" });
+  const horsFichiers = produitAjoute("import/hors-fichiers", { id: 902, ajoutePar: null });
+  const avecNull = planifierEcriture(produits, [dansFichiers, horsFichiers], AUJOURDHUI);
+  const sansChamp = planifierEcriture(produits, [sansAjoutePar(dansFichiers), sansAjoutePar(horsFichiers)], AUJOURDHUI);
+  assert.deepEqual(sansChamp.operations, avecNull.operations);
+  assert.deepEqual(sansChamp.signalements, avecNull.signalements);
+  assert.ok(!sansChamp.signalements.some((s) => s.code === "INFO_GERE_DANS_REGLAGES"));
+  assert.ok(sansChamp.signalements.some((s) => s.code === "AVERT_PRODUIT_HORS_FICHIERS" && s.produitId === "import/hors-fichiers"));
+});
+
+test("lecture : ligne retirée sans la propriété ajoutePar → retire false (seul un vrai nom de manager compte)", () => {
+  const ligne: LigneProduitBase & { regimePrix: "A" } = {
+    id: 1, cleCatalogue: "import/inactif", nom: "Importé inactif", categorie: "Boulangerie", sousCategorie: null,
+    unite: "piece", regimePrix: "A", estFavori: false, etages: null, actif: false, ajoutePar: null,
+  };
+  assert.equal(produitDepuisBase(ligne, null).retire, false);
+  assert.equal(produitDepuisBase(sansAjoutePar(ligne), null).retire, false);
+  assert.equal(produitDepuisBase({ ...ligne, ajoutePar: "Gérant test" }, null).retire, true);
 });
 
 // ------------------------------------------------------------ Lecture : échecs typés

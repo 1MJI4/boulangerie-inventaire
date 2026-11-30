@@ -180,6 +180,7 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_TAILLE_FIXE_TROP_GRANDE: { parts: 10, maximum: 8 },
   ERR_DERNIERE_TAILLE: { nom: 'Brésilienne' },
   ERR_PRODUIT_DEJA_COMMANDE: { nom: 'Brésilienne' },
+  ERR_NOM_TROP_LONG: { maximum: 60 },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },
@@ -517,4 +518,10 @@ test('panne réseau : le vendeur sait que rien n’est enregistré, sans « serv
   // Impression : la commande reste enregistrée, les bons ne sont pas partis.
   assert.match(messagePour('ERR_IMPRESSION_NON_ENVOYEE', {}), /bons ne sont pas partis.*reste enregistrée/);
   assert.match(messagePour('ERR_FEUILLE_NON_ENVOYEE', {}), /feuille n’est pas partie.*Sur papier/);
+});
+
+test('nom trop long (produit ajouté) : dit quoi faire, avec le maximum reçu', () => {
+  const m = messagePour('ERR_NOM_TROP_LONG', { maximum: 60 });
+  assert.match(m, /60 caractères/);
+  assert.match(m, /Raccourcissez/);
 });

@@ -313,6 +313,8 @@ export type ParametresMessages = {
   ERR_DERNIERE_TAILLE: { nom: string };
   /** Renommer un produit ajouté déjà commandé : refusé (les bons passés porteraient le nouveau nom). */
   ERR_PRODUIT_DEJA_COMMANDE: { nom: string };
+  /** Nom d'un produit ajouté plus long que `maximum` caractères (LONGUEUR_MAX_NOM du domaine). */
+  ERR_NOM_TROP_LONG: { maximum: number };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1264,6 +1266,12 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     cas: 'Renommage d’un produit ajouté qui figure déjà sur une commande.',
     message: (p) => `« ${p.nom} » a déjà été commandé : retirez-le et ajoutez le bon produit.`,
     correction: () => 'Retirer ce produit',
+  },
+  ERR_NOM_TROP_LONG: {
+    niveau: 'bloquant',
+    cas: 'Ajout ou renommage d’un produit au tarif : nom plus long que le maximum (il doit tenir sur les bons et les tuiles).',
+    message: (p) => `Ce nom est trop long : ${p.maximum} caractères au plus. Raccourcissez-le.`,
+    correction: () => 'Raccourcir le nom',
   },
   ERR_TAILLE_EN_DOUBLE: {
     niveau: 'bloquant',

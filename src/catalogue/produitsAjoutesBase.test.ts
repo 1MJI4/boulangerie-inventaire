@@ -658,3 +658,126 @@ test("contexteAjout : seuls les rayons du comptoir (régime A, à la pièce, act
   assert.equal(r.champ, "rayon");
   assert.equal(table.fiches.size, avant);
 });
+
+// ------------------------------------------------------------ Revue finale : garde-fous
+
+/** Service dont les tailles standard sont lues par `lire` ; `pendantTransaction` dit si une transaction était ouverte à la lecture. */
+function serviceTailles(lire: () => Promise<readonly number[]>): { s: ProduitsAjoutesBase; table: Table; lecturesPendantTransaction: () => number } {
+  const table = tableDepart();
+  const { depot } = fauxDepot(table);
+  let ouverte = false;
+  let pendant = 0;
+  const transaction = depot.transaction.bind(depot);
+  depot.transaction = async (travail) => {
+    ouverte = true;
+    try {
+      return await transaction(travail);
+    } finally {
+      ouverte = false;
+    }
+  };
+  const s = creerProduitsAjoutes(depot, {
+    aujourdhui: () => AUJOURDHUI,
+    taillesStandard: async () => {
+      if (ouverte) pendant++;
+      return lire();
+    },
+  });
+  return { s, table, lecturesPendantTransaction: () => pendant };
+}
+
+test("tailles standard lues AVANT la transaction (jamais une 2e connexion pendant qu'elle est ouverte)", async () => {
+  const { s, lecturesPendantTransaction } = serviceTailles(async () => TAILLES);
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.completerGateau("bresilienne", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR)).ok);
+  assert.ok((await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR)).ok);
+  assert.equal(lecturesPendantTransaction(), 0);
+});
+
+test("lecture des tailles standard en échec → écriture refusée (échec typé, pas de tailles par défaut), rien d'écrit", async () => {
+  const { s, table } = serviceTailles(async () => {
+    throw new Error("pool timeout 10.0.0.1");
+  });
+  const avant = { fiches: table.fiches.size, gateaux: table.gateaux.size };
+  const g = await s.ajouterGateau(BRESILIENNE, PAR);
+  assert.ok(!g.ok);
+  assert.ok(!/10\.0\.0\.1|pool/.test(g.message));
+  const p = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(!p.ok);
+  assert.deepEqual({ fiches: table.fiches.size, gateaux: table.gateaux.size }, avant);
+});
+
+test("lecture des tailles en échec → completerGateau refusé, rien d'écrit", async () => {
+  let enPanne = false;
+  const { s, table } = serviceTailles(async () => {
+    if (enPanne) throw new Error("coupure");
+    return TAILLES;
+  });
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  enPanne = true;
+  const avant = table.fiches.size;
+  const r = await s.completerGateau("bresilienne", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.get("bresilienne")!.tailles.length, 2);
+});
+
+/** Plus grand entier d'une colonne INTEGER de la base (limite de stockage, pas un prix du métier). */
+const AU_DELA_DE_LA_COLONNE = 2 ** 31;
+
+test("prix au-delà de la colonne de la base → ERR_PRIX_INVALIDE à l'ajout, au changement de prix et au complément", async () => {
+  const { s, table } = service();
+  const simple = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: AU_DELA_DE_LA_COLONNE, enGrille: false }, PAR);
+  assert.ok(!simple.ok);
+  assert.equal(simple.code, "ERR_PRIX_INVALIDE");
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  const prix = await s.changerPrixAjoute(cree.donnees.cle, AU_DELA_DE_LA_COLONNE, PAR);
+  assert.ok(!prix.ok);
+  assert.equal(prix.code, "ERR_PRIX_INVALIDE");
+  assert.equal(table.fiches.get(cree.donnees.cle)!.prix.length, 1);
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const taille = await s.completerGateau("bresilienne", { taille: { parts: 4, prixCentimes: AU_DELA_DE_LA_COLONNE } }, PAR);
+  assert.ok(!taille.ok);
+  assert.equal(taille.code, "ERR_PRIX_INVALIDE");
+  const parPersonne = await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: AU_DELA_DE_LA_COLONNE, minimum: null } }, PAR);
+  assert.ok(!parPersonne.ok);
+  assert.equal(parPersonne.code, "ERR_PRIX_INVALIDE");
+  assert.equal(table.gateaux.get("bresilienne")!.surCommande, null);
+});
+
+test("nom de plus de 60 caractères → ERR_NOM_TROP_LONG à l'ajout et au renommage, rien d'écrit", async () => {
+  const { s, table } = service();
+  const long = "Brioche " + "x".repeat(60);
+  const simple = await s.ajouterProduitSimple({ nom: long, rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(!simple.ok);
+  assert.equal(simple.code, "ERR_NOM_TROP_LONG");
+  assert.equal(simple.champ, "nom");
+  const gateau = await s.ajouterGateau({ ...BRESILIENNE, nom: long }, PAR);
+  assert.ok(!gateau.ok);
+  assert.equal(gateau.code, "ERR_NOM_TROP_LONG");
+  const b = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(b.ok);
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  for (const [cle, type] of [[b.donnees.cle, "simple"], ["bresilienne", "gateau"]] as const) {
+    const r = await s.renommerProduitAjoute(cle, type, long);
+    assert.ok(!r.ok, type);
+    assert.equal(r.code, "ERR_NOM_TROP_LONG", type);
+  }
+  assert.equal(table.fiches.get(b.donnees.cle)!.nom, "Brioche nature");
+  assert.equal(table.gateaux.get("bresilienne")!.nom, "Brésilienne");
+  // 60 caractères tout juste, espaces de bord retirés : accepté.
+  const juste = "B".repeat(60);
+  assert.ok((await s.renommerProduitAjoute(b.donnees.cle, "simple", `  ${juste}  `)).ok);
+});
+
+test("fiche lue sans la propriété ajoutePar → traitée comme importée : ERR_DROIT_INSUFFISANT, rien d'écrit", async () => {
+  const table = tableDepart();
+  const f = table.fiches.get("viennoiserie/croissant")!;
+  delete (f as Partial<FicheBase>).ajoutePar;
+  const { s, j } = service(table);
+  const r = await s.changerPrixAjoute("viennoiserie/croissant", PRIX_PIECE_BIS, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_DROIT_INSUFFISANT");
+  assert.equal(j.insertionsVersion.length, 0);
+});

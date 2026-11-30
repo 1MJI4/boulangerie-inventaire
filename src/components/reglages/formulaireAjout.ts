@@ -209,6 +209,17 @@ export function derniereTailleActive(p: ProduitAjouteVue, parts: number): boolea
   return actives.length === 1 && actives[0].parts === parts;
 }
 
+/**
+ * Refus « taille fixe trop grande » quand cette taille est la DERNIÈRE en vente :
+ * la retirer est impossible (le gâteau resterait sans taille). Phrase qui dit le
+ * détour, à montrer avec le refus ; null dans tout autre cas.
+ */
+export function consigneTailleTropGrande(e: Echec, p: ProduitAjouteVue): string | null {
+  if (e.code !== 'ERR_TAILLE_FIXE_TROP_GRANDE' || typeof e.valeurProposee !== 'number') return null;
+  if (!derniereTailleActive(p, e.valeurProposee)) return null;
+  return `Ajoutez d’abord une taille de ${TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE} parts ou moins, puis retirez celle de ${e.valeurProposee} parts.`;
+}
+
 export function corpsRenommer(p: ProduitAjouteVue, nom: string) {
   return { action: 'renommer' as const, cle: p.cle, type: p.type, nom };
 }
@@ -245,7 +256,8 @@ export function lignesRecapGateau(f: FormGateau): string[] {
     if (f.tailles.length > 0) l.push('Rien au-dessus');
     return l;
   }
-  l.push(`Au-dessus : ${prixLu(f.prixPar)} / personne`);
+  // Avec des tailles fixes, TOUTE autre taille (au-dessus comme entre elles) se vend par personne.
+  l.push(`${f.tailles.length > 0 ? 'Les autres tailles' : 'Au-dessus'} : ${prixLu(f.prixPar)} / personne`);
   l.push(f.minimum.trim() === '' ? 'Sans minimum de parts' : `Minimum : ${f.minimum.trim()} parts`);
   return l;
 }

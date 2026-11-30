@@ -143,7 +143,8 @@ export function produitDepuisBase(p: LigneProduitBase & { regimePrix: RegimePrix
     id: p.cleCatalogue,
     idBase: p.id,
     actif: p.actif,
-    retire: p.ajoutePar !== null && !p.actif,
+    // Seul un vrai nom de manager dit « ajouté » : NULL ou champ absent = importé.
+    retire: typeof p.ajoutePar === "string" && !p.actif,
     grille: grilleDuRegime(p.regimePrix),
     categorie: p.categorie,
     produit: p.nom,

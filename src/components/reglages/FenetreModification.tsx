@@ -13,7 +13,7 @@ import { formaterEuros } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
 import { CHAMP_FENETRE, ChampMinimum, ChampPar, ChampPrix, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, sortieSansCible } from './Fenetre';
-import { corpsAjouterTaille, corpsBasculerProduit, corpsBasculerTaille, corpsParPersonne, corpsPrix, corpsRenommer, derniereTailleActive, taillesOffertes } from './formulaireAjout';
+import { consigneTailleTropGrande, corpsAjouterTaille, corpsBasculerProduit, corpsBasculerTaille, corpsParPersonne, corpsPrix, corpsRenommer, derniereTailleActive, taillesOffertes } from './formulaireAjout';
 
 type Commun = {
   produit: ProduitAjouteVue;
@@ -238,6 +238,8 @@ export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, on
             enErreur={refus?.champ === 'prix' || refus?.champ === 'prixCentimes' || refus?.champ === 'parPersonne'}
           />
           {refusDe(CHAMPS_PRIX)}
+          {/* Dernière taille trop grande : « Fermer » seul ne dirait pas quoi faire, on dit le détour. */}
+          {refus && consigneTailleTropGrande(refus, vue) && <p className="mt-2 text-base font-semibold text-ink">{consigneTailleTropGrande(refus, vue)}</p>}
         </div>
         <div>
           <ChampMinimum valeur={minimum} onChange={setMinimum} ouvert={pad === 'minimum'} onOuvrir={(o) => setPad(o ? 'minimum' : null)} enErreur={refus?.champ === 'minimum'} />

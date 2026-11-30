@@ -15,13 +15,23 @@
 // fixes ET prix par personne (tailles jusqu'à 8 parts, R60) ; un par personne
 // sans minimum ; un produit simple « en grille » (le drapeau est transmis tel quel).
 
-import type { Resultat } from './resultat.ts';
+import type { Echec, Resultat } from './resultat.ts';
 import { succes } from './resultat.ts';
 import { signaler } from './messages.ts';
 import { taillesProches } from './minimums.ts';
 
 /** Plus grande taille fixe permise quand il y a un prix par personne (R60). */
 export const TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE = 8;
+
+/** Longueur maximale d'un nom de produit ajouté, espaces de bord retirés (tient sur les bons et les tuiles). */
+export const LONGUEUR_MAX_NOM = 60;
+
+/**
+ * Plus grand montant en centimes que la colonne entière de la base peut garder
+ * (INTEGER signé 32 bits). Limite de STOCKAGE, pas un prix du métier : au-delà,
+ * la base refuserait l'écriture avec une erreur technique ; ici, refus typé.
+ */
+export const PRIX_MAX_CENTIMES = 2 ** 31 - 1; // invariant-ok: limite de stockage de la colonne entière, pas un prix
 
 export interface ContexteAjout {
   /** Rayons du catalogue où un produit simple peut entrer (jamais « Favoris »). */
@@ -55,9 +65,9 @@ function nettoyerNom(nom: string): string {
   return nom.replace(/\s+/g, ' ').trim();
 }
 
-/** Prix valide : entier sûr > 0, en centimes. */
-function prixValide(p: number | null): p is number {
-  return p !== null && Number.isSafeInteger(p) && p > 0;
+/** Prix valide : entier > 0, en centimes, que la base peut garder. */
+function prixValide(p: unknown): p is number {
+  return typeof p === 'number' && Number.isSafeInteger(p) && p > 0 && p <= PRIX_MAX_CENTIMES;
 }
 
 function refusNom() {
@@ -66,6 +76,27 @@ function refusNom() {
 
 function refusPrix(champ: string) {
   return signaler('ERR_PRIX_INVALIDE', {}, { champ });
+}
+
+/** Refus du nom (vide, sans identifiant, trop long), ou null s'il convient. `nom` déjà rogné. */
+function refusDuNom(nom: string, nomUtilisable: (nom: string) => boolean): Echec | null {
+  if (nom === '' || !nomUtilisable(nom)) return refusNom();
+  if (nom.length > LONGUEUR_MAX_NOM) return signaler('ERR_NOM_TROP_LONG', { maximum: LONGUEUR_MAX_NOM }, { champ: 'nom' });
+  return null;
+}
+
+/**
+ * Nom d'un produit ajouté (création ou renommage) : rogné, non vide, donnant
+ * un identifiant, au plus LONGUEUR_MAX_NOM caractères. Rend le nom rogné.
+ */
+export function validerNomAjout(nom: unknown, nomUtilisable: (nom: string) => boolean): Resultat<string> {
+  const propre = typeof nom === 'string' ? nettoyerNom(nom) : '';
+  return refusDuNom(propre, nomUtilisable) ?? succes(propre);
+}
+
+/** Prix d'un produit ajouté (création ou changement) : entier de centimes > 0, au plus PRIX_MAX_CENTIMES. */
+export function validerPrixAjout(prix: unknown, champ: string): Resultat<number> {
+  return prixValide(prix) ? succes(prix) : refusPrix(champ);
 }
 
 function refusDoublon(
@@ -89,7 +120,8 @@ function refusDoublon(
  */
 export function validerProduitSimple(s: SaisieProduitSimple, c: ContexteAjout): Resultat<SaisieProduitSimple> {
   const nom = nettoyerNom(s.nom);
-  if (nom === '' || !c.nomUtilisable(nom)) return refusNom();
+  const refusNomSimple = refusDuNom(nom, c.nomUtilisable);
+  if (refusNomSimple) return refusNomSimple;
   if (!c.rayons.includes(s.rayon)) {
     return signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'rayon' }, { champ: 'rayon' });
   }
@@ -110,7 +142,8 @@ export function validerProduitSimple(s: SaisieProduitSimple, c: ContexteAjout): 
  */
 export function validerGateauAjoute(s: SaisieGateau, c: ContexteAjout): Resultat<SaisieGateau> {
   const nom = nettoyerNom(s.nom);
-  if (nom === '' || !c.nomUtilisable(nom)) return refusNom();
+  const refusNomGateau = refusDuNom(nom, c.nomUtilisable);
+  if (refusNomGateau) return refusNomGateau;
   if (s.tailles.length === 0 && s.parPersonne === null) {
     return signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'tailles ou prix par personne' }, { champ: 'tailles' });
   }
