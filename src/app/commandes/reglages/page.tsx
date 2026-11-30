@@ -3,9 +3,10 @@
 // src/app/commandes/reglages/page.tsx
 //
 // Réglages des commandes, réservés au gérant (code gérant, POST /api/gestion).
-// Depuis le lot 2, AUCUN prix ne se règle ici : prix, minimums et formats
+// Les prix, minimums et formats du tarif importé ne se règlent PAS ici : ils
 // viennent du catalogue de commande, mis à jour par l'import du tarif (agent
-// `catalogue-prix`). Restent :
+// `catalogue-prix`). Seuls les produits AJOUTÉS par le manager (onglet
+// « Produits ») ont un prix qui se change ici. Restent :
 //   - LOI 11 (15/10 et 18/10/2026) : les heures d'ouverture du magasin (bornes
 //     de l'heure de retrait), jour par jour et par date exceptionnelle, et les
 //     tailles standard des gâteaux simples et le délai minimum d'un gâteau à
@@ -23,6 +24,7 @@ import { Bouton, Carte, Chargement, Entete, LienBouton, Puce } from '@/component
 import { ListeSignalements } from '@/components/signalement';
 import { RappelChargement } from '@/components/rappels';
 import { AccesGerant } from '@/components/commande/AccesGerant';
+import { ProduitsAjoutes } from '@/components/reglages/ProduitsAjoutes';
 import { echecReseau, lireReponse } from '@/components/commande/modele';
 import { PaveEntier, SelecteurDateRetrait } from '@/components/saisie';
 import { libelleLong } from '@/components/saisie/dates';
@@ -44,7 +46,7 @@ type Reglages = {
   delaiGateauEtagesJours: number;
 };
 type Calendrier = { aujourdhui: string; joursFermes: JourFerme[]; gerant: boolean };
-type Onglet = 'heures' | 'tailles' | 'previsions' | 'mots' | 'signales';
+type Onglet = 'heures' | 'tailles' | 'previsions' | 'mots' | 'produits' | 'signales';
 type Envoyer = (url: string, methode: 'POST' | 'PATCH' | 'PUT', corps: Record<string, unknown>) => Promise<boolean>;
 
 const CHAMP = 'min-h-12 rounded-2xl border-2 border-transparent bg-segment-fond px-3 text-base text-ink placeholder:text-ink-3';
@@ -199,6 +201,7 @@ export default function ReglagesCommandes() {
     { id: 'tailles', libelle: 'Gâteaux' },
     { id: 'previsions', libelle: 'Prévisions' },
     { id: 'mots', libelle: 'Goûts, entremets, garnitures' },
+    { id: 'produits', libelle: 'Produits' },
     { id: 'signales', libelle: `Signalés${signales.length > 0 ? ` (${signales.length})` : ''}` },
   ];
 
@@ -206,7 +209,7 @@ export default function ReglagesCommandes() {
     <>
       <Entete
         titre="Réglages des commandes"
-        sousTitre="Les prix, minimums et formats viennent du tarif importé : ils ne se changent pas ici."
+        sousTitre="Les prix du tarif importé ne se changent pas ici ; ceux des produits ajoutés, si."
         actions={
           <>
             {message ? <Puce ton="ok">{message}</Puce> : null}
@@ -258,6 +261,8 @@ export default function ReglagesCommandes() {
           <ListeOptions titre="Garnitures" detail="Proposées pour le salé sur commande." genre="garniture" liste={options.garnitures} envoyer={envoyer} />
           <ListeOptions titre="Décorations" detail="Facultatives (Oreo, Kinder…). Mots seulement : un supplément payant passe par le tarif." genre="decoration" liste={options.decorations} envoyer={envoyer} />
         </div>
+      ) : onglet === 'produits' ? (
+        <ProduitsAjoutes onAccesPerdu={() => setAcces('ferme')} />
       ) : (
         <section>
           <h2 className="text-base font-semibold text-ink">Produits signalés au comptoir</h2>
