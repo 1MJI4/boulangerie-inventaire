@@ -11,7 +11,7 @@
 import type { Echec } from '../../domaine/resultat.ts';
 import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
 import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts';
-import { libelleCorrection } from '../../domaine/messages.ts';
+import { libelleCorrection, signaler } from '../../domaine/messages.ts';
 import { sortieDe } from '../commande/sorties.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
 import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
@@ -124,7 +124,30 @@ export function appliquerProposition(f: FormGateau, code: string, valeurProposee
   return null;
 }
 
+// ------------------------------------------------------------ Prénom du manager
+
+/**
+ * Prénom vide : refusé PAR L'ÉCRAN avant tout envoi (la route refuse aussi, inchangée).
+ * Même refus que la route, sur le champ `par`, message du catalogue.
+ */
+export function refusPrenomVide(par: string): Echec | null {
+  return par.trim() === '' ? signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'prénom du manager' }, { champ: 'par' }) : null;
+}
+
 // ------------------------------------------------------------ Sortie d'un refus
+
+/**
+ * Libellé court du champ obligatoire, d'après le champ du refus (le libellé exact
+ * du message ne voyage pas avec le refus) : jamais « Remplir « champ » ».
+ */
+const LIBELLES_CHAMP_OBLIGATOIRE: Readonly<Record<string, string>> = {
+  par: 'prénom',
+  nom: 'nom',
+  rayon: 'rayon',
+  tailles: 'taille',
+  parts: 'taille',
+  minimum: 'minimum',
+};
 
 /** Libellé du bouton de sortie d'un refus (texte du catalogue des messages), ou undefined. */
 export function libelleSortie(e: Echec): string | undefined {
@@ -146,6 +169,10 @@ export function libelleSortie(e: Echec): string | undefined {
       return libelleCorrection('ERR_PRIX_INVALIDE', {});
     case 'ERR_MINIMUM_AVEC_TAILLES_FIXES':
       return libelleCorrection('ERR_MINIMUM_AVEC_TAILLES_FIXES', { minimum: 0 });
+    case 'ERR_CHAMP_OBLIGATOIRE': {
+      const libelle = e.champ === undefined ? undefined : LIBELLES_CHAMP_OBLIGATOIRE[e.champ];
+      return libelle === undefined ? undefined : libelleCorrection('ERR_CHAMP_OBLIGATOIRE', { champLibelle: libelle });
+    }
     default: {
       const s = sortieDe(e);
       return s.libelle ?? s.autre;

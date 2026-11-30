@@ -10,8 +10,8 @@ import { useRef, useState } from 'react';
 import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, type Doublon } from './Fenetre';
-import { corpsSimple, formulaireSimpleVide, lignesRecapSimple, manquantsSimple, type FormSimple } from './formulaireAjout';
+import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, focaliserPrenom, type Doublon } from './Fenetre';
+import { corpsSimple, formulaireSimpleVide, lignesRecapSimple, manquantsSimple, refusPrenomVide, type FormSimple } from './formulaireAjout';
 
 const ID = 'ajout-simple';
 
@@ -40,6 +40,12 @@ export function FenetreProduitSimple({
 
   const enregistrer = async () => {
     if (enCours.current) return; // deux touchers = une seule demande
+    // Prénom vide : refusé ici, sans aller-retour, et le curseur revient dans le champ.
+    const sansPrenom = refusPrenomVide(par);
+    if (sansPrenom) {
+      setRefus(sansPrenom);
+      return focaliserPrenom();
+    }
     enCours.current = true;
     setOccupe(true);
     setRefus(null);

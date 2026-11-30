@@ -174,6 +174,13 @@ export function ChampPar({ valeur, onChange, enErreur = false }: { valeur: strin
   );
 }
 
+/** Remet le curseur dans le prénom (après un refus « prénom vide »), champ ramené sous les yeux. */
+export function focaliserPrenom(): void {
+  const champ = document.getElementById('champ-par');
+  champ?.focus();
+  champ?.scrollIntoView({ block: 'center' });
+}
+
 /**
  * Refus affiché À CÔTÉ du champ qu'il nomme (`champ`), avec sa sortie : le
  * bouton qui applique `valeurProposee`, ou « corriger » qui ramène sur le champ.

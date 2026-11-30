@@ -38,6 +38,7 @@ import {
   minimumPropose,
   minimumProposeAuGateau,
   avisMinimumRetire,
+  refusPrenomVide,
 } from './formulaireAjout.ts';
 
 const PAR = 'Nadia';
@@ -364,4 +365,33 @@ test('D1 garde-fou : corps de l’écran après « cocher une taille » et prix 
   assert.equal(post.ok && post.donnees.type === 'gateau' ? post.donnees.saisie.parPersonne?.minimum : 'x', null);
   const patch = lirePatch(corpsParPersonne(gateau('g', 'G', { tailles: [6] }), PRIX_C, '', PAR));
   assert.ok(patch.ok && patch.donnees.action === 'parPersonne' && patch.donnees.minimum === null);
+});
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) — D2 : prénom vide
+
+test('D2 : prénom vide → refusé AVANT l’envoi, message humain sur le champ « par » ; prénom écrit → rien', () => {
+  for (const vide of ['', '   ']) {
+    const r = refusPrenomVide(vide);
+    assert.ok(r);
+    assert.equal(r.code, 'ERR_CHAMP_OBLIGATOIRE');
+    assert.equal(r.champ, 'par');
+    assert.equal(r.message, 'Écrivez votre prénom pour enregistrer.');
+  }
+  assert.equal(refusPrenomVide(PAR), null);
+});
+
+test('D2 : aucun bouton « Remplir « champ » », que le refus vienne de l’écran ou de la route', () => {
+  const ecran = refusPrenomVide('');
+  assert.ok(ecran);
+  const route = lirePost({ type: 'simple', nom: 'x', rayon: 'r', prix: PRIX_B, enGrille: false, par: '' });
+  assert.ok(!route.ok);
+  assert.equal(route.message, 'Écrivez votre prénom pour enregistrer.');
+  for (const r of [ecran, route]) {
+    assert.equal(libelleSortie(r), 'Remplir « prénom »');
+  }
+  // Autres champs obligatoires de ces fenêtres : jamais « champ » dans le bouton.
+  for (const champ of ['nom', 'rayon', 'tailles', 'minimum', 'parts', 'autre']) {
+    const l = libelleSortie(signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'x' }, { champ }));
+    assert.ok(l === undefined || !l.includes('« champ »'), `${champ} : ${l}`);
+  }
 });

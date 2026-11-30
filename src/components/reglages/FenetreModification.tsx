@@ -12,7 +12,7 @@ import { Bouton } from '@/components/ui';
 import { formaterEuros } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { CHAMP_FENETRE, ChampMinimum, ChampPar, ChampPrix, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, sortieSansCible } from './Fenetre';
+import { CHAMP_FENETRE, ChampMinimum, ChampPar, ChampPrix, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, focaliserPrenom, sortieSansCible } from './Fenetre';
 import {
   consigneTailleTropGrande,
   corpsAjouterTaille,
@@ -23,6 +23,7 @@ import {
   corpsRenommer,
   derniereTailleActive,
   minimumProposeAuGateau,
+  refusPrenomVide,
   taillesOffertes,
 } from './formulaireAjout';
 
@@ -40,6 +41,12 @@ function useEnvoi(onFait: (p: ProduitAjouteVue) => void, onAccesPerdu: () => voi
   const enCours = useRef(false);
   const envoyer = async (corps: Record<string, unknown>, apres: (p: ProduitAjouteVue) => void = onFait) => {
     if (enCours.current) return;
+    // Prénom vide (corps qui écrit un prix) : refusé ici, sans aller-retour, curseur dans le champ.
+    const sansPrenom = 'par' in corps && typeof corps.par === 'string' ? refusPrenomVide(corps.par) : null;
+    if (sansPrenom) {
+      setRefus(sansPrenom);
+      return focaliserPrenom();
+    }
     enCours.current = true;
     setOccupe(true);
     setRefus(null);

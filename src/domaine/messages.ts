@@ -454,6 +454,9 @@ const CONSIGNES_CHAMP_VIDE: Readonly<Record<string, string>> = {
   'Description de la demande': 'Décrivez ce que veut le client.',
   'motif de l’annulation': 'Indiquez pourquoi la commande est annulée.',
   'nom du vendeur': 'Touchez votre prénom, ou écrivez-le, pour valider.',
+  // Produits ajoutés (réglages) : l'écran (« prénom du manager ») et la route (« nom du gérant »).
+  'prénom du manager': 'Écrivez votre prénom pour enregistrer.',
+  'nom du gérant': 'Écrivez votre prénom pour enregistrer.',
 };
 
 /** Entrée du rapport d'import : « <où> — <constat> (<précision>). <quoi faire> ». */

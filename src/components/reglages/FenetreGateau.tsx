@@ -11,7 +11,7 @@ import { useRef, useState } from 'react';
 import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { ChampMinimum, ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, type Doublon } from './Fenetre';
+import { ChampMinimum, ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, focaliserPrenom, type Doublon } from './Fenetre';
 import { Recap } from './FenetreProduitSimple';
 import {
   appliquerProposition,
@@ -24,6 +24,7 @@ import {
   lignesRecapGateau,
   manquantsGateau,
   minimumPropose,
+  refusPrenomVide,
   taillesOffertes,
   type FormGateau,
 } from './formulaireAjout';
@@ -57,6 +58,12 @@ export function FenetreGateau({
 
   const enregistrer = async () => {
     if (enCours.current) return; // deux touchers = une seule demande
+    // Prénom vide : refusé ici, sans aller-retour, et le curseur revient dans le champ.
+    const sansPrenom = refusPrenomVide(par);
+    if (sansPrenom) {
+      setRefus(sansPrenom);
+      return focaliserPrenom();
+    }
     enCours.current = true;
     setOccupe(true);
     setRefus(null);
