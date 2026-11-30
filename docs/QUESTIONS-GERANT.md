@@ -716,3 +716,16 @@ l'avez pas confirmé ici.
      cette combinaison — le minimum n'existe que pour un gâteau vendu uniquement par
      personne. Un gâteau « 6P / 8P puis par personne » n'a pas de minimum, comme la Crème
      fraîche : 4 parts restent possibles au prix par personne.)*
+
+133. **« Autre demande » : la mention « à confirmer par… » imprimée sur les bons doit-elle
+     nommer les postes choisis à « Qui fait ce produit ? » ?** *(en attendant : oui —
+     « à confirmer par le pâtissier », « par l'atelier », « par le boulanger », ou tous ceux
+     cochés (« à confirmer par le boulanger et l'atelier ») ; « Ne sais pas » : « à
+     confirmer : qui le fait ? ». Une ligne prise avant le 30/11/2026 garde « à confirmer
+     par le pâtissier ».)*
+
+134. **Commande prise avant le 30/11/2026 et modifiée ensuite : faut-il deviner qui fait une
+     « Autre demande » déjà enregistrée ?** *(en attendant : non — la question « Qui fait ce
+     produit ? » est reposée, rien n'est coché, même si la ligne porte un goût ; sans
+     réponse, la modification est refusée. Tant qu'elle n'est pas modifiée, ses papiers
+     suivent la règle d'avant : gâteau → pâtissier, sinon atelier.)*

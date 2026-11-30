@@ -232,6 +232,17 @@ présélectionnée, sinon `ERR_CHAMP_OBLIGATOIRE`. Un gâteau libre choisit auss
 « Plateau fruits — 8 personnes » au lieu d'un « 8 × » muet. Règle : `validerUniteLibre`
 (`src/domaine/commande.ts`) ; colonne `LigneCommande.uniteLibre` (anciennes lignes : NULL, « N × »).
 
+« Autre demande » : qui fait ce produit ? (propriétaire, 30/11/2026, R78) : juste après « C'est un
+gâteau ? » (inchangée, indépendante), le vendeur coche **Boulanger · Cuisine (atelier) · Pâtissier**
+(un, deux ou trois) ou **Ne sais pas** (seul) — rien de coché d'office, jamais déduit du nom ni du
+gâteau ; sans réponse `ERR_CHAMP_OBLIGATOIRE` (champ `postesLibres`). Chaque poste coché reçoit la
+ligne sur son bon ; « Ne sais pas » → les trois bons, « poste à confirmer ». Mention « à confirmer
+par le boulanger et l'atelier » / « à confirmer : qui le fait ? ». Ligne ancienne (liste vide) :
+règle d'avant (gâteau → pâtissier, sinon atelier), question reposée à la modification. Donnée :
+`CHOIX_POSTE_LIBRE` / `parPosteLibre` (`src/catalogue/postesProduction.ts`) ; règles :
+`validerPostesLibres` (`src/domaine/commande.ts`), `tachesLigneLibre` (`src/domaine/postes.ts`) ;
+colonne `LigneCommande.postesLibres` (tableau, `tous` toujours seul).
+
 Postes de production (R74, décision du propriétaire 19/11/2026) : en plus des bons CLIENT
 et MAGASIN (**plus de bon BUREAU**), il sort **un papier par poste concerné** — PÂTISSIER, ATELIER, BOULANGER —
 avec ses seules lignes, **sans prix**. Pain des burgers et du batbout farci, pâte du msemen et
