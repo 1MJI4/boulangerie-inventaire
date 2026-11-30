@@ -41,7 +41,8 @@ interface Table {
   fiches: Map<string, FicheBase>;
   gateaux: Map<string, GateauBase>;
   commandees: Set<string>;
-  rayons: Set<string>;
+  /** Lignes que rend `rayons(jour)` : une par fiche du catalogue (catégorie, régime, unité, actif, prix en vigueur). */
+  rayonsBrut: { categorie: string; regimePrix: "A" | "B" | "C"; unite: "piece" | "kg"; actif: boolean; prixEnVigueur: boolean }[];
   compteur: { version: number };
   /** En-tête des versions créées par le dépôt : source, versionCode, creePar. */
   meta: Map<number, { source: string; versionCode: string | null; creePar: string }>;
@@ -72,7 +73,13 @@ function tableDepart(): Table {
     fiches,
     gateaux: new Map(),
     commandees: new Set(),
-    rayons: new Set([RAYON_COMPTOIR_SIMPLE, "Favoris", RAYON_GATEAUX_SUR_COMMANDE, RAYON_GATEAUX_COMPTOIR]),
+    rayonsBrut: [RAYON_COMPTOIR_SIMPLE, "Favoris", RAYON_GATEAUX_SUR_COMMANDE, RAYON_GATEAUX_COMPTOIR].map((categorie) => ({
+      categorie,
+      regimePrix: categorie === RAYON_GATEAUX_SUR_COMMANDE ? "C" : "A",
+      unite: "piece",
+      actif: true,
+      prixEnVigueur: true,
+    })),
     compteur: { version: 100 },
     meta: new Map(),
   };
@@ -101,7 +108,7 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
   const comptoirPris = (comptoir: string): boolean => [...table.gateaux.values()].some((g) => g.tailles.some((t) => t.comptoir === comptoir));
   const depot: DepotProduitsAjoutes = {
     async rayons() {
-      return [...table.rayons];
+      return table.rayonsBrut.map((r) => ({ ...r }));
     },
     async etatDesFiches() {
       return new Map([...table.fiches.values()].map((f) => [f.cle, f.actif]));
@@ -625,4 +632,29 @@ test("basculerTaille : remettre une taille au-dessus de 8 à côté d'un prix pa
   assert.equal(table.gateaux.get("grand-gateau")!.tailles.find((t) => t.parts === 10)!.actif, false);
   const petite = await s.basculerTaille("grand-gateau", 6, true);
   assert.ok(petite.ok, "une taille jusqu'à 8 parts reste remettable");
+});
+
+test("contexteAjout : seuls les rayons du comptoir (régime A, à la pièce, actifs, au tarif) sont offerts ; « Sur commande » refusé, rien d'écrit", async () => {
+  const table = tableDepart();
+  const ligne = (categorie: string, regimePrix: "A" | "B" | "C", unite: "piece" | "kg", actif = true, prixEnVigueur = true) => ({ categorie, regimePrix, unite, actif, prixEnVigueur });
+  table.rayonsBrut = [
+    ligne("Sur commande", "B", "piece"),
+    ligne("Gâteaux sur mesure", "C", "piece"),
+    ligne("Oriental au poids", "A", "kg"),
+    ligne("Rayon archivé", "A", "piece", false),
+    ligne("Rayon sans tarif du jour", "A", "piece", true, false),
+    ligne("Favoris", "A", "piece"),
+    ligne(RAYON_COMPTOIR_SIMPLE, "A", "piece"),
+    ligne(RAYON_COMPTOIR_SIMPLE, "A", "piece"),
+  ];
+  const { s } = service(table);
+  const c = await s.contexteAjout();
+  assert.ok(c.ok);
+  assert.deepEqual([...c.donnees.rayons], [RAYON_COMPTOIR_SIMPLE]);
+  const avant = table.fiches.size;
+  const r = await s.ajouterProduitSimple({ nom: "Mini quiche maison", rayon: "Sur commande", prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_CHAMP_OBLIGATOIRE");
+  assert.equal(r.champ, "rayon");
+  assert.equal(table.fiches.size, avant);
 });

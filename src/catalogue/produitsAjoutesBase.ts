@@ -51,6 +51,15 @@ export interface VersionPrixBase {
   minimum: number | null;
 }
 
+/** Ce que le dépôt dit d'une fiche pour choisir un rayon ; `prixEnVigueur` : un prix couvre `jour`. */
+export interface LigneRayonBase {
+  categorie: string;
+  regimePrix: "A" | "B" | "C";
+  unite: "piece" | "kg";
+  actif: boolean;
+  prixEnVigueur: boolean;
+}
+
 /** Une fiche du catalogue (ProduitCatalogue) avec TOUTES ses versions de prix. */
 export interface FicheBase {
   cle: string;
@@ -98,8 +107,8 @@ export interface NouvelleFiche extends FicheACreer, EnteteVersion {
 }
 
 export interface DepotProduitsAjoutes {
-  /** Rayons distincts du catalogue ayant au moins un prix (tous, brut). */
-  rayons(): Promise<string[]>;
+  /** Une ligne par fiche du catalogue (ordre d'identifiant) : de quoi décider quels rayons s'offrent. */
+  rayons(jour: DateISO): Promise<LigneRayonBase[]>;
   /** cleCatalogue → actif, pour TOUTES les fiches (importées et ajoutées). */
   etatDesFiches(): Promise<Map<string, boolean>>;
   lireFiches(cles: readonly string[]): Promise<FicheBase[]>;
@@ -313,8 +322,16 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
   }
 
   async function construireContexte(lecteur: DepotProduitsAjoutes): Promise<ContexteAjout> {
-    const [rayonsBruts, etats, taillesStandard] = await Promise.all([lecteur.rayons(), lecteur.etatDesFiches(), options.taillesStandard()]);
-    const rayons = rayonsBruts.filter((r) => r !== RAYON_GATEAUX_SUR_COMMANDE && r.trim().toLowerCase() !== "favoris");
+    const [rayonsBruts, etats, taillesStandard] = await Promise.all([lecteur.rayons(options.aujourdhui()), lecteur.etatDesFiches(), options.taillesStandard()]);
+    // Un produit simple se range au COMPTOIR : rayons de régime A, à la pièce, actifs, au tarif du jour.
+    const rayons = [
+      ...new Set(
+        rayonsBruts
+          .filter((r) => r.regimePrix === "A" && r.unite === "piece" && r.actif && r.prixEnVigueur)
+          .map((r) => r.categorie)
+          .filter((c) => c !== RAYON_GATEAUX_SUR_COMMANDE && c.trim().toLowerCase() !== "favoris"),
+      ),
+    ];
     return {
       rayons,
       taillesStandard,

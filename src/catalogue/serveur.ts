@@ -444,9 +444,12 @@ export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transact
     return l[0].id;
   };
   const depot: DepotProduitsAjoutes = {
-    async rayons() {
-      const l = (await client.produitCatalogue.findMany({ where: { prix: { some: {} } }, distinct: ["categorie"], select: { categorie: true } })) as { categorie: string }[];
-      return l.map((x) => x.categorie);
+    async rayons(jour) {
+      const l = (await client.produitCatalogue.findMany({
+        orderBy: { id: "asc" },
+        select: { categorie: true, regimePrix: true, unite: true, actif: true, prix: { where: couvrant(dateIsoVersBase(jour)), select: { id: true }, take: 1 } },
+      })) as { categorie: string; regimePrix: "A" | "B" | "C"; unite: "piece" | "kg"; actif: boolean; prix: { id: number }[] }[];
+      return l.map((x) => ({ categorie: x.categorie, regimePrix: x.regimePrix, unite: x.unite, actif: x.actif, prixEnVigueur: x.prix.length > 0 }));
     },
     async etatDesFiches() {
       const l = (await client.produitCatalogue.findMany({ select: { cleCatalogue: true, actif: true } })) as { cleCatalogue: string; actif: boolean }[];
