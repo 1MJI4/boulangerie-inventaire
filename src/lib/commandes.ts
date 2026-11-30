@@ -59,6 +59,12 @@ export type LigneCommande = {
   /** Ligne libre (« Autre demande ») : « 8 quoi ? » — pièces, personnes, parts ou mot du vendeur. null : ligne catalogue ou ancienne. */
   uniteLibre?: string | null;
   /**
+   * R78 (30/11/2026) — ligne libre : « Qui fait ce produit ? » (`boulanger`,
+   * `atelier`, `patissier`, ou `tous` seul). [] / absent : ligne catalogue ou
+   * ancienne (papiers : règle d'avant). Décide des bons de production.
+   */
+  postesLibres?: string[];
+  /**
    * Galerie (26/10/2026) : identifiant de la photo de modèle choisie (« G043 »),
    * imprimé « Photo sélectionnée : G043 » sur le bon. null / absent : pas de photo.
    */

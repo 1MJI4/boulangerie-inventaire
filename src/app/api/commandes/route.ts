@@ -49,6 +49,7 @@ import { limiteEffacementPhotos } from '@/domaine/photosClient';
 import { dossierClients, retirerPhotoClient } from '@/lib/photosClientDisque';
 import { nomDeclare } from '@/lib/auth/identite';
 import { controlerCommande, type CommandeSaisie, type LigneSaisie } from '@/domaine/commande';
+import type { PosteLibre } from '@/domaine/postes';
 import {
   validerAnnulation,
   validerChampObligatoire,
@@ -390,6 +391,9 @@ function preparer(
       formesLibres: l.formesLibres === true,
       // Ligne libre : « C'est un gâteau ? » (réponse explicite, jamais déduite du libellé).
       gateauLibre: typeof l.gateauLibre === 'boolean' ? l.gateauLibre : null,
+      // R78 : « Qui fait ce produit ? » transmis tel quel (liste de textes courts) ;
+      // le domaine refuse une réponse absente, inconnue ou contradictoire.
+      postesLibres: !produitId && Array.isArray(l.postesLibres) ? (listeDeMots(l.postesLibres) as PosteLibre[]) : null,
       // Ligne libre : « 8 quoi ? » (pièces, personnes…) — contrôlé par le domaine.
       uniteLibre: !produitId ? texte(l.uniteLibre, 60) || null : null,
       // Ligne « Autre demande » (sans produit) : « Décrivez la demande » plutôt que « sans produit ».
@@ -553,6 +557,8 @@ function lignesAEnregistrer(r: Ok, fiches: Controle['fiches'], prep: Extract<Pre
       nbObjets: prep.saisie.lignes[ordre].nbObjets ?? null,
       // Ligne libre : « 8 quoi ? » retenu par le domaine (parts pour un gâteau). null hors ligne libre.
       uniteLibre: libre ? (l.uniteLibre ?? null) : null,
+      // R78 : postes retenus par le domaine (rangés, sans doublon) ; [] hors ligne libre.
+      postesLibres: libre ? [...(l.postesLibres ?? [])] : [],
       // Lot 2 : écriture et photo à imprimer de CE gâteau (domaine), NULL hors gâteau.
       texteGateau: l.nbGateaux > 0 ? (l.texteGateau ?? null) : null,
       sansEcriture: l.nbGateaux > 0 ? l.sansEcriture === true : null,

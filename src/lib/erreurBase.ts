@@ -279,6 +279,8 @@ const CHECKS: Record<string, CibleCheck> = {
   LigneCommande_nbObjets_positif: { code: 'ERR_QUANTITE_INVALIDE', champ: 'nbObjets' },
   // « 8 quoi ? » d'une ligne libre (migration 20261126100000) : 1 à 30 caractères.
   LigneCommande_uniteLibre_valide: { code: 'ERR_SAISIE_INVALIDE', champ: 'uniteLibre', champLibelle: 'unité de la demande' },
+  // R78 « Qui fait ce produit ? » (migration 20261130110000) : valeurs connues, « tous » seul.
+  LigneCommande_postesLibres_valides: { code: 'ERR_SAISIE_INVALIDE', champ: 'postesLibres', champLibelle: 'qui fait ce produit' },
   LigneCommande_nbSymboles_positif: { code: 'ERR_SAISIE_INVALIDE', champ: 'nbSymboles', champLibelle: 'chiffres ou lettres' },
   // Accord du gérant pour une taille de gâteau hors liste (migration 20261015150000).
   LigneCommande_taille_trace: { code: 'ERR_DROIT_INSUFFISANT', champ: 'tailleAutoriseePar' },

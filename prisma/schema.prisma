@@ -465,6 +465,15 @@ model LigneCommande {
   // jamais devine. NULL pour toute ligne catalogue et pour l'historique (le bon
   // garde alors « N × »). Texte court, vide interdit.
   uniteLibre   String?
+  // R78 (proprietaire, 30/11/2026) — ligne libre (« Autre demande ») : reponse a
+  // « Qui fait ce produit ? ». Un ou plusieurs postes ('boulanger', 'atelier',
+  // 'patissier'), ou 'tous' (« Ne sais pas » : les trois bons, « poste a
+  // confirmer »), toujours seul. Range dans l'ordre des postes par le domaine
+  // (validerPostesLibres). Tableau vide = pas repondu : toute ligne catalogue et
+  // l'historique (les papiers gardent alors la regle d'avant : gateau ->
+  // patissier, sinon atelier). Contrainte en base : CHECK
+  // "LigneCommande_postesLibres_valides" (valeurs connues, 'tous' seul).
+  postesLibres String[]     @default([])
   // Lot 2 — UNE ECRITURE PAR GATEAU (decision du proprietaire, 28/10/2026 :
   // « ca doit etre clair quelle ecriture pour quel gateau »). Renseignes sur
   // une ligne GATEAU seulement (domaine : nbGateaux > 0), NULL ailleurs et

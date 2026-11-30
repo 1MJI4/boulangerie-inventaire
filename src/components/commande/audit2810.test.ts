@@ -100,6 +100,14 @@ test('1. rien d’imprimé ne change → aucun changement (pas de réimpression)
   assert.equal(detailModification([], false), 'aucun changement');
 });
 
+test('R78 — historique : « Qui fait ce produit ? » écrit en clair, dans l’ordre des boutons', () => {
+  const [c] = changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: ['atelier', 'boulanger'] }] }, APRES, [{ ...LIGNE, postesLibres: ['tous'] }]);
+  assert.match(c, /fait par Boulanger, Cuisine \(atelier\)/);
+  assert.deepEqual(changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: [] }] }, APRES, [LIGNE]), [], 'rien répondu = ligne ancienne : inchangé');
+  assert.match(changementsLisibles(EXISTANTE, APRES, [{ ...LIGNE, postesLibres: ['tous'] }])[0], /^produits — avant/);
+  assert.match(changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: ['tous'] }] }, APRES, [LIGNE])[0], /qui le fait : ne sais pas/);
+});
+
 test('1. tout champ imprimé compte : goût, déco, chiffres, précision, remarques, photos, demande inhabituelle', () => {
   const casLigne: Partial<LigneTexte>[] = [
     { gouts: ['Chocolat caramel'] },
@@ -112,6 +120,8 @@ test('1. tout champ imprimé compte : goût, déco, chiffres, précision, remarq
     // Lot 2 (28/10/2026) : écriture et photo à imprimer d'UN gâteau.
     { texteGateau: 'JOYEUX ANNIVERSAIRE LINA' },
     { photoImprimee: true },
+    // R78 (30/11/2026) : « Qui fait ce produit ? » change les papiers de production.
+    { postesLibres: ['boulanger'] },
   ];
   for (const c of casLigne) {
     assert.ok(changementsLisibles(EXISTANTE, APRES, [{ ...LIGNE, ...c }]).length > 0, JSON.stringify(c));

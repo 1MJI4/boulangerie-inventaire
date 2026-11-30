@@ -14,6 +14,7 @@ import { formaterQuantite } from '../../domaine/unites.ts';
 import { quantiteAvecUnite } from '../../domaine/commande.ts';
 import { LIBELLES_FORME } from '../../domaine/messages.ts';
 import { estForme } from '../../domaine/formes.ts';
+import { CHOIX_POSTE_LIBRE } from '../../catalogue/postesProduction.ts';
 import { HEURE_A_FIXER, texteHeure } from './saisieEnCours.ts';
 
 /** Une ligne telle qu'enregistrée (base) ou à enregistrer (route) : ce qui s'imprime sur le bon. */
@@ -44,6 +45,8 @@ export type LigneTexte = {
   sansEcriture?: boolean | null;
   /** Lot 2 : photo à imprimer sur CE gâteau, imprimée sous sa ligne. */
   photoImprimee?: boolean | null;
+  /** R78 : ligne libre, « Qui fait ce produit ? » — décide des papiers de production. */
+  postesLibres?: readonly string[] | null;
 };
 
 /** Champs de la commande imprimés sur le bon, avant ou après modification. */
@@ -86,6 +89,13 @@ const ouiNon = (b: boolean) => (b ? 'oui' : 'non');
 const vide = (t: string | null | undefined) => (t ?? '').trim();
 const mots = (l: readonly string[] | null | undefined) => (l ?? []).map((m) => m.trim()).filter(Boolean);
 
+/** R78 : « fait par Boulanger, Cuisine (atelier) » ; '' sans réponse (ligne catalogue ou ancienne). */
+function faitPar(postes: readonly string[] | null | undefined): string {
+  if ((postes ?? []).includes('tous')) return 'qui le fait : ne sais pas';
+  const choisis = CHOIX_POSTE_LIBRE.filter((c) => (postes ?? []).includes(c.valeur)).map((c) => c.libelle);
+  return choisis.length ? `fait par ${choisis.join(', ')}` : '';
+}
+
 /** Une ligne en clair : tout ce que le bon en imprime, pour comparer et tracer (R31). */
 export function ligneEnTexte(l: LigneTexte): string {
   // R63 : un changement de forme seul change le bon (réimpression, historique).
@@ -105,6 +115,8 @@ export function ligneEnTexte(l: LigneTexte): string {
     // d'UN gâteau change le bon → réimpression, et l'ancien texte est tracé (R31).
     vide(l.texteGateau) && l.sansEcriture !== true ? `écriture « ${vide(l.texteGateau)} »` : '',
     l.photoImprimee === true ? 'photo à imprimer' : '',
+    // R78 : qui fait ce produit (ordre des boutons) — change les bons de poste → réimpression.
+    faitPar(l.postesLibres),
   ].filter(Boolean);
   const suite = details.length ? ` [${details.join(' ; ')}]` : '';
   const quantite = vide(l.uniteLibre) ? `${quantiteAvecUnite(l.quantite, vide(l.uniteLibre))} ` : `${formaterQuantite(l.unite === 'kg' ? 'kg' : 'piece', l.quantite)} × `;
