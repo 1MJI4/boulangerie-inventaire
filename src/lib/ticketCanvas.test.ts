@@ -87,6 +87,23 @@ test('ligne libre : « à confirmer par le pâtissier » sur les exemplaires int
   assert.equal(MENTION_LIGNE_LIBRE, 'à confirmer par le pâtissier');
 });
 
+test('R78 — la mention suit « Qui fait ce produit ? » ; ligne ancienne : mention inchangée', () => {
+  const mention = (postesLibres: LigneCommande['postesLibres'], d: 'MAGASIN' | 'CLIENT' = 'MAGASIN') =>
+    formaterLigneTicket(ligne({ ligneLibreAutoriseePar: 'Gérant', postesLibres }), d).mentionAConfirmer;
+  assert.equal(mention(['patissier']), 'à confirmer par le pâtissier');
+  assert.equal(mention(['atelier']), 'à confirmer par l’atelier');
+  assert.equal(mention(['boulanger']), 'à confirmer par le boulanger');
+  // Plusieurs postes : tous nommés, dans l'ordre des boutons (boulanger, cuisine, pâtissier).
+  assert.equal(mention(['atelier', 'boulanger']), 'à confirmer par le boulanger et l’atelier');
+  assert.equal(mention(['patissier', 'atelier', 'boulanger']), 'à confirmer par le boulanger, l’atelier et le pâtissier');
+  assert.equal(mention(['tous']), 'à confirmer : qui le fait ?');
+  assert.equal(mention([]), MENTION_LIGNE_LIBRE);
+  assert.equal(mention(undefined), MENTION_LIGNE_LIBRE);
+  // Jamais sur l'exemplaire CLIENT, ni sur une ligne du catalogue.
+  assert.equal(mention(['boulanger'], 'CLIENT'), null);
+  assert.equal(formaterLigneTicket(ligne({}), 'MAGASIN').mentionAConfirmer, null);
+});
+
 test('ligne libre « 8 personnes » : l’unité du vendeur remplace le « × » muet', () => {
   const l = formaterLigneTicket(ligne({ libelle: 'Plateau de fruits', quantite: 8, ligneLibreAutoriseePar: 'Gérant', uniteLibre: 'personnes' }), 'CLIENT');
   assert.equal(l.quantite, '');

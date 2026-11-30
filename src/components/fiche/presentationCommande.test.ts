@@ -241,3 +241,12 @@ test('« Autre demande » : la fiche écrit « 8 personnes », jamais « 8 × »
   assert.equal(ligneAffichee(ligne({ libelle: 'Plateau fruits', quantite: 8, uniteLibre: 'personnes' })).quantite, '8 personnes');
   assert.equal(ligneAffichee(ligne({ libelle: 'Plateau fruits', quantite: 8 })).quantite, '8 ×');
 });
+
+test('R78 — « Autre demande » : la fiche dit qui fait le produit ; ligne ancienne sans réponse : rien', () => {
+  const d = (postesLibres?: string[]) => ligneAffichee(ligne({ libelle: 'Matadi individuels', quantite: 10, postesLibres })).details;
+  assert.deepEqual(d(['atelier', 'boulanger']), ['Fait par : Boulanger, Cuisine (atelier)']);
+  assert.deepEqual(d(['patissier']), ['Fait par : Pâtissier']);
+  assert.deepEqual(d(['tous']), ['Qui le fait : ne sais pas']);
+  assert.deepEqual(d([]), []);
+  assert.deepEqual(d(undefined), []);
+});

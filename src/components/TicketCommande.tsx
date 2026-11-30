@@ -140,7 +140,7 @@ export function Ticket({
                 {consigne.texte}
               </b>
             ))}
-            {ligne.aConfirmer ? <strong>{MENTION_LIGNE_LIBRE}</strong> : null}
+            {ligne.aConfirmer ? <strong>{ligne.mentionAConfirmer ?? MENTION_LIGNE_LIBRE}</strong> : null}
           </div>
         </div>
       ))}

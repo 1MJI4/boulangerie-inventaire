@@ -35,6 +35,8 @@ export const MOTS_MANQUANTS: Readonly<Record<string, string>> = {
   prixCentimes: 'Prix',
   nbObjets: 'Nombre de sandwichs',
   gateauLibre: 'Gâteau ou non',
+  // R78 (30/11/2026) : « Qui fait ce produit ? » d'une Autre demande.
+  postesLibres: 'Qui fait ce produit',
   uniteLibre: 'Pièces, personnes… (8 quoi ?)',
   libelle: 'décrivez la demande',
 };

@@ -23,8 +23,8 @@ import { formaterHeure, lireHeure, nomJour } from '../domaine/reglement.ts';
 import { LIBELLES_FORME } from '../domaine/messages.ts';
 import { baseDuSupplement, familleDuProduit } from '../catalogue/familles.ts';
 import { LIBELLES_SELON_GOUT } from '../catalogue/libellesSelonGout.ts';
-import { POSTES_PRODUCTION } from '../catalogue/postesProduction.ts';
-import { echeancePoste, repartirParPoste, type BonDePoste, type Poste } from '../domaine/postes.ts';
+import { CHOIX_POSTE_LIBRE, POSTES_PRODUCTION } from '../catalogue/postesProduction.ts';
+import { echeancePoste, estPosteLibre, repartirParPoste, type BonDePoste, type Poste, type PosteLibre } from '../domaine/postes.ts';
 import { GOUTS_SUR_COMMANDE } from '../catalogue/goutsSurCommande.ts';
 import { demandeUneViande, motDuChoix } from '../domaine/gouts.ts';
 import { libelleSelonGout } from '../domaine/libelles.ts';
@@ -72,7 +72,10 @@ function postesDeCommande(commande: CommandePourPostes): BonDePoste[] {
       cle: l.produitCatalogue?.cleCatalogue ?? null,
       rayon: l.produitCatalogue?.categorie ?? null,
       quantite: l.quantite,
-      // Ligne libre : au pâtissier si elle est décrite comme un gâteau (poste, goût ou écriture).
+      // R78 : ligne libre, « Qui fait ce produit ? » (le(s) poste(s) choisi(s)).
+      postesLibres: postesLibresDe(l),
+      // Ligne libre ANCIENNE (sans réponse) : au pâtissier si elle est décrite
+      // comme un gâteau (poste, goût ou écriture), sinon à l'atelier — règle d'avant.
       gateauLibre: l.poste === 'patissier' || (l.gouts?.length ?? 0) > 0 || Boolean(l.texteGateau),
     })),
     POSTES_PRODUCTION,
@@ -181,6 +184,8 @@ export type LigneTicket = {
   /** Ligne libre (hors catalogue) : son prix doit être validé par le pâtissier.
       Mention interne : toujours false sur l'exemplaire CLIENT. */
   aConfirmer: boolean;
+  /** R78 : texte de la mention (« à confirmer par le boulanger »…, `mentionLigneLibre`) ; null si `aConfirmer` est faux. */
+  mentionAConfirmer: string | null;
   /** R74, bon de production : ce que CE poste fait pour la ligne — « À FAIRE : LE PAIN ». null : il fait le produit. */
   aFaire: string | null;
   /** R74, bon de production : ce qu'un autre poste apporte — « Pain : boulanger, prêt à 8h00 ». */
@@ -200,7 +205,37 @@ export function collerEtiquette(etiquette: string, valeur: string): string {
   return `${colle}${INSECABLE}${valeur.replace(/^ +/, '')}`;
 }
 
+/** Mention d'une ligne libre ANCIENNE (sans réponse à « Qui fait ce produit ? »), inchangée. */
 export const MENTION_LIGNE_LIBRE = 'à confirmer par le pâtissier';
+
+/** R78 : « Ne sais pas » — personne n'a encore dit qui fait le produit. */
+export const MENTION_POSTE_INCONNU = 'à confirmer : qui le fait ?';
+
+const POSTE_AVEC_ARTICLE: Readonly<Record<Poste, string>> = {
+  patissier: 'le pâtissier',
+  atelier: 'l’atelier',
+  boulanger: 'le boulanger',
+};
+
+/** R78 : réponses connues de « Qui fait ce produit ? » (valeur inconnue ignorée : jamais devinée). */
+function postesLibresDe(ligne: Pick<LigneCommande, 'postesLibres' | 'produitCatalogue'>): PosteLibre[] {
+  return ligne.produitCatalogue ? [] : (ligne.postesLibres ?? []).filter(estPosteLibre);
+}
+
+/**
+ * R78 (arbitrage 1) : la mention d'une ligne libre suit « Qui fait ce produit ? » —
+ * « à confirmer par le boulanger et l’atelier » (postes nommés dans l'ordre des
+ * boutons), « à confirmer : qui le fait ? » (Ne sais pas). Ligne ancienne sans
+ * réponse : `MENTION_LIGNE_LIBRE`, inchangée.
+ */
+export function mentionLigneLibre(ligne: Pick<LigneCommande, 'postesLibres' | 'produitCatalogue'>): string {
+  const choisis = postesLibresDe(ligne);
+  if (choisis.length === 0) return MENTION_LIGNE_LIBRE;
+  if (choisis.includes('tous')) return MENTION_POSTE_INCONNU;
+  const noms = CHOIX_POSTE_LIBRE.flatMap((c) => (c.valeur !== 'tous' && choisis.includes(c.valeur) ? [POSTE_AVEC_ARTICLE[c.valeur]] : []));
+  const liste = noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}` : noms[0];
+  return `à confirmer par ${liste}`;
+}
 
 /**
  * Commande modifiée APRÈS avoir été imprimée (22/10/2026) : instant de la
@@ -465,6 +500,7 @@ export function formaterLigneTicket(ligne: LigneCommande, destination: Destinati
     // un trou visible à un chiffre faux sur un bon remis au client.
     prix: total.ok ? formaterEuros(total.donnees) : 'à confirmer',
     aConfirmer: Boolean(ligne.ligneLibreAutoriseePar) && estExemplaireInterne(destination),
+    mentionAConfirmer: Boolean(ligne.ligneLibreAutoriseePar) && estExemplaireInterne(destination) ? mentionLigneLibre(ligne) : null,
     aFaire: null,
     autrePoste: null,
   };
@@ -1073,7 +1109,7 @@ function produit(plume: Plume, ligne: LigneTicket, colQuantite: number, colPrix:
     });
   }
   if (ligne.aConfirmer) {
-    plume.texte(MENTION_LIGNE_LIBRE.toUpperCase(), { taille: 18, gras: true, x, largeurMax, interligne: 23 });
+    plume.texte((ligne.mentionAConfirmer ?? MENTION_LIGNE_LIBRE).toLocaleUpperCase('fr'), { taille: 18, gras: true, x, largeurMax, interligne: 23 });
   }
   plume.espace(4);
   plume.trait(1, true);

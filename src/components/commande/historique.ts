@@ -14,7 +14,7 @@ import { formaterQuantite } from '../../domaine/unites.ts';
 import { quantiteAvecUnite } from '../../domaine/commande.ts';
 import { LIBELLES_FORME } from '../../domaine/messages.ts';
 import { estForme } from '../../domaine/formes.ts';
-import { CHOIX_POSTE_LIBRE } from '../../catalogue/postesProduction.ts';
+import { postesLibresEnClair } from '../../catalogue/postesProduction.ts';
 import { HEURE_A_FIXER, texteHeure } from './saisieEnCours.ts';
 
 /** Une ligne telle qu'enregistrée (base) ou à enregistrer (route) : ce qui s'imprime sur le bon. */
@@ -91,9 +91,7 @@ const mots = (l: readonly string[] | null | undefined) => (l ?? []).map((m) => m
 
 /** R78 : « fait par Boulanger, Cuisine (atelier) » ; '' sans réponse (ligne catalogue ou ancienne). */
 function faitPar(postes: readonly string[] | null | undefined): string {
-  if ((postes ?? []).includes('tous')) return 'qui le fait : ne sais pas';
-  const choisis = CHOIX_POSTE_LIBRE.filter((c) => (postes ?? []).includes(c.valeur)).map((c) => c.libelle);
-  return choisis.length ? `fait par ${choisis.join(', ')}` : '';
+  return (postesLibresEnClair(postes) ?? '').toLocaleLowerCase('fr');
 }
 
 /** Une ligne en clair : tout ce que le bon en imprime, pour comparer et tracer (R31). */

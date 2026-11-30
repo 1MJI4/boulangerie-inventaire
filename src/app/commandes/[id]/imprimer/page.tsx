@@ -503,7 +503,7 @@ function Bon({ destination, commande }: { destination: Destination; commande: Co
               {consignesDeLigne(ligne).map((consigne, k) => (
                 <b key={k}>{consigne.texte}</b>
               ))}
-              {ligne.aConfirmer ? <b>{MENTION_LIGNE_LIBRE}</b> : null}
+              {ligne.aConfirmer ? <b>{ligne.mentionAConfirmer ?? MENTION_LIGNE_LIBRE}</b> : null}
             </div>
           </div>
         ))}

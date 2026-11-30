@@ -93,6 +93,8 @@ import type { RaccourciGateau } from '@/catalogue/raccourcisGateaux';
 import type { CorrespondanceComptoir } from '@/catalogue/correspondancesComptoir';
 import { LIBELLES_SELON_GOUT } from '@/catalogue/libellesSelonGout';
 import { GOUTS_SUR_COMMANDE } from '@/catalogue/goutsSurCommande';
+import { CHOIX_POSTE_LIBRE } from '@/catalogue/postesProduction';
+import { estPosteLibre } from '@/domaine/postes';
 import { GOUT_AU_CHOIX, demandeUneViande, goutsAttendus, goutsProposes, motDuChoix, type ChoixGout } from '@/domaine/gouts';
 import { gateauSurCommandeDe } from '@/domaine/prixComptoir';
 import type { Echec, Resultat } from '@/domaine/resultat';
@@ -135,6 +137,7 @@ import {
   ecrireChiffresOuLettres,
   choisirNombreSymboles,
   basculerFormesLibres,
+  basculerPosteLibre,
   formesLibresEnregistrees,
   SUPPLEMENT_PATE_A_SUCRE,
   estLigneGateau,
@@ -920,8 +923,8 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       const n = goutsDeLaLigne(ligne);
       return majLigne(i, { gouts: Array.from({ length: n }, (_, k) => ligne.gouts[k] || GOUT_AU_CHOIX) });
     }
-    // Ligne libre : « C'est un gâteau ? » se répond sur la ligne (jamais la retirer).
-    if (i !== null && ligne && (champ === 'gateauLibre' || champ === 'uniteLibre')) return montrerLigne(i);
+    // Ligne libre : « C'est un gâteau ? », « Qui fait ce produit ? » se répondent sur la ligne (jamais la retirer).
+    if (i !== null && ligne && (champ === 'gateauLibre' || champ === 'postesLibres' || champ === 'uniteLibre')) return montrerLigne(i);
     // Écriture / photo à imprimer sans son supplément (28/10/2026) : la sortie
     // met le supplément au bon, une fois par gâteau qui en porte.
     if (s.code === 'ERR_ECRITURE_SANS_SUPPLEMENT' || s.code === 'ERR_PHOTO_SANS_SUPPLEMENT') {
@@ -2699,6 +2702,9 @@ function lignesDepuisCommande(c: Commande, correspondances: readonly Corresponda
             : null,
       // « 8 quoi ? » enregistré (pièces, personnes…) : relu tel quel ; un gâteau est en parts, sans choix.
       uniteLibre: produitId ? null : (l.uniteLibre ?? null),
+      // R78 : « Qui fait ce produit ? » enregistré, relu tel quel. Ligne ancienne sans
+      // réponse : la question est reposée, rien n'est deviné (même avec un goût).
+      postesLibres: produitId ? [] : (l.postesLibres ?? []).filter(estPosteLibre),
       gouts: l.gouts ?? [],
       decorations: l.decorations ?? [],
       nbObjets: l.nbObjets ?? null,
@@ -3485,6 +3491,31 @@ function LigneDuBon({
               {v ? 'Oui' : 'Non'}
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {libre ? (
+        // R78 (propriétaire, 30/11/2026) : « Qui fait ce produit ? » — un, deux ou trois postes
+        // (cases à cocher), ou « Ne sais pas » (seul : va partout). Rien de coché d'office,
+        // jamais déduit de « C'est un gâteau ? » ; la donnée vient de postesProduction.ts.
+        <div role="group" aria-label="Qui fait ce produit ?" className="mt-2 flex flex-wrap items-center gap-1">
+          <span className="mr-1 text-sm font-semibold text-ink">Qui fait ce produit&nbsp;?</span>
+          {CHOIX_POSTE_LIBRE.map((c) => {
+            const coche = (ligne.postesLibres ?? []).includes(c.valeur);
+            return (
+              <button
+                key={c.valeur}
+                type="button"
+                aria-pressed={coche}
+                onClick={() => onChange({ postesLibres: basculerPosteLibre(ligne.postesLibres ?? [], c.valeur) })}
+                className={`min-h-11 rounded-xl border-2 px-3 text-base font-semibold ${
+                  coche ? 'border-transparent bg-accent-doux text-accent' : 'border-transparent bg-segment-fond text-ink'
+                }`}
+              >
+                {c.libelle}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 

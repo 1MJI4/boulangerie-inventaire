@@ -179,3 +179,41 @@ test('bon imprimé PÂTISSIER : titre avec l’accent ; bon MAGASIN : complet, a
   const texte = m.join(' ');
   for (const l of [BURGER, FRAISIER, WRAP, BOISSON]) assert.ok(texte.includes(l.libelle), l.libelle);
 });
+
+// R78 (propriétaire, 30/11/2026) : « Qui fait ce produit ? » sur une « Autre demande ».
+// Cas réel (commande 2026-0050) : « Matadi individuels », 10 pièces, pas un gâteau.
+const matadi = (postesLibres: LigneCommande['postesLibres']) =>
+  ligne(null, 10, { libelle: 'Matadi individuels', uniteLibre: 'pièces', ligneLibreAutoriseePar: 'Gérant', postesLibres });
+
+test('R78 — Matadi « pâtissier » : bon du pâtissier seulement ; « boulanger » : bon du boulanger avec son échéance', () => {
+  assert.deepEqual(destinationsDeCommande(commande([matadi(['patissier'])])), ['CLIENT', 'MAGASIN', 'PATISSIER']);
+  assert.deepEqual(lignesDuBon(commande([matadi(['patissier'])]), 'PATISSIER').map((l) => l.libelle), ['Matadi individuels']);
+  const boulanger = commande([matadi(['boulanger'])]);
+  assert.deepEqual(destinationsDeCommande(boulanger), ['CLIENT', 'MAGASIN', 'BOULANGER']);
+  assert.equal(echeanceDuBon(boulanger, 'BOULANGER'), 'PRÊT POUR 8h00');
+  assert.ok(tracer('BOULANGER', boulanger).some((x) => x.includes('Matadi individuels')));
+});
+
+test('R78 — plusieurs postes (boulanger + cuisine) : deux bons, la ligne sur chacun, « Aussi : » reste juste', () => {
+  const c = commande([matadi(['atelier', 'boulanger'])]);
+  assert.deepEqual(destinationsDeCommande(c), ['CLIENT', 'MAGASIN', 'ATELIER', 'BOULANGER'], 'pas de bon pâtissier');
+  for (const d of ['ATELIER', 'BOULANGER'] as const) {
+    assert.deepEqual(lignesDuBon(c, d).map((l) => [l.libelle, l.aFaire]), [['Matadi individuels', null]], d);
+  }
+  assert.equal(autresPostesDuBon(c, 'ATELIER'), 'Aussi : boulanger');
+  assert.equal(autresPostesDuBon(c, 'BOULANGER'), 'Aussi : atelier');
+});
+
+test('R78 — « Ne sais pas » : les trois bons, chacun avec « à faire : poste à confirmer »', () => {
+  const c = commande([matadi(['tous'])]);
+  assert.deepEqual(destinationsDeCommande(c), ['CLIENT', 'MAGASIN', 'PATISSIER', 'ATELIER', 'BOULANGER']);
+  for (const d of ['PATISSIER', 'ATELIER', 'BOULANGER'] as const) {
+    assert.equal(propre(lignesDuBon(c, d)[0].aFaire ?? ''), 'À FAIRE : POSTE À CONFIRMER', d);
+  }
+});
+
+test('R78 — ligne libre ANCIENNE (aucune réponse) : la règle d’avant, gâteau → pâtissier, sinon atelier', () => {
+  assert.deepEqual(destinationsDeCommande(commande([matadi([])])), ['CLIENT', 'MAGASIN', 'ATELIER']);
+  assert.deepEqual(destinationsDeCommande(commande([matadi(undefined)])), ['CLIENT', 'MAGASIN', 'ATELIER']);
+  assert.deepEqual(destinationsDeCommande(commande([{ ...matadi([]), gouts: ['Vanille'] }])), ['CLIENT', 'MAGASIN', 'PATISSIER']);
+});

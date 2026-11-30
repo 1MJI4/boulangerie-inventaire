@@ -12,7 +12,7 @@
 import type { Echec, Resultat } from '../../domaine/resultat.ts';
 import type { DateISO, Deverrouillage, FicheTarifee, Forme, PrixRegle, ProduitRegle, RegimePrix, SortieRemplacement } from '../../domaine/types.ts';
 import type { CommandeSaisie, LigneSaisie, ResoudreProduit } from '../../domaine/commande.ts';
-import type { PosteLibre } from '../../domaine/postes.ts';
+import { POSTES_LIBRES, type PosteLibre } from '../../domaine/postes.ts';
 import { gateauxDeLigneLibre, quantiteAvecUnite, resoudreDepuisCatalogue } from '../../domaine/commande.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { estGateauDuComptoir, gateauxDeLigne, porteUneEcriture, porteUnePhoto } from '../../domaine/supplements.ts';
@@ -436,6 +436,18 @@ export type LigneEcran = {
    */
   supplementAuto?: boolean;
 };
+
+/**
+ * R78 : un toucher sur « Qui fait ce produit ? ». Les postes se cochent et se
+ * décochent ensemble ; « Ne sais pas » (`tous`) est seul : le toucher décoche
+ * les postes, toucher un poste le décoche. Liste rangée (ordre des postes).
+ */
+export function basculerPosteLibre(actuels: readonly PosteLibre[], touche: PosteLibre): PosteLibre[] {
+  const deja = actuels.includes(touche);
+  const suivants: readonly PosteLibre[] =
+    touche === 'tous' ? (deja ? [] : ['tous']) : deja ? actuels.filter((p) => p !== touche) : [...actuels.filter((p) => p !== 'tous'), touche];
+  return POSTES_LIBRES.filter((p) => suivants.includes(p));
+}
 
 let compteur = 0;
 export function nouvelleCle(): string {

@@ -13,6 +13,7 @@ import { controlerSupplementEcriture } from '../../domaine/supplements.ts';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, SUPPLEMENT_ECRITURE } from '../../domaine/constantes.ts';
 import { GOUT_AU_CHOIX } from '../../domaine/gouts.ts';
 import {
+  basculerPosteLibre,
   basculerFormesLibres,
   basculerSupplement,
   choisirNombreSymboles,
@@ -102,7 +103,7 @@ test('1. rien d’imprimé ne change → aucun changement (pas de réimpression)
 
 test('R78 — historique : « Qui fait ce produit ? » écrit en clair, dans l’ordre des boutons', () => {
   const [c] = changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: ['atelier', 'boulanger'] }] }, APRES, [{ ...LIGNE, postesLibres: ['tous'] }]);
-  assert.match(c, /fait par Boulanger, Cuisine \(atelier\)/);
+  assert.match(c, /fait par : boulanger, cuisine \(atelier\)/);
   assert.deepEqual(changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: [] }] }, APRES, [LIGNE]), [], 'rien répondu = ligne ancienne : inchangé');
   assert.match(changementsLisibles(EXISTANTE, APRES, [{ ...LIGNE, postesLibres: ['tous'] }])[0], /^produits — avant/);
   assert.match(changementsLisibles({ ...EXISTANTE, lignes: [{ ...LIGNE, postesLibres: ['tous'] }] }, APRES, [LIGNE])[0], /qui le fait : ne sais pas/);
@@ -286,10 +287,23 @@ test('R78 — « Qui fait ce produit ? » : rien de coché sur une nouvelle lign
   assert.deepEqual(ligneVide(null).postesLibres, [], 'jamais présélectionné, même pour un gâteau');
   const sans = controlerLigne(versLigneSaisie(libre({ gateauLibre: true, postesLibres: [], uniteLibre: 'parts', quantite: 12, gouts: [GOUT_AU_CHOIX] }), null), 0, DATE, ctx);
   assert.equal(sans.ok, false);
-  if (!sans.ok) assert.equal(sans.champ, 'lignes[0].postesLibres');
+  if (!sans.ok) {
+    assert.equal(sans.champ, 'lignes[0].postesLibres');
+    // Fenêtre « Il manque » : le mot-clé dit la question, avec la ligne.
+    assert.equal(libelleManque(sans, [libre({ postesLibres: [] })], cat).titre, 'Qui fait ce produit — Gâteau licorne');
+  }
   const deux = controlerLigne(versLigneSaisie(libre({ gateauLibre: false, postesLibres: ['boulanger', 'atelier'], uniteLibre: 'pièces' }), null), 0, DATE, ctx);
   assert.ok(deux.ok);
   assert.deepEqual(deux.donnees.postesLibres, ['atelier', 'boulanger']);
+});
+
+test('R78 — cases « Qui fait ce produit ? » : un, deux ou trois postes ; « Ne sais pas » toujours seul', () => {
+  assert.deepEqual(basculerPosteLibre([], 'boulanger'), ['boulanger']);
+  assert.deepEqual(basculerPosteLibre(['boulanger'], 'atelier'), ['atelier', 'boulanger'], 'rangé, quel que soit l’ordre des touchers');
+  assert.deepEqual(basculerPosteLibre(['atelier', 'boulanger'], 'boulanger'), ['atelier'], 'retoucher décoche');
+  assert.deepEqual(basculerPosteLibre(['atelier', 'boulanger'], 'tous'), ['tous'], '« Ne sais pas » décoche les postes');
+  assert.deepEqual(basculerPosteLibre(['tous'], 'patissier'), ['patissier'], 'un poste décoche « Ne sais pas »');
+  assert.deepEqual(basculerPosteLibre(['tous'], 'tous'), [], 'retoucher « Ne sais pas » le décoche');
 });
 
 // « 8 quoi ? » (26/11/2026) : une ligne libre dit de quoi on parle, jamais « 8 × » muet.

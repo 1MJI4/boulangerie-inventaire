@@ -11,6 +11,7 @@
 
 import { familleDuProduit } from '../../catalogue/familles.ts';
 import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
+import { postesLibresEnClair } from '../../catalogue/postesProduction.ts';
 import { libelleSelonGout } from '../../domaine/libelles.ts';
 import { niveauRetard } from '../../domaine/retard.ts';
 import { LIBELLES_FORME } from '../../domaine/messages.ts';
@@ -113,6 +114,9 @@ export function ligneAffichee(ligne: LigneCommande): LigneAffichee {
   if (ecriture) details.push(`Écriture : « ${ecriture} »`);
   if ((ligne as { photoImprimee?: unknown }).photoImprimee === true) details.push('Photo à imprimer');
   if (texte(ligne.precision)) details.push(texte(ligne.precision));
+  // R78 : « Autre demande » — qui fait le produit (décide des bons de production).
+  const faitPar = ligne.produitCatalogue ? null : postesLibresEnClair(ligne.postesLibres);
+  if (faitPar) details.push(faitPar);
   return { quantite, libelle: nomSelonGout ?? ligne.libelle, details, ecriture, supplement: estSupplement(ligne) };
 }
 

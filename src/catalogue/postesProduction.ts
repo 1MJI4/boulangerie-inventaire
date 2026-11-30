@@ -50,6 +50,18 @@ export const CHOIX_POSTE_LIBRE: readonly { valeur: PosteLibre; libelle: string }
   { valeur: 'tous', libelle: 'Ne sais pas' },
 ];
 
+/**
+ * R78 : la réponse en clair, pour la fiche et l'historique — « Fait par :
+ * Boulanger, Cuisine (atelier) » (ordre des boutons), « Qui le fait : ne sais
+ * pas », null sans réponse (ligne du catalogue ou ancienne).
+ */
+export function postesLibresEnClair(postes: readonly string[] | null | undefined): string | null {
+  const liste = postes ?? [];
+  if (liste.includes('tous')) return 'Qui le fait : ne sais pas';
+  const noms = CHOIX_POSTE_LIBRE.filter((c) => c.valeur !== 'tous' && liste.includes(c.valeur)).map((c) => c.libelle);
+  return noms.length ? `Fait par : ${noms.join(', ')}` : null;
+}
+
 /** L'atelier monte, le boulanger fait le pain (burgers). */
 const ATELIER_ET_PAIN: readonly TachePoste[] = [{ poste: 'atelier' }, { poste: 'boulanger', role: 'le pain' }];
 /**
