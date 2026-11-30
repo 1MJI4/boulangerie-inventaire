@@ -238,7 +238,8 @@ test('4. gâteau retiré puis remis, supplément retiré au × : il revient tout
 // ===================================================================== 5. Autre demande = gâteau ?
 
 const libre = (p: Partial<LigneEcran>): LigneEcran => ({
-  ...ligneVide(null), libelleLibre: 'Gâteau licorne', quantite: 1, prixUnitaireCentimes: PRIX, deverrouillage: GERANT, ...p,
+  // R78 : « Qui fait ce produit ? » répondu (sujet de ses propres tests, metier.test.ts / etapes).
+  ...ligneVide(null), libelleLibre: 'Gâteau licorne', postesLibres: ['patissier'], quantite: 1, prixUnitaireCentimes: PRIX, deverrouillage: GERANT, ...p,
 });
 
 test('5. « Autre demande » : « C’est un gâteau ? » obligatoire, jamais deviné du libellé', () => {
@@ -269,6 +270,16 @@ test('5. gâteau libre : goût exigé (sortie « Au choix du pâtissier »), par
   assert.equal(ok.donnees.totalCentimes, 12 * PRIX);
   assert.equal(gateauxAuBon([libre({ gateauLibre: true })], cat, FAMILLES), 1, 'écriture et photo possibles sous le gâteau libre');
   assert.equal(gateauxAuBon([libre({ gateauLibre: false, uniteLibre: 'pièces' })], cat, FAMILLES), 0);
+});
+
+test('R78 — « Qui fait ce produit ? » : rien de coché sur une nouvelle ligne, la réponse part au domaine', () => {
+  assert.deepEqual(ligneVide(null).postesLibres, [], 'jamais présélectionné, même pour un gâteau');
+  const sans = controlerLigne(versLigneSaisie(libre({ gateauLibre: true, postesLibres: [], uniteLibre: 'parts', quantite: 12, gouts: [GOUT_AU_CHOIX] }), null), 0, DATE, ctx);
+  assert.equal(sans.ok, false);
+  if (!sans.ok) assert.equal(sans.champ, 'lignes[0].postesLibres');
+  const deux = controlerLigne(versLigneSaisie(libre({ gateauLibre: false, postesLibres: ['boulanger', 'atelier'], uniteLibre: 'pièces' }), null), 0, DATE, ctx);
+  assert.ok(deux.ok);
+  assert.deepEqual(deux.donnees.postesLibres, ['atelier', 'boulanger']);
 });
 
 // « 8 quoi ? » (26/11/2026) : une ligne libre dit de quoi on parle, jamais « 8 × » muet.

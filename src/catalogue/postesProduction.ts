@@ -28,12 +28,27 @@
 //   - Grand pain surprise et mini-sandwichs garnis : atelier seul pour
 //     l'instant (qui fait le pain ?).
 
-import type { DonneesPostes, TachePoste } from '../domaine/postes.ts';
+import { POSTES, ROLE_POSTE_A_CONFIRMER, type DonneesPostes, type PosteLibre, type TachePoste } from '../domaine/postes.ts';
 
 const PATISSIER: readonly TachePoste[] = [{ poste: 'patissier' }];
 const ATELIER: readonly TachePoste[] = [{ poste: 'atelier' }];
 const BOULANGER: readonly TachePoste[] = [{ poste: 'boulanger' }];
 const AUCUN: readonly TachePoste[] = [];
+/** « Ne sais pas » (R78) : les trois postes, chacun prévenu que c'est à confirmer. */
+const TOUS_A_CONFIRMER: readonly TachePoste[] = POSTES.map((poste) => ({ poste, role: ROLE_POSTE_A_CONFIRMER }));
+
+/**
+ * R78 (propriétaire, 30/11/2026 : « poser la question "qui fait ce produit ?" —
+ * boulanger / cuisine atelier / pâtissier / ne sais pas : va partout » ; plusieurs
+ * à la fois possibles) — les choix de la ligne « Autre demande », dans l'ordre
+ * des boutons. Les trois postes se cochent ensemble ; « Ne sais pas » est seul.
+ */
+export const CHOIX_POSTE_LIBRE: readonly { valeur: PosteLibre; libelle: string }[] = [
+  { valeur: 'boulanger', libelle: 'Boulanger' },
+  { valeur: 'atelier', libelle: 'Cuisine (atelier)' },
+  { valeur: 'patissier', libelle: 'Pâtissier' },
+  { valeur: 'tous', libelle: 'Ne sais pas' },
+];
 
 /** L'atelier monte, le boulanger fait le pain (burgers). */
 const ATELIER_ET_PAIN: readonly TachePoste[] = [{ poste: 'atelier' }, { poste: 'boulanger', role: 'le pain' }];
@@ -121,5 +136,14 @@ export const POSTES_PRODUCTION: DonneesPostes = {
     'sales/crepe-facie/poulet-epinards': CREPES,
     'sales/crepe-facie/hache-de-poulet': CREPES,
     'sur-commande/mini-cepe-farcie-classique': CREPES,
+  },
+  // R78 : ligne « Autre demande », ce que reçoit chaque réponse à « Qui fait ce
+  // produit ? ». Ligne ancienne sans réponse : gâteau → pâtissier, sinon atelier
+  // (src/domaine/postes.ts, tachesLigneLibre).
+  parPosteLibre: {
+    patissier: PATISSIER,
+    atelier: ATELIER,
+    boulanger: BOULANGER,
+    tous: TOUS_A_CONFIRMER,
   },
 };

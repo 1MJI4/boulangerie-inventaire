@@ -12,6 +12,7 @@
 import type { Echec, Resultat } from '../../domaine/resultat.ts';
 import type { DateISO, Deverrouillage, FicheTarifee, Forme, PrixRegle, ProduitRegle, RegimePrix, SortieRemplacement } from '../../domaine/types.ts';
 import type { CommandeSaisie, LigneSaisie, ResoudreProduit } from '../../domaine/commande.ts';
+import type { PosteLibre } from '../../domaine/postes.ts';
 import { gateauxDeLigneLibre, quantiteAvecUnite, resoudreDepuisCatalogue } from '../../domaine/commande.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { estGateauDuComptoir, gateauxDeLigne, porteUneEcriture, porteUnePhoto } from '../../domaine/supplements.ts';
@@ -375,6 +376,12 @@ export type LigneEcran = {
    */
   gateauLibre?: boolean | null;
   /**
+   * R78 (30/11/2026) — ligne libre : « Qui fait ce produit ? », postes cochés ou
+   * `tous` (« Ne sais pas », seul). [] / absent = pas encore répondu, refusé par
+   * le domaine. Jamais coché d'office, jamais déduit de `gateauLibre`.
+   */
+  postesLibres?: PosteLibre[];
+  /**
    * Ligne libre non gâteau : « 8 quoi ? » — « pièces », « personnes » ou le mot
    * écrit par le vendeur ('' / absent = pas encore choisi, refusé par le domaine).
    */
@@ -456,6 +463,7 @@ export function ligneVide(produitId: string | null): LigneEcran {
     forme: null,
     photoModele: null,
     gateauLibre: null,
+    postesLibres: [],
     texteGateau: '',
     sansEcriture: false,
     photoImprimee: false,
@@ -496,6 +504,7 @@ export function versLigneSaisie(l: LigneEcran, fiche: FicheTarifee | null): Lign
       ligneLibre: true,
       prixUnitaireCentimes: l.prixUnitaireCentimes,
       gateauLibre: l.gateauLibre ?? null,
+      postesLibres: l.postesLibres ?? [],
       uniteLibre: l.uniteLibre?.trim() || null,
     };
   }

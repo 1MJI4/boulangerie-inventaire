@@ -8,9 +8,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { chargerCatalogueDepuisDossier } from '../catalogue/chargerFichiers.ts';
-import { POSTES_PRODUCTION } from '../catalogue/postesProduction.ts';
+import { CHOIX_POSTE_LIBRE, POSTES_PRODUCTION } from '../catalogue/postesProduction.ts';
 import { AVANCE_POSTE_MINUTES } from './constantes.ts';
-import { echeancePoste, repartirParPoste, tachesDuProduit, type LignePoste, type Poste } from './postes.ts';
+import {
+  echeancePoste,
+  estPosteLibre,
+  repartirParPoste,
+  ROLE_POSTE_A_CONFIRMER,
+  tachesDuProduit,
+  type LignePoste,
+  type Poste,
+  type PosteLibre,
+} from './postes.ts';
 
 const produits = [...chargerCatalogueDepuisDossier().catalogue.produits.values()];
 const produit = (id: string) => {
@@ -117,6 +126,53 @@ test('ligne libre (« Autre demande ») : un gâteau va au pâtissier, le reste 
   assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, gateauLibre: false }), ['atelier']);
   // Produit d'un rayon que la donnée ne connaît pas : personne ne doit le manquer.
   assert.deepEqual(postes({ cle: 'nouveau-rayon/produit', rayon: 'Nouveau rayon', quantite: 1 }), ['patissier', 'atelier', 'boulanger']);
+});
+
+// R78 (propriétaire, 30/11/2026) : « poser la question "qui fait ce produit ?" —
+// boulanger / cuisine atelier / pâtissier / ne sais pas : va partout » ; plusieurs
+// réponses possibles (« boulanger et cuisine, ou autre »).
+test('R78 — « Autre demande » : « Qui fait ce produit ? » dit le(s) poste(s), donnée explicite', () => {
+  const bons = (l: LignePoste) => repartirParPoste([l], POSTES_PRODUCTION);
+  const postes = (l: LignePoste) => bons(l).map((x) => x.poste);
+  // Cas réel du 30/11/2026 (commande 2026-0050) : « Matadi individuels », 10 pièces, pas un gâteau.
+  const matadi = (...postesLibres: PosteLibre[]): LignePoste => ({ cle: null, rayon: null, quantite: 10, gateauLibre: false, postesLibres });
+  assert.deepEqual(postes(matadi('patissier')), ['patissier'], 'bon du pâtissier seulement, plus de bon atelier');
+  assert.deepEqual(postes(matadi('atelier')), ['atelier']);
+  assert.deepEqual(postes(matadi('boulanger')), ['boulanger'], 'bon du boulanger seulement');
+  // Plusieurs postes : boulanger + cuisine → deux bons (pas de pâtissier), la ligne sur chacun, sans rôle.
+  const deux = bons(matadi('boulanger', 'atelier'));
+  assert.deepEqual(deux.map((x) => [x.poste, x.lignes]), [
+    ['atelier', [{ index: 0, role: null }]],
+    ['boulanger', [{ index: 0, role: null }]],
+  ]);
+  // « Ne sais pas » : les trois bons, chacun avec « poste à confirmer » (comme un rayon inconnu).
+  const tous = bons(matadi('tous'));
+  assert.deepEqual(tous.map((x) => x.poste), ['patissier', 'atelier', 'boulanger']);
+  for (const b of tous) assert.deepEqual(b.lignes, [{ index: 0, role: ROLE_POSTE_A_CONFIRMER }], b.poste);
+  assert.equal(bons({ cle: 'nouveau-rayon/x', rayon: 'Nouveau rayon', quantite: 1 })[0].lignes[0].role, ROLE_POSTE_A_CONFIRMER);
+  // Les deux questions sont indépendantes : un gâteau fait par le boulanger va au boulanger.
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, gateauLibre: true, postesLibres: ['boulanger'] }), ['boulanger']);
+  // Donnée : les quatre choix, dans l'ordre des boutons, chacun avec ses postes.
+  assert.deepEqual(CHOIX_POSTE_LIBRE.map((c) => [c.valeur, c.libelle]), [
+    ['boulanger', 'Boulanger'],
+    ['atelier', 'Cuisine (atelier)'],
+    ['patissier', 'Pâtissier'],
+    ['tous', 'Ne sais pas'],
+  ]);
+  for (const c of CHOIX_POSTE_LIBRE) assert.ok(POSTES_PRODUCTION.parPosteLibre[c.valeur].length > 0, c.valeur);
+  assert.equal(estPosteLibre('tous'), true);
+  assert.equal(estPosteLibre('Pâtissier'), false, 'valeur exacte, jamais devinée');
+  assert.equal(estPosteLibre(null), false);
+});
+
+test('R78 — ligne libre ANCIENNE (aucun poste choisi) : la règle d’avant, rien n’est deviné', () => {
+  const postes = (l: LignePoste) => repartirParPoste([l], POSTES_PRODUCTION).map((x) => x.poste);
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, postesLibres: [], gateauLibre: true }), ['patissier']);
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, postesLibres: [], gateauLibre: false }), ['atelier']);
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, postesLibres: null }), ['atelier']);
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1 }), ['atelier']);
+  // Valeurs inconnues (tablette d'une autre version) : ignorées ; rien de connu → ligne ancienne.
+  assert.deepEqual(postes({ cle: null, rayon: null, quantite: 1, postesLibres: ['cuisine' as never] }), ['atelier']);
 });
 
 test('échéance du boulanger : 2 heures avant le retrait ; les autres postes n’en ont pas', () => {

@@ -28,6 +28,7 @@ import type {
   TailleInterdite,
 } from './constantes.ts';
 import { validerForme } from './formes.ts';
+import { estPosteLibre, POSTES_LIBRES, type PosteLibre } from './postes.ts';
 import { validerTailleAutorisee } from './taillesInterdites.ts';
 import { controlerSupplementsParPersonne, estSupplementParPersonne } from './supplementsParPersonne.ts';
 import { libelleProduitFiche } from './libelles.ts';
@@ -112,6 +113,13 @@ export type LigneSaisie = {
    */
   gateauLibre?: boolean | null;
   /**
+   * R78 (propriétaire, 30/11/2026) — ligne libre : « Qui fait ce produit ? »,
+   * un ou plusieurs postes, ou `tous` (« Ne sais pas »). Jamais présélectionné,
+   * jamais déduit du libellé ni de `gateauLibre` (questions indépendantes).
+   * Vide / absent → refusé (`validerPostesLibres`).
+   */
+  postesLibres?: readonly PosteLibre[] | null;
+  /**
    * Ligne libre qui n'est pas un gâteau : DE QUOI on parle (« pièces »,
    * « personnes », ou le mot du vendeur) — choisi à chaque ligne, jamais deviné.
    * Obligatoire (`ERR_CHAMP_OBLIGATOIRE`), gâteau ou non (parts, personnes…).
@@ -177,6 +185,8 @@ export type LigneControlee = {
   nbGateaux: number;
   /** Ligne libre : « parts » (gâteau) ou le mot choisi par le vendeur ; absent hors ligne libre. */
   uniteLibre?: string;
+  /** R78 : ligne libre, postes retenus (rangés dans l'ordre des postes, sans doublon) ; absent hors ligne libre. */
+  postesLibres?: PosteLibre[];
   versionCode?: string;
   /** Prix sous plancher ou ligne libre : qui a autorisé, quand (à tracer en base). */
   autorisation?: Deverrouillage;  /** Taille hors standard : qui a autorisé, quand (à tracer en base). */
@@ -636,6 +646,27 @@ export function validerUniteLibre(brut: string | null | undefined): Resultat<str
   return succes(unite);
 }
 
+/** Libellé du champ « Qui fait ce produit ? » d'une ligne libre (messages : consigne « Touchez qui fait… »). */
+export const CHAMP_POSTES_LIBRES = 'qui fait ce produit';
+
+/**
+ * R78 (propriétaire, 30/11/2026) : « Qui fait ce produit ? » d'une ligne libre.
+ *  - Rien choisi (absent, liste vide) → `ERR_CHAMP_OBLIGATOIRE` (jamais un poste par défaut).
+ *  - Valeur inconnue, ou « Ne sais pas » (`tous`) avec un poste → `ERR_SAISIE_INVALIDE`
+ *    (contradictoire : l'écran ne le permet pas, seule une donnée abîmée y arrive).
+ *  - Doublon : retiré (même sens, aucun risque). Liste rangée dans l'ordre de
+ *    `POSTES_LIBRES` : quel que soit l'ordre des touchers, la même liste est enregistrée.
+ */
+export function validerPostesLibres(brut: unknown): Resultat<PosteLibre[]> {
+  const refus = (code: 'ERR_CHAMP_OBLIGATOIRE' | 'ERR_SAISIE_INVALIDE') =>
+    signaler(code, { champLibelle: CHAMP_POSTES_LIBRES }, { champ: 'postesLibres' });
+  if (brut == null || (Array.isArray(brut) && brut.length === 0)) return refus('ERR_CHAMP_OBLIGATOIRE');
+  if (!Array.isArray(brut) || !brut.every(estPosteLibre)) return refus('ERR_SAISIE_INVALIDE');
+  const choisis = POSTES_LIBRES.filter((p) => brut.includes(p));
+  if (choisis.includes('tous') && choisis.length > 1) return refus('ERR_SAISIE_INVALIDE');
+  return succes(choisis);
+}
+
 /**
  * Ligne libre (« Autre demande ? Merci de contacter le gérant » — affiche).
  * HYPOTHÈSE À VALIDER (QUESTIONS-GERANT n°3) : son prix n'est pas au
@@ -655,6 +686,9 @@ function controlerLigneLibre(saisie: LigneSaisie, libelle: string, delais: Delai
     return signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: CHAMP_GATEAU_LIBRE }, { champ: 'gateauLibre' });
   }
   const gateau = saisie.gateauLibre;
+  // R78 : « Qui fait ce produit ? », juste après « C'est un gâteau ? » (indépendante).
+  const postes = validerPostesLibres(saisie.postesLibres);
+  if (!postes.ok) return postes;
   const q = validerQuantite('piece', saisie.quantite);
   if (!q.ok) return q;
   // « 8 quoi ? » : gâteau ou non, le vendeur le dit (parts, pièces, personnes, autre).
@@ -693,6 +727,7 @@ function controlerLigneLibre(saisie: LigneSaisie, libelle: string, delais: Delai
     // inconnu, ne porte pas de supplément (le plus sûr).
     nbGateaux: gateauxDeLigneLibre(gateau),
     uniteLibre: uniteChoisie.donnees,
+    postesLibres: postes.donnees,
     autorisation: { par: saisie.deverrouillage.par.trim(), le: saisie.deverrouillage.le },
   });
 }

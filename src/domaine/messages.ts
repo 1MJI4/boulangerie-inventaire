@@ -452,6 +452,8 @@ const CONSIGNES_CHAMP_VIDE: Readonly<Record<string, string>> = {
   'date de retrait': 'Choisissez le jour de retrait.',
   'heure de retrait': 'Choisissez l’heure de retrait.',
   'Description de la demande': 'Décrivez ce que veut le client.',
+  // R78 (30/11/2026) : « Qui fait ce produit ? » d'une Autre demande (CHAMP_POSTES_LIBRES, commande.ts).
+  'qui fait ce produit': 'Touchez qui fait ce produit : boulanger, cuisine, pâtissier — ou « ne sais pas ».',
   'motif de l’annulation': 'Indiquez pourquoi la commande est annulée.',
   'nom du vendeur': 'Touchez votre prénom, ou écrivez-le, pour valider.',
   // Produits ajoutés (réglages) : l'écran (« prénom du manager ») et la route (« nom du gérant »).

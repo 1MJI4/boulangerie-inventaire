@@ -14,6 +14,23 @@ import type { DateISO } from './types.ts';
 export const POSTES = ['patissier', 'atelier', 'boulanger'] as const;
 export type Poste = (typeof POSTES)[number];
 
+/**
+ * R78 (propriétaire, 30/11/2026) — réponses à « Qui fait ce produit ? » sur une
+ * ligne libre (« Autre demande ») : un ou plusieurs postes, ou `tous` (« Ne sais
+ * pas » : va partout, toujours seul). Valeurs enregistrées telles quelles
+ * (`LigneCommande.postesLibres`, contrainte CHECK en base).
+ */
+export const POSTES_LIBRES = [...POSTES, 'tous'] as const;
+export type PosteLibre = (typeof POSTES_LIBRES)[number];
+
+/** Une réponse connue, à la lettre (jamais devinée d'une casse ou d'un synonyme). */
+export function estPosteLibre(v: unknown): v is PosteLibre {
+  return typeof v === 'string' && (POSTES_LIBRES as readonly string[]).includes(v);
+}
+
+/** Rôle imprimé quand personne ne sait encore qui fait le produit (rayon inconnu, « Ne sais pas »). */
+export const ROLE_POSTE_A_CONFIRMER = 'poste à confirmer';
+
 /** Ce qu'un poste fait pour un produit. */
 export type TachePoste = {
   poste: Poste;
@@ -29,6 +46,8 @@ export type TachePoste = {
 export type DonneesPostes = {
   parRayon: Readonly<Record<string, readonly TachePoste[]>>;
   parProduit: Readonly<Record<string, readonly TachePoste[]>>;
+  /** R78 : ligne libre, les tâches de chaque réponse à « Qui fait ce produit ? ». */
+  parPosteLibre: Readonly<Record<PosteLibre, readonly TachePoste[]>>;
 };
 
 /** Une ligne de commande, vue par la répartition. */
@@ -38,8 +57,10 @@ export type LignePoste = {
   /** Rayon du produit (catégorie du catalogue), à la lettre. */
   rayon: string | null;
   quantite: number;
-  /** Ligne libre : le vendeur a dit que c'est un gâteau. */
+  /** Ligne libre : le vendeur a dit que c'est un gâteau (sert seulement aux lignes anciennes, sans poste choisi). */
   gateauLibre?: boolean | null;
+  /** R78 : ligne libre, « Qui fait ce produit ? » ; vide / absent : ligne ancienne. */
+  postesLibres?: readonly PosteLibre[] | null;
 };
 
 /** Ce que la répartition rend pour un poste concerné. */
@@ -62,6 +83,26 @@ export function tachesDuProduit(cle: string | null, rayon: string | null, donnee
 }
 
 /**
+ * R78 (propriétaire, 30/11/2026) : tâches d'une ligne libre (« Autre demande »).
+ *  - Postes cochés : chacun reçoit la ligne (tâches de la donnée `parPosteLibre`) ;
+ *    `tous` (« Ne sais pas ») : les trois, avec « poste à confirmer ».
+ *  - Ligne ANCIENNE, aucun poste connu : rien n'est deviné, la règle d'avant —
+ *    gâteau → pâtissier, sinon → atelier.
+ */
+export function tachesLigneLibre(
+  ligne: Pick<LignePoste, 'postesLibres' | 'gateauLibre'>,
+  donnees: Pick<DonneesPostes, 'parPosteLibre'>,
+): readonly TachePoste[] {
+  const choisis = (ligne.postesLibres ?? []).filter(estPosteLibre);
+  if (choisis.length === 0) return donnees.parPosteLibre[ligne.gateauLibre === true ? 'patissier' : 'atelier'];
+  const taches: TachePoste[] = [];
+  for (const choix of choisis) {
+    for (const t of donnees.parPosteLibre[choix]) if (!taches.some((x) => x.poste === t.poste)) taches.push(t);
+  }
+  return taches;
+}
+
+/**
  * Règle R74 : répartit les lignes d'une commande entre les postes concernés.
  *  - Seuls les postes qui ont au moins une ligne sont rendus, dans l'ordre
  *    pâtissier, atelier, boulanger.
@@ -69,15 +110,16 @@ export function tachesDuProduit(cle: string | null, rayon: string | null, donnee
  *    avec son rôle pour chacun.
  *  - Tâche « au-delà de N » : le poste reçoit TOUTES les lignes du groupe dès
  *    que leur total sur la commande dépasse N (crêpes farcies : 3 + 3 = 6).
- *  - Ligne libre : au pâtissier si c'est un gâteau, sinon à l'atelier.
+ *  - Ligne libre (R78) : le(s) poste(s) de « Qui fait ce produit ? »
+ *    (`tachesLigneLibre`) ; ligne ancienne : gâteau → pâtissier, sinon atelier.
  *  - Rayon inconnu : à TOUS les postes (personne ne doit manquer un produit
  *    que la donnée ne connaît pas encore).
  * N'interdit rien : aucun refus ici, seulement « qui reçoit quoi ».
  */
 export function repartirParPoste(lignes: readonly LignePoste[], donnees: DonneesPostes): BonDePoste[] {
   const taches = lignes.map((l): readonly TachePoste[] => {
-    if (l.cle === null) return [{ poste: l.gateauLibre === true ? 'patissier' : 'atelier' }];
-    return tachesDuProduit(l.cle, l.rayon, donnees) ?? POSTES.map((poste) => ({ poste, role: 'poste à confirmer' }));
+    if (l.cle === null) return tachesLigneLibre(l, donnees);
+    return tachesDuProduit(l.cle, l.rayon, donnees) ?? POSTES.map((poste) => ({ poste, role: ROLE_POSTE_A_CONFIRMER }));
   });
   // Totaux par groupe « au-delà de », sur toute la commande.
   const totaux = new Map<string, number>();

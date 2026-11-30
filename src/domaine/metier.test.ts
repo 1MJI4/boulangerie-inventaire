@@ -19,6 +19,7 @@ import {
   controlerCommande,
   controlerLigne,
   resoudreDepuisCatalogue,
+  validerPostesLibres,
   type CommandeSaisie,
   type ContexteCommande,
   type LigneSaisie,
@@ -292,16 +293,70 @@ test('ligne : 9 mini burgers → ERR_QUANTITE_MIN à la saisie de la ligne', () 
 
 test('ligne libre : prix fixé avec le gérant obligatoire, prix > 0', () => {
   const montant = multiplier(50, 100); // montant de test, hors catalogue
-  const sans = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: montant }, 0, PRISE, ctx);
+  const sans = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, postesLibres: ['atelier'], uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: montant }, 0, PRISE, ctx);
   assert.equal(sans.ok, false);
   if (!sans.ok) assert.equal(sans.code, 'ERR_DROIT_INSUFFISANT');
-  const nul = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: 0, deverrouillage: GERANT }, 0, PRISE, ctx);
+  const nul = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, postesLibres: ['atelier'], uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: 0, deverrouillage: GERANT }, 0, PRISE, ctx);
   assert.equal(nul.ok, false);
   if (!nul.ok) assert.equal(nul.code, 'ERR_MONTANT_NUL');
-  const ok = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, uniteLibre: 'pièces', quantite: 2, prixUnitaireCentimes: montant, deverrouillage: GERANT }, 0, PRISE, ctx);
+  const ok = controlerLigne({ libelle: 'Plateau spécial', gateauLibre: false, postesLibres: ['atelier'], uniteLibre: 'pièces', quantite: 2, prixUnitaireCentimes: montant, deverrouillage: GERANT }, 0, PRISE, ctx);
   assert.ok(ok.ok);
   assert.equal(ok.donnees.totalCentimes, multiplier(2, montant));
   assert.deepEqual(ok.donnees.autorisation, GERANT);
+});
+
+// R78 (propriétaire, 30/11/2026) : « qui fait ce produit ? » — boulanger, cuisine
+// (atelier), pâtissier, plusieurs à la fois, ou « ne sais pas » (va partout).
+test('R78 — ligne libre : « Qui fait ce produit ? » obligatoire, rien de coché par défaut', () => {
+  const base: LigneSaisie = {
+    libelle: 'Matadi individuels', gateauLibre: false, uniteLibre: 'pièces', quantite: 10,
+    prixUnitaireCentimes: multiplier(2, 100) /* montant de test */, deverrouillage: GERANT,
+  };
+  for (const absente of [undefined, null, []]) {
+    const r = controlerLigne({ ...base, postesLibres: absente as never }, 2, PRISE, ctx);
+    assert.equal(r.ok, false, JSON.stringify(absente));
+    if (r.ok) continue;
+    assert.equal(r.code, 'ERR_CHAMP_OBLIGATOIRE');
+    assert.equal(r.champ, 'lignes[2].postesLibres');
+    assert.equal(r.niveau, 'bloquant');
+    // Message humain qui dit le geste.
+    assert.equal(r.message, 'Touchez qui fait ce produit : boulanger, cuisine, pâtissier — ou « ne sais pas ».');
+  }
+  const ok = controlerLigne({ ...base, postesLibres: ['patissier'] }, 0, PRISE, ctx);
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.donnees.postesLibres, ['patissier']);
+  // Indépendant de « C'est un gâteau ? » : la réponse Non reste un « Non » (pas de goût, 0 gâteau).
+  assert.equal(ok.donnees.nbGateaux, 0);
+  // « C'est un gâteau ? » reste obligatoire, posé AVANT (inchangé).
+  const sansGateau = controlerLigne({ ...base, gateauLibre: null, postesLibres: ['patissier'] }, 0, PRISE, ctx);
+  assert.equal(sansGateau.ok, false);
+  if (!sansGateau.ok) assert.equal(sansGateau.champ, 'lignes[0].gateauLibre');
+});
+
+test('R78 — plusieurs postes : liste rangée dans l’ordre des postes, doublons retirés, « ne sais pas » toujours seul', () => {
+  // Ordre de saisie quelconque → même liste enregistrée (ordre de POSTES : pâtissier, atelier, boulanger).
+  assert.deepEqual(validerPostesLibres(['boulanger', 'atelier']), { ok: true, donnees: ['atelier', 'boulanger'], signalements: [] });
+  assert.deepEqual(validerPostesLibres(['atelier', 'boulanger']), { ok: true, donnees: ['atelier', 'boulanger'], signalements: [] });
+  assert.deepEqual(validerPostesLibres(['boulanger', 'patissier', 'atelier']), { ok: true, donnees: ['patissier', 'atelier', 'boulanger'], signalements: [] });
+  // Doublon : DÉDOUBLONNÉ (même sens, aucun risque) — jamais refusé.
+  assert.deepEqual(validerPostesLibres(['atelier', 'atelier']), { ok: true, donnees: ['atelier'], signalements: [] });
+  assert.deepEqual(validerPostesLibres(['tous']), { ok: true, donnees: ['tous'], signalements: [] });
+  // « Ne sais pas » avec un poste : contradictoire → refusé.
+  const contradictoire = validerPostesLibres(['tous', 'atelier']);
+  assert.equal(contradictoire.ok, false);
+  if (!contradictoire.ok) {
+    assert.equal(contradictoire.code, 'ERR_SAISIE_INVALIDE');
+    assert.equal(contradictoire.champ, 'postesLibres');
+  }
+  // Valeur inconnue ou pas une liste : refusé, jamais devinée.
+  assert.equal(validerPostesLibres(['Pâtissier']).ok, false);
+  assert.equal(validerPostesLibres('atelier').ok, false);
+  const r = controlerLigne(
+    { libelle: 'Pain surprise maison', gateauLibre: false, postesLibres: ['boulanger', 'atelier', 'boulanger'], uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: multiplier(3, 100), deverrouillage: GERANT },
+    0, PRISE, ctx,
+  );
+  assert.ok(r.ok);
+  assert.deepEqual(r.donnees.postesLibres, ['atelier', 'boulanger']);
 });
 
 // ---------------------------------------------------------------- commande
@@ -744,7 +799,7 @@ test('R55 case « demande inhabituelle » ou ligne libre → AVERT_COMMANDE_INHA
   assert.ok(r.ok);
   assert.ok(r.signalements.some((s) => s.code === 'AVERT_COMMANDE_INHABITUELLE'));
   const libre = controlerCommande(
-    commande([{ libelle: 'Gâteau licorne', gateauLibre: false, uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: multiplier(40, 100) /* montant de test, hors catalogue */, deverrouillage: GERANT }]),
+    commande([{ libelle: 'Gâteau licorne', gateauLibre: false, postesLibres: ['atelier'], uniteLibre: 'pièces', quantite: 1, prixUnitaireCentimes: multiplier(40, 100) /* montant de test, hors catalogue */, deverrouillage: GERANT }]),
     ctx,
   );
   assert.ok(libre.ok, JSON.stringify(libre));
