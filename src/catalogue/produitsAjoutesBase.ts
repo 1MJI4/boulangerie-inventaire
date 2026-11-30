@@ -81,8 +81,17 @@ export interface GateauBase {
   tailles: TailleBase[];
 }
 
+/** Origine d'une version de prix créée ici : toujours « reglages », sans code de version, signée du manager. */
+export interface EnteteVersion {
+  source: typeof SOURCE_PRIX_REGLAGES;
+  versionCode: null;
+  creePar: string;
+}
+
+export const SOURCE_PRIX_REGLAGES = "reglages";
+
 /** Fiche neuve + sa première version de prix (source « reglages », sans versionCode ni TVA). */
-export interface NouvelleFiche extends FicheACreer {
+export interface NouvelleFiche extends FicheACreer, EnteteVersion {
   ajoutePar: string;
   actif: boolean;
   valideDu: DateISO;
@@ -113,7 +122,7 @@ export interface DepotProduitsAjoutes {
   fermerVersion(versionId: number, valideAu: DateISO): Promise<void>;
   /** Version PAS ENCORE en vigueur seulement. */
   modifierVersionFuture(versionId: number, champs: { prixCentimes: number; minimum: number | null }): Promise<void>;
-  insererVersion(cle: string, v: { prixCentimes: number; basePrix: "piece" | "personne"; valideDu: DateISO; minimum: number | null; creePar: string }): Promise<void>;
+  insererVersion(cle: string, v: { prixCentimes: number; basePrix: "piece" | "personne"; valideDu: DateISO; minimum: number | null } & EnteteVersion): Promise<void>;
   /** Exécute `travail` dans une transaction : tout est écrit, ou rien. */
   transaction<T>(travail: (tx: DepotProduitsAjoutes) => Promise<T>): Promise<T>;
 }
@@ -169,6 +178,10 @@ const ROUTE_JOURNAL = "catalogue/produits-ajoutes";
 const PRIX_DE_CLE = 0;
 
 // ------------------------------------------------------------ Aides pures
+
+function enteteVersion(par: string): EnteteVersion {
+  return { source: SOURCE_PRIX_REGLAGES, versionCode: null, creePar: par };
+}
 
 function lendemain(date: DateISO): DateISO {
   const [a, m, j] = date.split("-").map(Number);
@@ -357,11 +370,11 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
     const min = minimum === undefined ? (base?.minimum ?? null) : minimum;
     if (courante && courante.prixCentimes === prixCentimes && courante.minimum === min) return;
     if (courante) await tx.fermerVersion(courante.id, jour);
-    await tx.insererVersion(f.cle, { prixCentimes, basePrix: base?.basePrix ?? "piece", valideDu: lendemain(jour), minimum: min, creePar: par });
+    await tx.insererVersion(f.cle, { prixCentimes, basePrix: base?.basePrix ?? "piece", valideDu: lendemain(jour), minimum: min, ...enteteVersion(par) });
   }
 
   async function creerFichesDuGateau(tx: DepotProduitsAjoutes, fiches: FicheACreer[], par: string, actif: boolean): Promise<void> {
-    for (const fiche of fiches) await tx.creerFiche({ ...fiche, ajoutePar: par, actif, valideDu: options.aujourdhui() });
+    for (const fiche of fiches) await tx.creerFiche({ ...fiche, ajoutePar: par, actif, valideDu: options.aujourdhui(), ...enteteVersion(par) });
   }
 
   async function gateauExistant(tx: DepotProduitsAjoutes, cle: unknown): Promise<Resultat<GateauBase>> {
@@ -380,7 +393,7 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           const v = validerProduitSimple(s, await construireContexte(tx));
           if (!v.ok) return v;
           const fiche = ficheDuProduitSimple(v.donnees);
-          await tx.creerFiche({ ...fiche, ajoutePar: par.trim(), actif: true, valideDu: options.aujourdhui() });
+          await tx.creerFiche({ ...fiche, ajoutePar: par.trim(), actif: true, valideDu: options.aujourdhui(), ...enteteVersion(par.trim()) });
           return succes(await vueDeLaFiche(tx, fiche.cle));
         }),
       ),
@@ -537,6 +550,10 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           if (!t) return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "taille" }, { champ: "parts" });
           if (!actif && t.actif && g.donnees.surCommande === null && !g.donnees.tailles.some((x) => x !== t && x.actif)) {
             return signaler("ERR_DERNIERE_TAILLE", { nom: g.donnees.nom }, { champ: "parts" });
+          }
+          // R60 : une taille fixe au-dessus de 8 parts ne revient pas à côté d'un prix par personne.
+          if (actif && t.parts > TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE && g.donnees.surCommande !== null) {
+            return signaler("ERR_TAILLE_FIXE_TROP_GRANDE", { parts: t.parts, maximum: TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE }, { champ: "parts", valeurProposee: t.parts });
           }
           if (t.actif !== actif) await tx.changerEtatTaille(g.donnees.cle, parts, actif);
           // La fiche suit la taille, sauf si tout le gâteau est retiré.

@@ -43,6 +43,8 @@ interface Table {
   commandees: Set<string>;
   rayons: Set<string>;
   compteur: { version: number };
+  /** En-tête des versions créées par le dépôt : source, versionCode, creePar. */
+  meta: Map<number, { source: string; versionCode: string | null; creePar: string }>;
 }
 
 interface Journal {
@@ -72,6 +74,7 @@ function tableDepart(): Table {
     commandees: new Set(),
     rayons: new Set([RAYON_COMPTOIR_SIMPLE, "Favoris", RAYON_GATEAUX_SUR_COMMANDE, RAYON_GATEAUX_COMPTOIR]),
     compteur: { version: 100 },
+    meta: new Map(),
   };
 }
 
@@ -91,6 +94,11 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     if (!g) throw new Error(`gâteau absent ${cle}`);
     return g;
   };
+  /** Clés uniques de la base : même erreur que le vrai client. */
+  const unique = (): never => {
+    throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+  };
+  const comptoirPris = (comptoir: string): boolean => [...table.gateaux.values()].some((g) => g.tailles.some((t) => t.comptoir === comptoir));
   const depot: DepotProduitsAjoutes = {
     async rayons() {
       return [...table.rayons];
@@ -116,7 +124,7 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     },
     async creerFiche(n: NouvelleFiche) {
       if (options.panneCreerFiche) throw options.panneCreerFiche;
-      if (table.fiches.has(n.cle)) throw Object.assign(new Error("unique"), { code: "P2002" });
+      if (table.fiches.has(n.cle)) unique();
       j.fichesCreees.push(n.cle);
       table.fiches.set(n.cle, {
         cle: n.cle,
@@ -126,15 +134,19 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
         regimePrix: n.regimePrix,
         actif: n.actif,
         ajoutePar: n.ajoutePar,
-        prix: [{ id: ++table.compteur.version, prixCentimes: n.prixCentimes, basePrix: n.basePrix, valideDu: n.valideDu, valideAu: null, minimum: n.minimum }],
+        prix: [{ id: table.compteur.version + 1, prixCentimes: n.prixCentimes, basePrix: n.basePrix, valideDu: n.valideDu, valideAu: null, minimum: n.minimum }],
       });
+      table.meta.set(++table.compteur.version, { source: n.source, versionCode: n.versionCode, creePar: n.creePar });
     },
     async creerGateau(g) {
       if (options.panneCreerGateau) throw options.panneCreerGateau;
+      if (table.gateaux.has(g.cle) || g.tailles.some((t) => comptoirPris(t.comptoir))) unique();
       table.gateaux.set(g.cle, { cle: g.cle, nom: g.nom, actif: true, creePar: g.creePar, surCommande: g.surCommande, tailles: g.tailles.map((t) => ({ ...t, actif: true })) });
     },
     async ajouterTaille(cleGateau, parts, comptoir) {
-      gateau(cleGateau).tailles.push({ parts, comptoir, actif: true });
+      const g = gateau(cleGateau);
+      if (g.tailles.some((t) => t.parts === parts) || comptoirPris(comptoir)) unique();
+      g.tailles.push({ parts, comptoir, actif: true });
     },
     async lierSurCommande(cleGateau, cleFiche) {
       gateau(cleGateau).surCommande = cleFiche;
@@ -165,6 +177,8 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     },
     async insererVersion(cle, v) {
       j.insertionsVersion.push(cle);
+      if (fiche(cle).prix.some((x) => x.valideDu === v.valideDu)) unique();
+      table.meta.set(table.compteur.version + 1, { source: v.source, versionCode: v.versionCode, creePar: v.creePar });
       fiche(cle).prix.push({ id: ++table.compteur.version, prixCentimes: v.prixCentimes, basePrix: v.basePrix, valideDu: v.valideDu, valideAu: null, minimum: v.minimum });
     },
     async transaction(travail) {
@@ -196,7 +210,7 @@ const BRESILIENNE = {
   parPersonne: null,
 };
 
-test("ajouterGateau Brésilienne 6P/8P → 2 fiches régime A, 2 prix valides du jour, creePar, 1 gâteau, 2 tailles", async () => {
+test("ajouterGateau Brésilienne 6P/8P → 2 fiches régime A, 2 prix source « reglages » valides du jour, creePar, 1 gâteau, 2 tailles", async () => {
   const { s, table } = service();
   const r = await s.ajouterGateau(BRESILIENNE, PAR);
   assert.ok(r.ok);
@@ -212,6 +226,8 @@ test("ajouterGateau Brésilienne 6P/8P → 2 fiches régime A, 2 prix valides du
     assert.equal(f.prix.length, 1);
     assert.equal(f.prix[0].valideDu, AUJOURDHUI);
     assert.equal(f.prix[0].valideAu, null);
+    const m = table.meta.get(f.prix[0].id);
+    assert.deepEqual(m, { source: "reglages", versionCode: null, creePar: PAR });
   }
   assert.equal(table.gateaux.size, 1);
   assert.deepEqual([...table.gateaux.get("bresilienne")!.tailles.map((t) => t.parts)], [6, 8]);
@@ -302,6 +318,7 @@ test("changerPrixAjoute : version en cours fermée aujourd'hui, nouvelle demain 
   assert.equal(prix[0].prixCentimes, PRIX_PIECE);
   assert.equal(prix[1].valideDu, DEMAIN);
   assert.equal(prix[1].valideAu, null);
+  assert.deepEqual(table.meta.get(prix[1].id), { source: "reglages", versionCode: null, creePar: PAR });
   assert.equal(un.donnees.prix[0].prixCentimes, PRIX_PIECE);
   assert.equal(un.donnees.prix[0].prochainPrixCentimes, PRIX_PIECE_BIS);
 
@@ -592,4 +609,17 @@ test("prénom du manager obligatoire pour une écriture", async () => {
   assert.ok(!r.ok);
   assert.equal(r.code, "ERR_CHAMP_OBLIGATOIRE");
   assert.equal(table.gateaux.size, 0);
+});
+
+test("basculerTaille : remettre une taille au-dessus de 8 à côté d'un prix par personne → ERR_TAILLE_FIXE_TROP_GRANDE", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Grand gâteau", tailles: [{ parts: 6, prixCentimes: PRIX_6P }, { parts: 10, prixCentimes: PRIX_10P }], parPersonne: null }, PAR)).ok);
+  assert.ok((await s.basculerTaille("grand-gateau", 10, false)).ok);
+  assert.ok((await s.completerGateau("grand-gateau", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  const r = await s.basculerTaille("grand-gateau", 10, true);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_TAILLE_FIXE_TROP_GRANDE");
+  assert.equal(table.gateaux.get("grand-gateau")!.tailles.find((t) => t.parts === 10)!.actif, false);
+  const petite = await s.basculerTaille("grand-gateau", 6, true);
+  assert.ok(petite.ok, "une taille jusqu'à 8 parts reste remettable");
 });
