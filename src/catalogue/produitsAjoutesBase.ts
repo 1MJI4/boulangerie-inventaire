@@ -112,11 +112,20 @@ export interface NouvelleFiche extends FicheACreer, EnteteVersion {
   valideDu: DateISO;
 }
 
+/** Ce qu'il faut d'une fiche pour décider d'un doublon : clé, nom AFFICHÉ, rayon, sous-catégorie, état. */
+export interface IdentiteFiche {
+  cle: string;
+  nom: string;
+  categorie: string;
+  sousCategorie: string | null;
+  actif: boolean;
+}
+
 export interface DepotProduitsAjoutes {
   /** Une ligne par fiche du catalogue (ordre d'identifiant) : de quoi décider quels rayons s'offrent. */
   rayons(jour: DateISO): Promise<LigneRayonBase[]>;
-  /** cleCatalogue → actif, pour TOUTES les fiches (importées et ajoutées). */
-  etatDesFiches(): Promise<Map<string, boolean>>;
+  /** TOUTES les fiches (importées et ajoutées, retirées comprises) : clé, nom, rayon, sous-catégorie, actif. */
+  identitesDesFiches(): Promise<IdentiteFiche[]>;
   lireFiches(cles: readonly string[]): Promise<FicheBase[]>;
   /** Fiches dont ajoutePar n'est pas NULL. */
   lireFichesAjoutees(): Promise<FicheBase[]>;
@@ -235,6 +244,42 @@ function cleCandidate(rayon: string, nom: string, sousCategorie: string | null):
   return ficheDuProduitSimple({ nom, rayon, prixCentimes: PRIX_DE_CLE, enGrille: false }).cle;
 }
 
+/** Même nom affiché : casse, accents, espaces (et ponctuation) ignorés — la normalisation des clés (`slug`). */
+function memeNom(a: string, b: string): boolean {
+  return slug(a) === slug(b);
+}
+
+function memeSousCategorie(a: string | null, b: string | null): boolean {
+  return slug(a ?? "") === slug(b ?? "");
+}
+
+/**
+ * Fiche qui tient déjà ce nom dans ce rayon / cette sous-catégorie : d'abord par
+ * le NOM affiché (un produit renommé garde son ancienne clé), puis par la clé
+ * (l'ancien nom d'un produit renommé reste pris). Retirées comprises ; `exclues` :
+ * clés du produit lui-même (complément, renommage). Une fiche en vente passe avant une retirée.
+ */
+function doublonParmi(
+  fiches: readonly IdentiteFiche[],
+  exclues: ReadonlySet<string>,
+  rayon: string,
+  nom: string,
+  sousCategorie: string | null,
+): { etat: "actif" | "archive"; nom: string } | null {
+  const parNom = fiches.filter((f) => !exclues.has(f.cle) && f.categorie === rayon && memeSousCategorie(f.sousCategorie, sousCategorie) && memeNom(f.nom, nom));
+  let trouvee: IdentiteFiche | undefined = parNom.find((f) => f.actif) ?? parNom[0];
+  if (!trouvee) {
+    const cle = cleCandidate(rayon, nom, sousCategorie);
+    trouvee = cle === null || exclues.has(cle) ? undefined : fiches.find((f) => f.cle === cle);
+  }
+  return trouvee ? { etat: trouvee.actif ? "actif" : "archive", nom: trouvee.nom } : null;
+}
+
+/** Rayon affiché d'un gâteau ajouté (comme sa vue) : celui de ses tailles, sinon celui du par personne. */
+function rayonDuGateau(g: GateauBase): string {
+  return g.tailles.length > 0 ? RAYON_GATEAUX_COMPTOIR : RAYON_GATEAUX_SUR_COMMANDE;
+}
+
 function clesDuGateau(g: GateauBase): string[] {
   return [...g.tailles.map((t) => t.comptoir), ...(g.surCommande === null ? [] : [g.surCommande])];
 }
@@ -309,6 +354,25 @@ function refusDoublon(nom: string, archive: boolean): Echec {
   return signaler("ERR_PRODUIT_DEJA_AU_TARIF", { nom, archive }, { champ: "nom" });
 }
 
+/**
+ * Nom déjà pris par `nomPorte` (le produit tel qu'il s'appelle MAINTENANT). Si le
+ * nom saisi est autre (produit renommé), le refus nomme le produit et propose de le voir.
+ */
+function refusNomPris(nomPorte: string, archive: boolean, rayon: string, sousCategorie: string | null, nomSaisi: string): Echec {
+  if (!memeNom(nomPorte, nomSaisi)) {
+    return signaler(
+      "ERR_PRODUIT_DEJA_AU_TARIF",
+      { nom: nomPorte, archive: false, nomSaisi },
+      { champ: "nom", valeurProposee: { action: "voir", rayon, nom: nomPorte, sousCategorie } },
+    );
+  }
+  return signaler(
+    "ERR_PRODUIT_DEJA_AU_TARIF",
+    { nom: nomPorte, archive },
+    { champ: "nom", valeurProposee: { action: archive ? "remettre" : "voir", rayon, nom: nomPorte, sousCategorie } },
+  );
+}
+
 function refusPar(par: unknown): Echec | null {
   return typeof par === "string" && par.trim() !== "" ? null : signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "prénom du manager" }, { champ: "par" });
 }
@@ -325,9 +389,12 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
     }
   }
 
-  /** `taillesStandard` : lues par l'appelant AVANT la transaction (voir l'en-tête). */
-  async function construireContexte(lecteur: DepotProduitsAjoutes, taillesStandard: readonly number[]): Promise<ContexteAjout> {
-    const [rayonsBruts, etats] = await Promise.all([lecteur.rayons(options.aujourdhui()), lecteur.etatDesFiches()]);
+  /**
+   * `taillesStandard` : lues par l'appelant AVANT la transaction (voir l'en-tête).
+   * `exclues` : clés du produit lui-même, jamais doublon de lui-même (complément d'un gâteau).
+   */
+  async function construireContexte(lecteur: DepotProduitsAjoutes, taillesStandard: readonly number[], exclues: ReadonlySet<string> = new Set()): Promise<ContexteAjout> {
+    const [rayonsBruts, fiches] = await Promise.all([lecteur.rayons(options.aujourdhui()), lecteur.identitesDesFiches()]);
     // Un produit simple se range au COMPTOIR : rayons de régime A, à la pièce, actifs, au tarif du jour.
     const rayons = [
       ...new Set(
@@ -342,10 +409,10 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
       taillesStandard,
       rayonGateauxComptoir: RAYON_GATEAUX_COMPTOIR,
       rayonGateauxSurCommande: RAYON_GATEAUX_SUR_COMMANDE,
-      doublon(rayon, nom, sousCategorie) {
-        const cle = cleCandidate(rayon, nom, sousCategorie);
-        const actif = cle === null ? undefined : etats.get(cle);
-        return actif === undefined ? null : actif ? "actif" : "archive";
+      doublon: (rayon, nom, sousCategorie) => doublonParmi(fiches, exclues, rayon, nom, sousCategorie)?.etat ?? null,
+      nomActuel(rayon, nom, sousCategorie) {
+        const d = doublonParmi(fiches, exclues, rayon, nom, sousCategorie);
+        return d && !memeNom(d.nom, nom) ? d.nom : null;
       },
       nomUtilisable: (nom) => slug(nom) !== "",
     };
@@ -438,9 +505,11 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           if (tailles.length === 0 && surCommande === null) {
             return signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "tailles ou prix par personne" }, { champ: "tailles" });
           }
-          // Deux noms différents peuvent donner le même identifiant : même refus que le doublon.
-          const pris = await tx.lireGateau(cleGateau);
-          if (pris) return refusDoublon(v.donnees.nom, !pris.actif);
+          // Un gâteau porte déjà ce nom (même renommé, même sans taille en commun), ou tient déjà
+          // cet identifiant (son ancien nom) : même refus que le doublon, qui le nomme tel qu'il s'appelle.
+          const gateaux = await tx.lireGateaux();
+          const pris = gateaux.find((x) => memeNom(x.nom, v.donnees.nom)) ?? gateaux.find((x) => x.cle === cleGateau);
+          if (pris) return refusNomPris(pris.nom, !pris.actif, rayonDuGateau(pris), null, v.donnees.nom);
           await creerFichesDuGateau(tx, [...tailles.map((t) => t.fiche), ...(surCommande ? [surCommande] : [])], par.trim(), true);
           await tx.creerGateau({
             cle: cleGateau,
@@ -538,8 +607,7 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
             if (!v.ok) return v;
           }
           // Validation du domaine sur ce qui est ajouté ; ce que le gâteau a déjà ne compte pas comme doublon.
-          const contexte = await construireContexte(tx, taillesStandard);
-          const siens = new Set(clesDuGateau(g.donnees));
+          const contexte = await construireContexte(tx, taillesStandard, new Set(clesDuGateau(g.donnees)));
           const dePar = existantePar ? enVigueur(existantePar, options.aujourdhui()) ?? existantePar.prix[existantePar.prix.length - 1] : undefined;
           const v = validerGateauAjoute(
             {
@@ -547,13 +615,7 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
               tailles: taille ? [taille] : [],
               parPersonne: parPersonne ?? (dePar ? { prixCentimes: dePar.prixCentimes, minimum: dePar.minimum } : null),
             },
-            {
-              ...contexte,
-              doublon: (rayon, nom, sousCategorie) => {
-                const c = cleCandidate(rayon, nom, sousCategorie);
-                return c !== null && siens.has(c) ? null : contexte.doublon(rayon, nom, sousCategorie);
-              },
-            },
+            contexte,
           );
           if (!v.ok) return v;
           if (taille) {
@@ -610,15 +672,16 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           const nomValide = validerNomAjout(nom, (n) => slug(n) !== "");
           if (!nomValide.ok) return nomValide;
           const propre = nomValide.donnees;
-          const etats = await tx.etatDesFiches();
+          // Doublon décidé sur le NOM affiché des autres produits du même rayon (ajoutés OU importés), et sur la clé.
+          const fiches = await tx.identitesDesFiches();
 
           if (type === "simple") {
             const f = await ficheAjoutee(tx, cle);
             if (!f.ok) return f;
             if ((await tx.lireGateaux()).some((g) => clesDuGateau(g).includes(cle))) return refusInconnu();
             if (await tx.ficheCommandee([cle])) return signaler("ERR_PRODUIT_DEJA_COMMANDE", { nom: f.donnees.nom }, { champ: "nom" });
-            const candidate = cleCandidate(f.donnees.categorie, propre, f.donnees.sousCategorie);
-            if (candidate !== null && candidate !== cle && etats.has(candidate)) return refusDoublon(propre, !etats.get(candidate));
+            const d = doublonParmi(fiches, new Set([cle]), f.donnees.categorie, propre, f.donnees.sousCategorie);
+            if (d) return refusNomPris(d.nom, d.etat === "archive", f.donnees.categorie, f.donnees.sousCategorie, propre);
             if (f.donnees.nom !== propre) await tx.renommerFiche(cle, propre);
             return succes(await vueDeLaFiche(tx, cle));
           }
@@ -627,14 +690,17 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
           if (!g.ok) return g;
           const cles = clesDuGateau(g.donnees);
           if (await tx.ficheCommandee(cles)) return signaler("ERR_PRODUIT_DEJA_COMMANDE", { nom: g.donnees.nom }, { champ: "nom" });
-          const autre = slug(propre) !== g.donnees.cle ? await tx.lireGateau(slug(propre)) : null;
-          if (autre) return refusDoublon(propre, !autre.actif);
-          const candidates = [
-            ...g.donnees.tailles.map((t) => cleCandidate(RAYON_GATEAUX_COMPTOIR, propre, `${t.parts}P`)),
-            ...(g.donnees.surCommande === null ? [] : [cleCandidate(RAYON_GATEAUX_SUR_COMMANDE, propre, null)]),
+          // Un AUTRE gâteau porte ce nom (même sans taille en commun), ou tient cet identifiant.
+          const autres = (await tx.lireGateaux()).filter((x) => x.cle !== g.donnees.cle);
+          const autre = autres.find((x) => memeNom(x.nom, propre)) ?? autres.find((x) => x.cle === slug(propre));
+          if (autre) return refusNomPris(autre.nom, !autre.actif, rayonDuGateau(autre), null, propre);
+          const places: [string, string | null][] = [
+            ...g.donnees.tailles.map((t): [string, string | null] => [RAYON_GATEAUX_COMPTOIR, `${t.parts}P`]),
+            ...(g.donnees.surCommande === null ? [] : [[RAYON_GATEAUX_SUR_COMMANDE, null] as [string, string | null]]),
           ];
-          for (const c of candidates) {
-            if (c !== null && !cles.includes(c) && etats.has(c)) return refusDoublon(propre, !etats.get(c));
+          for (const [rayon, sousCategorie] of places) {
+            const d = doublonParmi(fiches, new Set(cles), rayon, propre, sousCategorie);
+            if (d) return refusNomPris(d.nom, d.etat === "archive", rayon, sousCategorie, propre);
           }
           if (g.donnees.nom !== propre) {
             await tx.renommerGateau(g.donnees.cle, propre);

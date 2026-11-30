@@ -527,3 +527,13 @@ test('nom trop long (produit ajouté) : dit quoi faire, avec le maximum reçu', 
   assert.match(m, /60 caractères/);
   assert.match(m, /Raccourcissez/);
 });
+
+test('produit renommé : le refus « existe déjà » nomme le produit tel qu’il s’appelle maintenant (essai réel, 30/11/2026)', () => {
+  const p = { nom: 'Brioche nature pur beurre', archive: false, nomSaisi: 'Brioche nature' };
+  const m = messagePour('ERR_PRODUIT_DEJA_AU_TARIF', p);
+  assert.equal(m, 'Le nom « Brioche nature » est déjà pris dans ce rayon par « Brioche nature pur beurre ». Ouvrez ce produit, ou choisissez un autre nom.');
+  assert.ok(m.length <= LONGUEUR_MAX);
+  assert.doesNotMatch(m, JARGON);
+  // Même nom (casse à part) : le message habituel.
+  assert.match(messagePour('ERR_PRODUIT_DEJA_AU_TARIF', { nom: 'Brioche', archive: false, nomSaisi: 'Brioche' }), /^« Brioche » existe déjà/);
+});

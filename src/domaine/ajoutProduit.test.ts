@@ -331,3 +331,21 @@ test('validerTailleSansMinimum : pas de taille fixe sur un gâteau vendu par per
   assert.match(r.message, /ajoutez un autre gâteau/);
   assert.equal(validerTailleSansMinimum('Trianon', null).ok, true);
 });
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) : doublon d'un produit renommé
+
+test('nom tenu par un produit renommé depuis → le refus le nomme tel qu’il s’appelle maintenant, sortie « voir »', () => {
+  const c = contexte({ doublon: () => 'archive', nomActuel: () => 'Brioche nature pur beurre' });
+  const r = validerProduitSimple(simple(), c);
+  refus(r);
+  assert.equal(r.code, 'ERR_PRODUIT_DEJA_AU_TARIF');
+  assert.match(r.message, /« Brioche nature » est déjà pris dans ce rayon par « Brioche nature pur beurre »/);
+  assert.deepEqual(r.valeurProposee, { action: 'voir', rayon: 'Viennoiserie', nom: 'Brioche nature pur beurre', sousCategorie: null });
+  const g = validerGateauAjoute(gateau(), contexte({ doublon: () => 'actif', nomActuel: () => 'Essai B' }));
+  refus(g);
+  assert.deepEqual(g.valeurProposee, { action: 'voir', rayon: RAYON_COMPTOIR, nom: 'Essai B', sousCategorie: '6P' });
+  // nomActuel null : refus habituel avec le nom saisi.
+  const habituel = validerProduitSimple(simple(), contexte({ doublon: () => 'actif', nomActuel: () => null }));
+  refus(habituel);
+  assert.match(habituel.message, /^« Brioche nature » existe déjà/);
+});

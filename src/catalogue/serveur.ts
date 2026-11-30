@@ -451,9 +451,12 @@ export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transact
       })) as { categorie: string; regimePrix: "A" | "B" | "C"; unite: "piece" | "kg"; actif: boolean; prix: { id: number }[] }[];
       return l.map((x) => ({ categorie: x.categorie, regimePrix: x.regimePrix, unite: x.unite, actif: x.actif, prixEnVigueur: x.prix.length > 0 }));
     },
-    async etatDesFiches() {
-      const l = (await client.produitCatalogue.findMany({ select: { cleCatalogue: true, actif: true } })) as { cleCatalogue: string; actif: boolean }[];
-      return new Map(l.map((x) => [x.cleCatalogue, x.actif]));
+    async identitesDesFiches() {
+      // Retirées comprises : un nom retiré se remet en vente, il ne se recrée pas.
+      const l = (await client.produitCatalogue.findMany({
+        select: { cleCatalogue: true, nom: true, categorie: true, sousCategorie: true, actif: true },
+      })) as { cleCatalogue: string; nom: string; categorie: string; sousCategorie: string | null; actif: boolean }[];
+      return l.map((x) => ({ cle: x.cleCatalogue, nom: x.nom, categorie: x.categorie, sousCategorie: x.sousCategorie, actif: x.actif }));
     },
     async lireFiches(cles) {
       const l = (await client.produitCatalogue.findMany({ where: { cleCatalogue: { in: [...cles] } }, select: CHAMPS_FICHE_AJOUTEE })) as LigneFicheAjoutee[];

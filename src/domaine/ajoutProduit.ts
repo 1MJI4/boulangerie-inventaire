@@ -44,6 +44,12 @@ export interface ContexteAjout {
   readonly rayonGateauxSurCommande: string;
   /** État d'un nom dans un rayon, casse / accents / espaces ignorés. */
   doublon(rayon: string, nom: string, sousCategorie: string | null): 'actif' | 'archive' | null;
+  /**
+   * Nom ACTUEL du produit qui tient déjà ce nom (ou sa clé) quand il diffère du
+   * nom saisi — produit renommé depuis — pour que le refus le nomme tel qu'il
+   * s'appelle maintenant ; null sinon. Facultatif : absent = nom saisi.
+   */
+  nomActuel?(rayon: string, nom: string, sousCategorie: string | null): string | null;
   /** true si le nom donne un identifiant non vide. */
   nomUtilisable(nom: string): boolean;
 }
@@ -105,7 +111,17 @@ function refusDoublon(
   nom: string,
   rayon: string,
   sousCategorie: string | null,
+  c: ContexteAjout,
 ) {
+  // Le nom saisi (ou sa clé) est tenu par un produit qui s'appelle autrement aujourd'hui : on le nomme, sortie « voir ».
+  const actuel = c.nomActuel?.(rayon, nom, sousCategorie) ?? null;
+  if (actuel !== null) {
+    return signaler(
+      'ERR_PRODUIT_DEJA_AU_TARIF',
+      { nom: actuel, archive: false, nomSaisi: nom },
+      { champ: 'nom', valeurProposee: { action: 'voir', rayon, nom: actuel, sousCategorie } },
+    );
+  }
   const archive = etat === 'archive';
   return signaler(
     'ERR_PRODUIT_DEJA_AU_TARIF',
@@ -128,7 +144,7 @@ export function validerProduitSimple(s: SaisieProduitSimple, c: ContexteAjout): 
   }
   if (!prixValide(s.prixCentimes)) return refusPrix('prixCentimes');
   const etat = c.doublon(s.rayon, nom, null);
-  if (etat) return refusDoublon(etat, nom, s.rayon, null);
+  if (etat) return refusDoublon(etat, nom, s.rayon, null, c);
   return succes({ nom, rayon: s.rayon, prixCentimes: s.prixCentimes, enGrille: s.enGrille });
 }
 
@@ -214,11 +230,11 @@ export function validerGateauAjoute(s: SaisieGateau, c: ContexteAjout): Resultat
 
   for (const t of s.tailles) {
     const etat = c.doublon(c.rayonGateauxComptoir, nom, `${t.parts}P`);
-    if (etat) return refusDoublon(etat, nom, c.rayonGateauxComptoir, `${t.parts}P`);
+    if (etat) return refusDoublon(etat, nom, c.rayonGateauxComptoir, `${t.parts}P`, c);
   }
   if (s.parPersonne !== null) {
     const etat = c.doublon(c.rayonGateauxSurCommande, nom, null);
-    if (etat) return refusDoublon(etat, nom, c.rayonGateauxSurCommande, null);
+    if (etat) return refusDoublon(etat, nom, c.rayonGateauxSurCommande, null, c);
   }
 
   return succes({

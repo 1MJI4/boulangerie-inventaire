@@ -110,8 +110,8 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     async rayons() {
       return table.rayonsBrut.map((r) => ({ ...r }));
     },
-    async etatDesFiches() {
-      return new Map([...table.fiches.values()].map((f) => [f.cle, f.actif]));
+    async identitesDesFiches() {
+      return [...table.fiches.values()].map((f) => ({ cle: f.cle, nom: f.nom, categorie: f.categorie, sousCategorie: f.sousCategorie, actif: f.actif }));
     },
     async lireFiches(cles) {
       return cles.flatMap((c) => (table.fiches.has(c) ? [copie(fiche(c))] : []));
@@ -849,4 +849,129 @@ test("D1 chemin 3 : un minimum prévu pour demain compte aussi ; sans minimum, l
   assert.ok((await libre.s.ajouterGateau({ nom: "Trianon", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
   assert.ok((await libre.s.completerGateau("trianon", { taille: { parts: 6, prixCentimes: PRIX_6P } }, PAR)).ok);
   assert.equal(table.gateaux.get("trianon")!.tailles.length, 0);
+});
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) — D4 : doublon décidé sur le NOM affiché (et la clé)
+
+const BRIOCHE = { nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false };
+
+/** Produit du tarif importé dont la clé n'est pas le slug du nom (cas réel : nom corrigé dans le fichier). */
+function avecPainAuChocolatImporte(): Table {
+  const table = tableDepart();
+  table.fiches.set("viennoiserie/pain-chocolat", {
+    cle: "viennoiserie/pain-chocolat",
+    nom: "Pain au chocolat",
+    categorie: RAYON_COMPTOIR_SIMPLE,
+    sousCategorie: null,
+    regimePrix: "A",
+    actif: true,
+    ajoutePar: null,
+    prix: [version(9, PRIX_PIECE, "2026-09-01")],
+  });
+  return table;
+}
+
+test("D4 : produit simple renommé → recréer son NOUVEAU nom dans le même rayon est refusé, une seule fiche", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(cree.ok);
+  assert.ok((await s.renommerProduitAjoute(cree.donnees.cle, "simple", "Brioche nature pur beurre")).ok);
+  const r = await s.ajouterProduitSimple({ ...BRIOCHE, nom: "  brioche NATURE pur  beurre " }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal(r.champ, "nom");
+  assert.equal((r.valeurProposee as { action: string }).action, "voir");
+  assert.equal([...table.fiches.values()].filter((f) => f.ajoutePar !== null).length, 1);
+});
+
+test("D4 : l'ANCIEN nom d'un produit renommé → refus qui nomme le produit tel qu'il s'appelle maintenant, sortie « voir »", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(cree.ok);
+  assert.ok((await s.renommerProduitAjoute(cree.donnees.cle, "simple", "Brioche nature pur beurre")).ok);
+  const r = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.match(r.message, /« Brioche nature pur beurre »/);
+  assert.doesNotMatch(r.message, /« Brioche nature » existe déjà/);
+  assert.deepEqual(r.valeurProposee, { action: "voir", rayon: RAYON_COMPTOIR_SIMPLE, nom: "Brioche nature pur beurre", sousCategorie: null });
+  assert.equal([...table.fiches.values()].filter((f) => f.ajoutePar !== null).length, 1);
+});
+
+test("D4 : nom d'un produit retiré (après renommage) → « retiré : remettez-le en vente » continue de marcher", async () => {
+  const { s } = service();
+  const cree = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(cree.ok);
+  assert.ok((await s.renommerProduitAjoute(cree.donnees.cle, "simple", "Brioche du dimanche")).ok);
+  assert.ok((await s.basculerProduitAjoute(cree.donnees.cle, "simple", false)).ok);
+  const r = await s.ajouterProduitSimple({ ...BRIOCHE, nom: "Brioche du Dimanche" }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.match(r.message, /retiré/);
+  assert.equal((r.valeurProposee as { action: string }).action, "remettre");
+});
+
+test("D4 : un nom porté par un produit du tarif importé (clé différente du nom) est refusé à l'ajout", async () => {
+  const { s, table } = service(avecPainAuChocolatImporte());
+  const avant = table.fiches.size;
+  const r = await s.ajouterProduitSimple({ ...BRIOCHE, nom: "Pain au CHOCOLAT" }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal(table.fiches.size, avant);
+});
+
+test("D4 : gâteau renommé → recréer son nouveau nom (même taille, autre taille, par personne) est refusé ; son ancien nom nomme le gâteau actuel", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Essai A", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: null }, PAR)).ok);
+  assert.ok((await s.renommerProduitAjoute("essai-a", "gateau", "Essai B")).ok);
+  const avant = table.fiches.size;
+
+  const meme = await s.ajouterGateau({ nom: "Essai B", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: null }, PAR);
+  assert.ok(!meme.ok && meme.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  const autreTaille = await s.ajouterGateau({ nom: "essai b", tailles: [{ parts: 10, prixCentimes: PRIX_10P }], parPersonne: null }, PAR);
+  assert.ok(!autreTaille.ok && autreTaille.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.match(autreTaille.message, /« Essai B »/);
+  const parPersonne = await s.ajouterGateau({ nom: "Essai B", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR);
+  assert.ok(!parPersonne.ok && parPersonne.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+
+  for (const tailles of [[{ parts: 6, prixCentimes: PRIX_6P }], [{ parts: 10, prixCentimes: PRIX_10P }]]) {
+    const ancien = await s.ajouterGateau({ nom: "Essai A", tailles, parPersonne: null }, PAR);
+    assert.ok(!ancien.ok && ancien.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+    assert.match(ancien.message, /« Essai B »/);
+    assert.equal((ancien.valeurProposee as { action: string; nom: string }).nom, "Essai B");
+    assert.equal((ancien.valeurProposee as { action: string; nom: string }).action, "voir");
+  }
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.size, 1);
+});
+
+test("D4 : renommer vers le nom d'un autre produit du même rayon (ajouté renommé, ou importé) → ERR_PRODUIT_DEJA_AU_TARIF, rien d'écrit", async () => {
+  const { s, table } = service(avecPainAuChocolatImporte());
+  const a = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  const b = await s.ajouterProduitSimple({ ...BRIOCHE, nom: "Brioche sucre" }, PAR);
+  assert.ok(a.ok && b.ok);
+  assert.ok((await s.renommerProduitAjoute(a.donnees.cle, "simple", "Brioche maison")).ok);
+  const versAjoute = await s.renommerProduitAjoute(b.donnees.cle, "simple", "brioche MAISON");
+  assert.ok(!versAjoute.ok && versAjoute.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  const versImporte = await s.renommerProduitAjoute(b.donnees.cle, "simple", "Pain au chocolat");
+  assert.ok(!versImporte.ok && versImporte.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal(table.fiches.get(b.donnees.cle)!.nom, "Brioche sucre");
+
+  // Gâteaux : le nom d'un autre gâteau (renommé), même sans taille en commun.
+  assert.ok((await s.ajouterGateau({ nom: "Essai A", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: null }, PAR)).ok);
+  assert.ok((await s.renommerProduitAjoute("essai-a", "gateau", "Essai B")).ok);
+  assert.ok((await s.ajouterGateau({ nom: "Essai C", tailles: [{ parts: 8, prixCentimes: PRIX_8P }], parPersonne: null }, PAR)).ok);
+  const gateau = await s.renommerProduitAjoute("essai-c", "gateau", "Essai B");
+  assert.ok(!gateau.ok && gateau.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal(table.gateaux.get("essai-c")!.nom, "Essai C");
+  // Son propre nom, casse changée : accepté.
+  assert.ok((await s.renommerProduitAjoute("essai-a", "gateau", "ESSAI B")).ok);
+});
+
+test("D4 : un gâteau renommé se complète toujours (ses propres fiches ne sont pas des doublons)", async () => {
+  const { s } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Essai A", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  assert.ok((await s.renommerProduitAjoute("essai-a", "gateau", "Essai B")).ok);
+  assert.ok((await s.completerGateau("essai-a", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: null } }, PAR)).ok);
+  assert.ok((await s.completerGateau("essai-a", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR)).ok);
 });

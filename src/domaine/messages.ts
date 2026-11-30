@@ -301,8 +301,11 @@ export type ParametresMessages = {
   // --- Ajout d'un produit au tarif par le manager (src/domaine/ajoutProduit.ts) -----------
   /** Prix absent, nul, négatif ou non entier en centimes. */
   ERR_PRIX_INVALIDE: Record<string, never>;
-  /** Le nom existe déjà dans ce rayon (`archive` : retiré de la vente, remettable). */
-  ERR_PRODUIT_DEJA_AU_TARIF: { nom: string; archive: boolean };
+  /**
+   * Le nom existe déjà dans ce rayon (`archive` : retiré de la vente, remettable).
+   * `nomSaisi` : nom tapé, quand le produit qui le tient s'appelle aujourd'hui `nom` (renommé).
+   */
+  ERR_PRODUIT_DEJA_AU_TARIF: { nom: string; archive: boolean; nomSaisi?: string };
   /** Gâteau ajouté : la même taille fixe est saisie deux fois. */
   ERR_TAILLE_EN_DOUBLE: { parts: number };
   /** Ajout d'un gâteau : taille hors des tailles standard (lu par le manager). */
@@ -1232,9 +1235,11 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     niveau: 'bloquant',
     cas: 'Ajout d’un produit au tarif : le nom existe déjà dans ce rayon (en vente, ou retiré et remettable).',
     message: (p) =>
-      p.archive
-        ? `« ${p.nom} » a été retiré du tarif. Remettez-le en vente plutôt que de le recréer.`
-        : `« ${p.nom} » existe déjà dans ce rayon. Ouvrez ce produit plutôt que de le recréer.`,
+      p.nomSaisi !== undefined && p.nomSaisi !== p.nom
+        ? `Le nom « ${p.nomSaisi} » est déjà pris dans ce rayon par « ${p.nom} ». Ouvrez ce produit, ou choisissez un autre nom.`
+        : p.archive
+          ? `« ${p.nom} » a été retiré du tarif. Remettez-le en vente plutôt que de le recréer.`
+          : `« ${p.nom} » existe déjà dans ce rayon. Ouvrez ce produit plutôt que de le recréer.`,
     correction: (p) => (p.archive ? 'Le remettre en vente' : 'Voir ce produit'),
   },
   ERR_TAILLE_AJOUT_NON_STANDARD: {
