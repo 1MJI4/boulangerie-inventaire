@@ -673,3 +673,17 @@ l'avez pas confirmé ici.
      à tailles fixes ?** *(en attendant : toute taille est refusée, avec la consigne de choisir
      une taille standard — mieux vaut refuser que créer un gâteau dans une taille que le
      magasin ne fait pas.)*
+
+124. **Un prix mal tapé le jour de l'ajout : peut-on le corriger le jour même ?** Un changement
+     de prix ne vaut qu'à partir du lendemain. C'est pourquoi un récapitulatif est montré
+     avant d'enregistrer. *(en attendant : un prix faux se corrige pour le lendemain
+     seulement. Faut-il permettre la correction le jour même tant qu'aucune commande ne porte
+     le produit ?)*
+
+125. **Retirer le prix par personne d'un gâteau ajouté : en avez-vous besoin ?** *(en
+     attendant : impossible. On peut ajouter ce prix après coup, mais pas l'enlever. Pour
+     arrêter de le vendre, on retire tout le gâteau.)*
+
+126. **Un produit ajouté à la commande doit-il aussi apparaître au comptage du soir, ou sur la
+     feuille du fournil ?** Exemple : « Brioche nature ». *(en attendant : non — les listes
+     sont séparées, le produit n'est que dans les commandes.)*

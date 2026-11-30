@@ -222,3 +222,17 @@ ajoutées à la matrice. Le nom saisi est tracé dans `ajoutePar` / `creePar`.
   d'un gâteau ajouté dans les trois cas, rejouée au serveur.
 - Documentation : `CLAUDE.md` (nouvelle règle), `docs/REGLES-METIER.md`,
   `docs/QUESTIONS-GERANT.md` (point 2), guide du manager.
+
+## Écarts à la réalisation (30/11/2026)
+
+- Codes de refus des tailles : `ERR_TAILLE_AJOUT_NON_STANDARD` et `ERR_TAILLE_FIXE_TROP_GRANDE`
+  (et non `ERR_TAILLE_NON_STANDARD`, dont le message s'adresse au vendeur). Codes ajoutés :
+  `ERR_DERNIERE_TAILLE`, `ERR_PRODUIT_DEJA_COMMANDE`, `INFO_GERE_DANS_REGLAGES`.
+- « Retirer le prix par personne tant qu'il reste une taille » : **non réalisé** (ni action
+  serveur ni bouton) — question 125 de `docs/QUESTIONS-GERANT.md`.
+- Une commande prise avant le jour d'ajout d'un gâteau ne le voit pas : les correspondances
+  d'un gâteau ajouté sans prix à la date de prise sont écartées, à l'écran comme au serveur
+  (`ajoutesAuTarif`, `src/catalogue/correspondancesCommande.ts`).
+- Retirer un produit le **masque** (grille, recherche, tuiles) ; le serveur ne refuse pas une
+  ligne qui le porte.
+- La règle porte le numéro **R77**.
