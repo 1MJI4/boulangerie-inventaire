@@ -13,6 +13,8 @@ import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
 import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts';
 import { libelleCorrection } from '../../domaine/messages.ts';
 import { sortieDe } from '../commande/sorties.ts';
+import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
+import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 
 export type FormSimple = { nom: string; rayon: string | null; prix: string; enGrille: boolean };
 export type TailleSaisie = { parts: number; prix: string };
@@ -124,18 +126,79 @@ export function libelleSortie(e: Echec): string | undefined {
 // ------------------------------------------------------------ Liste
 
 function cleDeNom(nom: string): string {
-  return nom
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return nom.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-/** Produit de la liste portant ce nom (casse, accents et espaces ignorés). */
-export function retrouverProduit<T extends { nom: string }>(liste: readonly T[], nom: string): T | undefined {
+/** Rayons où le produit a une fiche : un gâteau en a un par genre de prix (tailles fixes / par personne). */
+function rayonsDuProduit(p: ProduitAjouteVue): string[] {
+  if (p.type === 'simple') return [p.rayon];
+  const r: string[] = [];
+  if (p.prix.some((l) => l.parts !== null)) r.push(RAYON_GATEAUX_COMPTOIR);
+  if (p.prix.some((l) => l.base === 'personne')) r.push(RAYON_GATEAUX_SUR_COMMANDE);
+  return r;
+}
+
+/**
+ * Produit AJOUTÉ portant ce nom DANS ce rayon (rayon tel que renvoyé, nom rogné,
+ * casse ignorée). Zéro ou plusieurs correspondances : undefined, jamais de devinette.
+ */
+export function retrouverDoublon(liste: readonly ProduitAjouteVue[], rayon: unknown, nom: unknown): ProduitAjouteVue | undefined {
+  if (typeof rayon !== 'string' || typeof nom !== 'string') return undefined;
   const cible = cleDeNom(nom);
-  return liste.find((p) => cleDeNom(p.nom) === cible);
+  const trouves = liste.filter((p) => cleDeNom(p.nom) === cible && rayonsDuProduit(p).includes(rayon));
+  return trouves.length === 1 ? trouves[0] : undefined;
+}
+
+export type SortieDoublon =
+  | { genre: 'remettre'; produit: ProduitAjouteVue; libelle: string }
+  | { genre: 'voir'; produit: ProduitAjouteVue; libelle: string }
+  | { genre: 'nom'; libelle: string };
+
+/**
+ * Ce que le bouton d'un refus « existe déjà » peut FAIRE VRAIMENT : remettre en vente
+ * un produit ajouté retiré, voir un produit ajouté en vente, sinon (produit du tarif
+ * importé, ou doute) revenir au nom pour le changer.
+ */
+export function sortieDoublon(refus: Echec, liste: readonly ProduitAjouteVue[]): SortieDoublon {
+  const v = typeof refus.valeurProposee === 'object' && refus.valeurProposee !== null ? (refus.valeurProposee as { rayon?: unknown; nom?: unknown }) : {};
+  const p = retrouverDoublon(liste, v.rayon, v.nom);
+  if (p && !p.actif) return { genre: 'remettre', produit: p, libelle: libelleCorrection('ERR_PRODUIT_DEJA_AU_TARIF', { nom: '', archive: true }) ?? 'Le remettre en vente' };
+  if (p) return { genre: 'voir', produit: p, libelle: libelleCorrection('ERR_PRODUIT_DEJA_AU_TARIF', { nom: '', archive: false }) ?? 'Voir ce produit' };
+  return { genre: 'nom', libelle: 'Changer le nom' };
+}
+
+// ------------------------------------------------------------ Gérer ensuite
+
+type LignePrix = ProduitAjouteVue['prix'][number];
+
+/** Actions proposées sur une ligne de prix d'un produit ajouté (d'après les champs structurés, jamais les libellés). */
+export function actionsLigne(p: ProduitAjouteVue, l: LignePrix): { changerPrix: boolean; retirerTaille: boolean; remettreTaille: boolean } {
+  const taille = p.type === 'gateau' && p.actif && l.parts !== null;
+  return { changerPrix: true, retirerTaille: taille && l.actif, remettreTaille: taille && !l.actif };
+}
+
+/** Actions proposées sur le produit lui-même. */
+export function actionsProduit(p: ProduitAjouteVue): { ajouterTaille: boolean; ajouterParPersonne: boolean; corrigerNom: boolean; retirer: boolean; remettre: boolean } {
+  const gateauActif = p.type === 'gateau' && p.actif;
+  return {
+    ajouterTaille: gateauActif,
+    ajouterParPersonne: gateauActif && !p.prix.some((l) => l.base === 'personne'),
+    corrigerNom: true,
+    retirer: p.actif,
+    remettre: !p.actif,
+  };
+}
+
+export function corpsRenommer(p: ProduitAjouteVue, nom: string) {
+  return { action: 'renommer' as const, cle: p.cle, type: p.type, nom };
+}
+
+export function corpsBasculerTaille(p: ProduitAjouteVue, parts: number, retirer: boolean) {
+  return { action: retirer ? ('retirerTaille' as const) : ('remettreTaille' as const), cle: p.cle, parts };
+}
+
+export function corpsParPersonne(p: ProduitAjouteVue, prix: string, minimum: string, par: string) {
+  return { action: 'parPersonne' as const, cle: p.cle, prix, minimum: minimum.trim() === '' ? null : minimum.trim(), par };
 }
 
 // ------------------------------------------------------------ Récapitulatif
@@ -165,4 +228,30 @@ export function lignesRecapGateau(f: FormGateau): string[] {
   l.push(`Au-dessus : ${prixLu(f.prixPar)} / personne`);
   l.push(f.minimum.trim() === '' ? 'Sans minimum de parts' : `Minimum : ${f.minimum.trim()} parts`);
   return l;
+}
+
+// ------------------------------------------------------------ Ce qui manque
+
+function prixLisible(texte: string): boolean {
+  const r = lireMontant(texte);
+  return r.ok && r.donnees > 0;
+}
+
+/** Ce qui manque avant d'enregistrer un produit simple (vide = complet). */
+export function manquantsSimple(f: FormSimple): string[] {
+  const m: string[] = [];
+  if (f.nom.trim() === '') m.push('Le nom');
+  if (f.rayon === null) m.push('Le rayon');
+  if (!prixLisible(f.prix)) m.push('Le prix');
+  return m;
+}
+
+/** Ce qui manque avant d'enregistrer un gâteau (vide = complet). */
+export function manquantsGateau(f: FormGateau): string[] {
+  const m: string[] = [];
+  if (f.nom.trim() === '') m.push('Le nom');
+  if (f.tailles.length === 0 && !f.parPersonne) m.push('Une taille, ou le prix par personne');
+  for (const t of f.tailles) if (!prixLisible(t.prix)) m.push(`Le prix des ${t.parts} parts`);
+  if (f.parPersonne && !prixLisible(f.prixPar)) m.push('Le prix par personne');
+  return m;
 }

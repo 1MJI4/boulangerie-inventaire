@@ -140,6 +140,8 @@ export interface PrixAjouteVue {
   libelle: string;
   cleCatalogue: string;
   base: "piece" | "personne";
+  /** Taille fixe en parts (ligne « 6P ») ; null pour une pièce ou le prix par personne. */
+  parts: number | null;
   prixCentimes: number;
   prochainPrixCentimes: number | null;
   minimum: number | null;
@@ -230,7 +232,7 @@ function vueDuGateauBase(g: GateauBase): GateauAjoute {
   };
 }
 
-function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateISO): PrixAjouteVue {
+function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateISO, parts: number | null = null): PrixAjouteVue {
   const v = enVigueur(f, jour) ?? prochaine(f, jour) ?? f.prix[f.prix.length - 1];
   if (!v) throw new Error(`Produit ajouté sans aucun prix : ${f.cle}.`);
   const suivante = prochaine(f, jour);
@@ -238,6 +240,7 @@ function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateIS
     libelle,
     cleCatalogue: f.cle,
     base: v.basePrix,
+    parts,
     prixCentimes: v.prixCentimes,
     prochainPrixCentimes: suivante && suivante.id !== v.id ? suivante.prixCentimes : null,
     minimum: v.minimum,
@@ -253,7 +256,7 @@ function vueGateau(g: GateauBase, fiches: ReadonlyMap<string, FicheBase>, jour: 
   const prix: PrixAjouteVue[] = [];
   for (const t of [...g.tailles].sort((a, b) => a.parts - b.parts)) {
     const f = fiches.get(t.comptoir);
-    if (f) prix.push(prixDeFiche(f, `${t.parts}P`, t.actif, jour));
+    if (f) prix.push(prixDeFiche(f, `${t.parts}P`, t.actif, jour, t.parts));
   }
   const par = g.surCommande === null ? undefined : fiches.get(g.surCommande);
   if (par) prix.push(prixDeFiche(par, "Par personne", par.actif, jour));

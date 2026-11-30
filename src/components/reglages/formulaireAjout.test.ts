@@ -3,6 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signaler } from '../../domaine/messages.ts';
+import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
+import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
+import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts';
 import {
   appliquerProposition,
@@ -16,7 +19,15 @@ import {
   libelleSortie,
   lignesRecapGateau,
   lignesRecapSimple,
-  retrouverProduit,
+  retrouverDoublon,
+  sortieDoublon,
+  actionsLigne,
+  actionsProduit,
+  corpsRenommer,
+  corpsBasculerTaille,
+  corpsParPersonne,
+  manquantsSimple,
+  manquantsGateau,
   taillesOffertes,
 } from './formulaireAjout.ts';
 
@@ -25,6 +36,12 @@ const STANDARD = [4, 6, 8, 10, 15, 20];
 const PRIX_A = '27';
 const PRIX_B = '1,60';
 const PRIX_C = '3,5';
+/** Prix tapé → affichage attendu, par le même formateur que l'écran (aucun montant écrit en dur). */
+const euros = (t: string): string => {
+  const r = lireMontant(t);
+  if (!r.ok) throw new Error('prix de test illisible');
+  return formaterEuros(r.donnees);
+};
 
 test('corps d’un produit simple : prix tel que tapé, rayon et grille repris', () => {
   const f = { ...formulaireSimpleVide(), nom: 'Test pain', rayon: 'Rayon test', prix: PRIX_B, enGrille: true };
@@ -106,30 +123,116 @@ test('libellé de sortie : celui du catalogue des messages', () => {
   assert.equal(libelleSortie(signaler('ERR_PRIX_INVALIDE', {}, { champ: 'prixCentimes' })), 'Corriger le prix');
 });
 
-test('retrouver un produit de la liste par son nom (casse et accents ignorés)', () => {
-  const liste = [{ cle: 'a', nom: 'Brésilienne' }, { cle: 'b', nom: 'Brioche nature' }];
-  assert.equal(retrouverProduit(liste, ' brESILIENNE ')?.cle, 'a');
-  assert.equal(retrouverProduit(liste, 'Inconnu'), undefined);
-});
-
 test('récapitulatif : produit simple', () => {
   const l = lignesRecapSimple({ ...formulaireSimpleVide(), nom: 'Brioche nature', rayon: 'Rayon test', prix: PRIX_B, enGrille: true });
-  assert.deepEqual(l, ['Brioche nature', 'Rayon : Rayon test', 'Prix : 1,60 €', 'Dans la grille de départ']);
+  assert.deepEqual(l, ['Brioche nature', 'Rayon : Rayon test', `Prix : ${euros(PRIX_B)}`, 'Dans la grille de départ']);
   const vide = lignesRecapSimple({ ...formulaireSimpleVide(), nom: 'x' });
   assert.ok(vide.includes('Prix : à saisir'));
 });
 
 test('récapitulatif : gâteau avec tailles seulement, « rien au-dessus »', () => {
   const f = { ...formulaireGateauVide(), nom: 'Brésilienne', tailles: [{ parts: 6, prix: PRIX_A }, { parts: 8, prix: PRIX_B }] };
-  assert.deepEqual(lignesRecapGateau(f), ['Brésilienne', '6 parts : 27,00 €', '8 parts : 1,60 €', 'Rien au-dessus']);
+  assert.deepEqual(lignesRecapGateau(f), ['Brésilienne', `6 parts : ${euros(PRIX_A)}`, `8 parts : ${euros(PRIX_B)}`, 'Rien au-dessus']);
 });
 
 test('récapitulatif : prix par personne seul, avec minimum', () => {
   const f = { ...formulaireGateauVide(), nom: 'G', parPersonne: true, prixPar: PRIX_C, minimum: '12' };
-  assert.deepEqual(lignesRecapGateau(f), ['G', 'Au-dessus : 3,50 € / personne', 'Minimum : 12 parts']);
+  assert.deepEqual(lignesRecapGateau(f), ['G', `Au-dessus : ${euros(PRIX_C)} / personne`, 'Minimum : 12 parts']);
 });
 
 test('récapitulatif : tailles, prix par personne, sans minimum', () => {
   const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 4, prix: PRIX_A }], parPersonne: true, prixPar: PRIX_C };
-  assert.deepEqual(lignesRecapGateau(f), ['G', '4 parts : 27,00 €', 'Au-dessus : 3,50 € / personne', 'Sans minimum de parts']);
+  assert.deepEqual(lignesRecapGateau(f), ['G', `4 parts : ${euros(PRIX_A)}`, `Au-dessus : ${euros(PRIX_C)} / personne`, 'Sans minimum de parts']);
+});
+
+// ------------------------------------------------------------ Doublon, actions, corps, manquants
+
+const ligne = (o: Partial<ProduitAjouteVue['prix'][number]> = {}): ProduitAjouteVue['prix'][number] => ({
+  libelle: 'x', cleCatalogue: 'k', base: 'piece', parts: null, prixCentimes: 1, prochainPrixCentimes: null, minimum: null, actif: true, ...o,
+});
+const simple = (cle: string, nom: string, rayon: string, actif = true): ProduitAjouteVue => ({ type: 'simple', cle, nom, rayon, actif, ajoutePar: PAR, prix: [ligne()] });
+const gateau = (cle: string, nom: string, o: { actif?: boolean; parPersonne?: boolean; tailles?: number[] } = {}): ProduitAjouteVue => ({
+  type: 'gateau', cle, nom, rayon: RAYON_GATEAUX_COMPTOIR, actif: o.actif ?? true, ajoutePar: PAR,
+  prix: [...(o.tailles ?? [6]).map((p) => ligne({ parts: p, libelle: `${p}P` })), ...(o.parPersonne ? [ligne({ base: 'personne' })] : [])],
+});
+const refusDoublon = (rayon: string, nom: string, archive: boolean) =>
+  signaler('ERR_PRODUIT_DEJA_AU_TARIF', { nom, archive }, { champ: 'nom', valeurProposee: { action: archive ? 'remettre' : 'voir', rayon, nom, sousCategorie: null } });
+
+test('doublon : le rayon fait partie de la correspondance (même nom, deux rayons)', () => {
+  const liste = [simple('a', 'Brioche', 'Rayon un', false), simple('b', 'Brioche', 'Rayon deux', true)];
+  assert.equal(retrouverDoublon(liste, 'Rayon un', ' BRIOCHE ')?.cle, 'a');
+  assert.equal(retrouverDoublon(liste, 'Rayon deux', 'brioche')?.cle, 'b');
+  assert.equal(retrouverDoublon(liste, 'Rayon trois', 'Brioche'), undefined);
+});
+
+test('doublon : deux correspondances ou aucune → introuvable, jamais de devinette', () => {
+  const liste = [simple('a', 'Brioche', 'Rayon un'), simple('b', 'Brioche', 'Rayon un')];
+  assert.equal(retrouverDoublon(liste, 'Rayon un', 'Brioche'), undefined);
+  assert.equal(retrouverDoublon([], 'Rayon un', 'Brioche'), undefined);
+  assert.equal(retrouverDoublon(liste, undefined, 'Brioche'), undefined);
+});
+
+test('doublon d’un gâteau : rayon des tailles et rayon du prix par personne', () => {
+  const g = gateau('g', 'Brésilienne', { parPersonne: true });
+  assert.equal(retrouverDoublon([g], RAYON_GATEAUX_COMPTOIR, 'Brésilienne')?.cle, 'g');
+  assert.equal(retrouverDoublon([g], RAYON_GATEAUX_SUR_COMMANDE, 'Brésilienne')?.cle, 'g');
+  assert.equal(retrouverDoublon([gateau('h', 'Brésilienne')], RAYON_GATEAUX_SUR_COMMANDE, 'Brésilienne'), undefined);
+});
+
+test('sortie d’un doublon : remettre / voir / changer le nom, selon ce qui est vrai', () => {
+  const retire = simple('a', 'Brioche', 'Rayon un', false);
+  const actif = simple('b', 'Pain', 'Rayon un', true);
+  const r = sortieDoublon(refusDoublon('Rayon un', 'Brioche', true), [retire, actif]);
+  assert.equal(r.genre, 'remettre');
+  assert.equal(r.libelle, 'Le remettre en vente');
+  assert.equal(r.genre === 'remettre' ? r.produit.cle : '', 'a');
+  const v = sortieDoublon(refusDoublon('Rayon un', 'Pain', false), [retire, actif]);
+  assert.equal(v.genre, 'voir');
+  assert.equal(v.libelle, 'Voir ce produit');
+  // Produit du tarif importé : absent de la liste → jamais « voir » ni « remettre ».
+  const importe = sortieDoublon(refusDoublon('Rayon un', 'Inconnu', true), [retire, actif]);
+  assert.deepEqual(importe, { genre: 'nom', libelle: 'Changer le nom' });
+  assert.equal(sortieDoublon(refusDoublon('Rayon deux', 'Pain', false), [retire, actif]).genre, 'nom');
+});
+
+test('actions d’une ligne : retirer / remettre une taille seulement sur un gâteau en vente', () => {
+  const g = gateau('g', 'G', { tailles: [6, 8], parPersonne: true });
+  g.prix[1] = { ...g.prix[1], actif: false };
+  assert.deepEqual(actionsLigne(g, g.prix[0]), { changerPrix: true, retirerTaille: true, remettreTaille: false });
+  assert.deepEqual(actionsLigne(g, g.prix[1]), { changerPrix: true, retirerTaille: false, remettreTaille: true });
+  assert.deepEqual(actionsLigne(g, g.prix[2]), { changerPrix: true, retirerTaille: false, remettreTaille: false });
+  const s = simple('s', 'S', 'R');
+  assert.equal(actionsLigne(s, s.prix[0]).retirerTaille, false);
+  const retire = gateau('r', 'R', { actif: false });
+  assert.equal(actionsLigne(retire, retire.prix[0]).retirerTaille, false);
+});
+
+test('actions d’un produit : prix par personne seulement sur un gâteau en vente qui n’en a pas', () => {
+  assert.equal(actionsProduit(gateau('g', 'G')).ajouterParPersonne, true);
+  assert.equal(actionsProduit(gateau('g', 'G', { parPersonne: true })).ajouterParPersonne, false);
+  assert.equal(actionsProduit(gateau('g', 'G', { actif: false })).ajouterParPersonne, false);
+  assert.equal(actionsProduit(simple('s', 'S', 'R')).ajouterParPersonne, false);
+  assert.equal(actionsProduit(simple('s', 'S', 'R')).ajouterTaille, false);
+  assert.equal(actionsProduit(simple('s', 'S', 'R', false)).remettre, true);
+  assert.equal(actionsProduit(simple('s', 'S', 'R')).corrigerNom, true);
+});
+
+test('corps des trois actions de gestion', () => {
+  const g = gateau('g', 'G');
+  assert.deepEqual(corpsRenommer(g, 'Nouveau'), { action: 'renommer', cle: 'g', type: 'gateau', nom: 'Nouveau' });
+  assert.deepEqual(corpsBasculerTaille(g, 6, true), { action: 'retirerTaille', cle: 'g', parts: 6 });
+  assert.deepEqual(corpsBasculerTaille(g, 6, false), { action: 'remettreTaille', cle: 'g', parts: 6 });
+  assert.deepEqual(corpsParPersonne(g, PRIX_C, ' 12 ', PAR), { action: 'parPersonne', cle: 'g', prix: PRIX_C, minimum: '12', par: PAR });
+  assert.equal(corpsParPersonne(g, PRIX_C, '', PAR).minimum, null);
+  assert.equal(corpsParPersonne(g, '', '', PAR).prix, '');
+});
+
+test('manquants avant l’enregistrement : dit quoi, vide quand tout est là', () => {
+  assert.deepEqual(manquantsSimple(formulaireSimpleVide()), ['Le nom', 'Le rayon', 'Le prix']);
+  assert.deepEqual(manquantsSimple({ nom: 'x', rayon: 'r', prix: PRIX_B, enGrille: false }), []);
+  assert.deepEqual(manquantsSimple({ nom: 'x', rayon: 'r', prix: '0', enGrille: false }), ['Le prix']);
+  assert.deepEqual(manquantsGateau(formulaireGateauVide()), ['Le nom', 'Une taille, ou le prix par personne']);
+  const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 6, prix: '' }], parPersonne: true, prixPar: '' };
+  assert.deepEqual(manquantsGateau(f), ['Le prix des 6 parts', 'Le prix par personne']);
+  assert.deepEqual(manquantsGateau({ ...f, tailles: [{ parts: 6, prix: PRIX_A }], prixPar: PRIX_C }), []);
 });

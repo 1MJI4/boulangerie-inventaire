@@ -2,17 +2,18 @@
 
 // src/components/reglages/FenetreModification.tsx
 //
-// Les trois petites fenêtres de la liste « Ajoutés par le manager » : changer un
-// prix, ajouter une taille à un gâteau, confirmer un retrait ou une remise en
-// vente. Toutes par-dessus la page ; un refus s'affiche dans la fenêtre.
+// Les fenêtres de gestion de la liste « Produits ajoutés par le manager » :
+// changer un prix, ajouter une taille, ajouter un prix par personne, corriger un
+// nom, retirer ou remettre un produit ou une taille. Toutes par-dessus la page ;
+// un refus s'affiche dans la fenêtre avec sa sortie, jamais en haut de page.
 
 import { useRef, useState } from 'react';
 import { Bouton } from '@/components/ui';
 import { formaterEuros } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { ChampPar, ChampPrix, Fenetre, RefusAffiche, classeChoix } from './Fenetre';
-import { taillesOffertes } from './formulaireAjout';
+import { CHAMP_FENETRE, ChampMinimum, ChampPar, ChampPrix, Fenetre, PourquoiInactif, RefusAffiche, classeChoix } from './Fenetre';
+import { corpsBasculerTaille, corpsParPersonne, corpsRenommer, taillesOffertes } from './formulaireAjout';
 
 type Commun = {
   produit: ProduitAjouteVue;
@@ -26,7 +27,7 @@ function useEnvoi(onFait: (p: ProduitAjouteVue) => void, onAccesPerdu: () => voi
   const [refus, setRefus] = useState<Echec | null>(null);
   const [occupe, setOccupe] = useState(false);
   const enCours = useRef(false);
-  const envoyer = async (corps: Record<string, unknown>) => {
+  const envoyer = async (corps: Record<string, unknown>, apres: (p: ProduitAjouteVue) => void = onFait) => {
     if (enCours.current) return;
     enCours.current = true;
     setOccupe(true);
@@ -34,7 +35,7 @@ function useEnvoi(onFait: (p: ProduitAjouteVue) => void, onAccesPerdu: () => voi
     const r = await ecrireProduit('PATCH', corps);
     enCours.current = false;
     setOccupe(false);
-    if (r.ok) return onFait(r.donnees);
+    if (r.ok) return apres(r.donnees);
     if (accesPerdu(r.code)) return onAccesPerdu();
     setRefus(r);
   };
@@ -46,25 +47,37 @@ export function texteDuPrix(centimes: number, base: 'piece' | 'personne'): strin
   return `${formaterEuros(centimes)}${base === 'personne' ? ' / personne' : ''}`;
 }
 
+const focaliser = (champ: string | undefined) => {
+  const cible = document.getElementById(`champ-${champ ?? 'par'}`);
+  cible?.focus();
+  cible?.scrollIntoView({ block: 'center' });
+};
+
 export function FenetrePrix({ produit, ligne, onFermer, onFait, onAccesPerdu }: Commun & { ligne: ProduitAjouteVue['prix'][number] }) {
   const [prix, setPrix] = useState('');
   const [par, setPar] = useState('');
   const [pad, setPad] = useState(false);
   const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
-  const focaliser = (e: Echec) => {
-    if (e.champ === 'prix' || e.champ === 'prixCentimes') return setPad(true);
-    document.getElementById(`champ-${e.champ ?? 'par'}`)?.focus();
-  };
-  const refusDe = (champs: string[], autres = false) => (
-    <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={() => undefined} onAutre={(e) => (e.code === 'ERR_SERVEUR_INDISPONIBLE' ? void valider() : focaliser(e))} />
-  );
   const valider = () => envoyer({ action: 'prix', cleCatalogue: ligne.cleCatalogue, prix, par });
+  const refusDe = (champs: string[], autres = false) => (
+    <RefusAffiche
+      refus={refus}
+      champs={champs}
+      autres={autres}
+      onCorriger={() => undefined}
+      onAutre={(e) => {
+        if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
+        if (e.champ === 'prix' || e.champ === 'prixCentimes') return setPad(true);
+        focaliser(e.champ);
+      }}
+    />
+  );
 
   return (
     <Fenetre id="modif-prix" titre={`Changer le prix · ${produit.nom}`} onFermer={onFermer} occupe={occupe}>
       <div className="mt-3 grid gap-4">
         <div className="rounded-2xl bg-segment-fond p-4">
-          <p className="text-sm text-ink-2">{ligne.libelle === 'Pièce' ? 'Prix actuel' : `Prix actuel · ${ligne.libelle}`}</p>
+          <p className="text-sm text-ink-2">{produit.type === 'simple' ? 'Prix actuel' : `Prix actuel · ${ligne.libelle}`}</p>
           <p className="chiffres text-2xl font-bold text-ink">{texteDuPrix(ligne.prixCentimes, ligne.base)}</p>
           {ligne.prochainPrixCentimes !== null ? (
             <p className="chiffres text-base text-ink-2">demain : {texteDuPrix(ligne.prochainPrixCentimes, ligne.base)}</p>
@@ -100,7 +113,8 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
   const [pad, setPad] = useState(false);
   const { refus, setRefus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
 
-  const existantes = produit.prix.flatMap((l) => (/^(\d+)P$/.test(l.libelle) ? [Number(l.libelle.slice(0, -1))] : []));
+  // Tailles déjà au gâteau (retirées comprises : une taille retirée se remet, elle ne se recrée pas).
+  const existantes = produit.prix.flatMap((l) => (l.parts === null ? [] : [l.parts]));
   const avecParPersonne = produit.prix.some((l) => l.base === 'personne');
   const proposees = taillesOffertes(taillesStandard, avecParPersonne).filter((t) => !existantes.includes(t));
 
@@ -118,7 +132,7 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
       onAutre={(e) => {
         if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
         if (e.champ === 'prix' || e.champ === 'prixCentimes') return setPad(true);
-        document.getElementById(`champ-${e.champ ?? 'par'}`)?.focus();
+        focaliser(e.champ);
       }}
     />
   );
@@ -129,7 +143,7 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
         <div id="champ-tailles">
           <p className="mb-1 text-sm text-ink-2">Taille (parts)</p>
           {proposees.length === 0 ? (
-            <p className="text-base text-ink-2">Toutes les tailles proposées existent déjà pour ce gâteau.</p>
+            <p className="text-base text-ink-2">Toutes les tailles proposées existent déjà pour ce gâteau. Une taille retirée se remet depuis la liste.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {proposees.map((t) => (
@@ -158,30 +172,183 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
           <Bouton variante="principal" disabled={occupe || parts === null} onClick={() => void valider()}>
             {occupe ? 'Enregistrement…' : 'Ajouter la taille'}
           </Bouton>
+          <PourquoiInactif texte={parts === null ? 'Choisissez une taille.' : null} />
         </div>
       </div>
     </Fenetre>
   );
 }
 
-/** Retirer ou remettre en vente : « Garder » est le choix par défaut, rien n'est effacé. */
-export function FenetreConfirmer({ produit, retirer, onFermer, onFait, onAccesPerdu }: Commun & { retirer: boolean }) {
-  const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
-  const valider = () => envoyer({ action: retirer ? 'retirer' : 'remettre', cle: produit.cle, type: produit.type });
+/** « Ajouter un prix par personne » à un gâteau qui n'en a pas : prix, minimum facultatif, prénom. */
+export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, onRecharger }: Commun & { onRecharger: () => void }) {
+  const [prix, setPrix] = useState('');
+  const [minimum, setMinimum] = useState('');
+  const [par, setPar] = useState('');
+  const [pad, setPad] = useState<'prix' | 'minimum' | null>(null);
+  const { refus, setRefus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
+  const valider = () => envoyer(corpsParPersonne(produit, prix, minimum, par));
+  const CHAMPS_PRIX = ['prix', 'prixCentimes', 'parPersonne', 'tailles', 'parts'];
+  const refusDe = (champs: string[], autres = false) => (
+    <RefusAffiche
+      refus={refus}
+      champs={champs}
+      autres={autres}
+      // « Retirer la taille de N parts » : la taille trop grande est retirée du gâteau, puis on reprend ici.
+      onCorriger={(e, v) => {
+        if (e.code !== 'ERR_TAILLE_FIXE_TROP_GRANDE' || typeof v !== 'number') return;
+        void envoyer(corpsBasculerTaille(produit, v, true), () => {
+          setRefus(null);
+          onRecharger();
+        });
+      }}
+      onAutre={(e) => {
+        if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
+        if (e.champ === 'minimum') return setPad('minimum');
+        if (e.champ === 'prix' || e.champ === 'prixCentimes' || e.champ === 'parPersonne') return setPad('prix');
+        focaliser(e.champ);
+      }}
+    />
+  );
+
   return (
-    <Fenetre id="modif-etat" titre={retirer ? `Retirer « ${produit.nom} » ?` : `Remettre « ${produit.nom} » en vente ?`} onFermer={onFermer} occupe={occupe}>
-      <p className="mt-1 text-base text-ink-2">
-        {retirer
-          ? 'Il ne sera plus proposé à la commande. Rien n’est effacé : vous pourrez le remettre en vente.'
-          : 'Il sera de nouveau proposé à la commande, avec son prix actuel.'}
-      </p>
-      <RefusAffiche refus={refus} champs={[]} autres onCorriger={() => undefined} onAutre={() => void valider()} className="mt-3" />
+    <Fenetre id="modif-par-personne" titre={`Ajouter un prix par personne · ${produit.nom}`} onFermer={onFermer} occupe={occupe}>
+      <div className="mt-3 grid gap-4">
+        <p className="text-base text-ink-2">Au-dessus des tailles fixes, ce gâteau se vendra au nombre de parts, à ce prix par personne.</p>
+        <div>
+          <ChampPrix
+            id="champ-prix"
+            libelle="Prix par personne"
+            valeur={prix}
+            onChange={setPrix}
+            ouvert={pad === 'prix'}
+            onOuvrir={(o) => setPad(o ? 'prix' : null)}
+            enErreur={refus?.champ === 'prix' || refus?.champ === 'prixCentimes' || refus?.champ === 'parPersonne'}
+          />
+          {refusDe(CHAMPS_PRIX)}
+        </div>
+        <div>
+          <ChampMinimum valeur={minimum} onChange={setMinimum} ouvert={pad === 'minimum'} onOuvrir={(o) => setPad(o ? 'minimum' : null)} enErreur={refus?.champ === 'minimum'} />
+          {refusDe(['minimum'])}
+        </div>
+        <div>
+          <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
+          {refusDe(['par'])}
+        </div>
+        {refusDe([...CHAMPS_PRIX, 'minimum', 'par'], true)}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Bouton variante="discret" disabled={occupe} onClick={onFermer}>
+            Annuler
+          </Bouton>
+          <Bouton variante="principal" disabled={occupe} onClick={() => void valider()}>
+            {occupe ? 'Enregistrement…' : 'Ajouter le prix par personne'}
+          </Bouton>
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
+/** « Corriger le nom » : le nom actuel est repris, la correction s'écrit par-dessus. */
+export function FenetreNom({ produit, onFermer, onFait, onAccesPerdu, onRetirer }: Commun & { onRetirer: () => void }) {
+  const [nom, setNom] = useState(produit.nom);
+  const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
+  const inchange = nom.trim() === produit.nom.trim();
+  const valider = () => envoyer(corpsRenommer(produit, nom));
+  return (
+    <Fenetre id="modif-nom" titre={`Corriger le nom · ${produit.nom}`} onFermer={onFermer} occupe={occupe}>
+      <div className="mt-3 grid gap-4">
+        <div>
+          <label htmlFor="champ-nom" className="mb-1 block text-sm text-ink-2">
+            Nouveau nom
+          </label>
+          <input
+            id="champ-nom"
+            value={nom}
+            onChange={(e) => setNom(e.target.value)}
+            autoComplete="off"
+            maxLength={80}
+            className={`${CHAMP_FENETRE} ${refus?.champ === 'nom' ? 'border-bloquant' : ''}`}
+          />
+          <RefusAffiche
+            refus={refus}
+            champs={['nom']}
+            onCorriger={() => undefined}
+            // Ici « existe déjà » ne propose pas de voir ni de remettre : on change le nom.
+            libelleSurcharge={(e) => (e.code === 'ERR_PRODUIT_DEJA_AU_TARIF' ? 'Changer le nom' : undefined)}
+            onAutre={(e) => {
+              if (e.code === 'ERR_PRODUIT_DEJA_COMMANDE') return onRetirer();
+              focaliser('nom');
+            }}
+          />
+        </div>
+        <RefusAffiche refus={refus} champs={['nom']} autres onCorriger={() => undefined} onAutre={() => void valider()} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <Bouton variante="discret" disabled={occupe} onClick={onFermer}>
+            Annuler
+          </Bouton>
+          <Bouton variante="principal" disabled={occupe || inchange} onClick={() => void valider()}>
+            {occupe ? 'Enregistrement…' : 'Enregistrer le nom'}
+          </Bouton>
+          <PourquoiInactif texte={inchange ? 'Écrivez le nouveau nom : il est identique pour l’instant.' : null} />
+        </div>
+      </div>
+    </Fenetre>
+  );
+}
+
+/**
+ * Retirer ou remettre en vente un produit, ou une seule taille d'un gâteau.
+ * « Le garder » est le choix par défaut ; rien n'est effacé.
+ */
+export function FenetreConfirmer({
+  produit,
+  retirer,
+  taille,
+  onFermer,
+  onFait,
+  onAccesPerdu,
+  surDerniereTaille,
+}: Commun & { retirer: boolean; taille?: number; surDerniereTaille?: () => void }) {
+  const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
+  const valider = () =>
+    envoyer(taille !== undefined ? corpsBasculerTaille(produit, taille, retirer) : { action: retirer ? 'retirer' : 'remettre', cle: produit.cle, type: produit.type });
+  const titre =
+    taille !== undefined
+      ? retirer ? `Retirer la taille de ${taille} parts ?` : `Remettre la taille de ${taille} parts ?`
+      : retirer ? `Retirer « ${produit.nom} » ?` : `Remettre « ${produit.nom} » en vente ?`;
+  const texte =
+    taille !== undefined
+      ? retirer
+        ? `Les ${taille} parts de « ${produit.nom} » ne seront plus proposées à la commande. Rien n’est effacé : la taille se remet en vente depuis la liste.`
+        : `Les ${taille} parts de « ${produit.nom} » seront de nouveau proposées à la commande, avec leur prix actuel.`
+      : retirer
+        ? 'Il ne sera plus proposé à la commande. Rien n’est effacé : vous pourrez le remettre en vente.'
+        : 'Il sera de nouveau proposé à la commande, avec son prix actuel.';
+  const garder = retirer ? (taille !== undefined ? 'La garder' : 'Le garder') : 'Annuler';
+  const agir = retirer ? (taille !== undefined ? 'La retirer' : 'Le retirer') : taille !== undefined ? 'La remettre en vente' : 'Le remettre en vente';
+  return (
+    <Fenetre id="modif-etat" titre={titre} onFermer={onFermer} occupe={occupe}>
+      <p className="mt-1 text-base text-ink-2">{texte}</p>
+      <RefusAffiche
+        refus={refus}
+        champs={[]}
+        autres
+        className="mt-3"
+        // Seuls « Réessayer » et « Retirer tout le gâteau » font quelque chose ici ; tout le reste se ferme.
+        libelleSurcharge={(e) => (e.code === 'ERR_SERVEUR_INDISPONIBLE' || e.code === 'ERR_DERNIERE_TAILLE' ? undefined : 'Fermer')}
+        onCorriger={() => onFermer()}
+        onAutre={(e) => {
+          if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
+          if (e.code === 'ERR_DERNIERE_TAILLE' && surDerniereTaille) return surDerniereTaille();
+          onFermer();
+        }}
+      />
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <Bouton variante="principal" autoFocus disabled={occupe} onClick={onFermer} className="min-h-12">
-          {retirer ? 'Le garder' : 'Annuler'}
+          {garder}
         </Bouton>
         <Bouton variante={retirer ? 'danger' : 'secondaire'} disabled={occupe} onClick={() => void valider()} className="min-h-12">
-          {occupe ? 'Un instant…' : retirer ? 'Le retirer' : 'Le remettre en vente'}
+          {occupe ? 'Un instant…' : agir}
         </Bouton>
       </div>
     </Fenetre>

@@ -9,11 +9,18 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BoutonCorrection, Signalement } from '@/components/signalement';
-import { PaveMontant } from '@/components/saisie';
+import { PaveEntier, PaveMontant } from '@/components/saisie';
 import { texteDepuisCentimes } from '@/components/saisie/lecteurs';
 import { formaterEuros, lireMontant } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
 import { libelleSortie } from './formulaireAjout';
+
+/** Ce que la liste fait d'un refus « existe déjà » : libellé vrai du bouton, et l'action. */
+export type Doublon = {
+  libelle: (refus: Echec) => string | undefined;
+  /** Rend un refus à montrer dans la fenêtre, ou null (fenêtre fermée / nom ramené sous les doigts). */
+  agir: (refus: Echec) => Promise<Echec | null>;
+};
 
 export const CHAMP_FENETRE =
   'min-h-12 w-full rounded-2xl border-2 border-transparent bg-segment-fond px-3 text-lg text-ink placeholder:text-ink-3';
@@ -179,11 +186,14 @@ export function RefusAffiche({
   autres = false,
   onCorriger,
   onAutre,
+  libelleSurcharge,
   className = 'mt-2',
 }: {
   refus: Echec | null;
   champs: readonly string[];
   autres?: boolean;
+  /** Libellé du bouton quand celui du catalogue ne dirait pas vrai ici (ex. « Changer le nom »). */
+  libelleSurcharge?: (refus: Echec) => string | undefined;
   onCorriger: (refus: Echec, valeurProposee: unknown) => void;
   onAutre: (refus: Echec) => void;
   className?: string;
@@ -191,7 +201,7 @@ export function RefusAffiche({
   if (!refus) return null;
   const ici = refus.champ !== undefined && champs.includes(refus.champ);
   if (autres ? ici : !ici) return null;
-  const libelle = libelleSortie(refus);
+  const libelle = libelleSurcharge?.(refus) ?? libelleSortie(refus);
   const avecValeur = refus.valeurProposee !== undefined;
   return (
     <Signalement
@@ -202,4 +212,66 @@ export function RefusAffiche({
       autreSortie={avecValeur && libelle ? undefined : <BoutonCorrection libelle={libelle ?? 'Corriger'} onClick={() => onAutre(refus)} />}
     />
   );
+}
+
+/** Minimum de parts, facultatif : le montant s'affiche, toucher ouvre le pavé entier. */
+export function ChampMinimum({
+  valeur,
+  onChange,
+  ouvert,
+  onOuvrir,
+  enErreur = false,
+}: {
+  valeur: string;
+  onChange: (texte: string) => void;
+  ouvert: boolean;
+  onOuvrir: (ouvert: boolean) => void;
+  enErreur?: boolean;
+}) {
+  const lu = valeur.trim() === '' ? null : Number(valeur);
+  return (
+    <div>
+      <button
+        id="champ-minimum"
+        type="button"
+        aria-expanded={ouvert}
+        onClick={() => onOuvrir(!ouvert)}
+        className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border-2 px-4 text-left ${
+          enErreur ? 'border-bloquant bg-surface' : ouvert ? 'border-accent bg-surface' : 'border-transparent bg-segment-fond'
+        }`}
+      >
+        <span className="text-sm text-ink-2">Minimum de parts (facultatif)</span>
+        <span className="chiffres text-xl font-semibold text-ink">{valeur.trim() === '' ? 'Aucun' : `${valeur.trim()} parts`}</span>
+      </button>
+      {ouvert ? (
+        <div className="mt-2 grid max-w-72 gap-1">
+          <PaveEntier
+            libelle="Minimum de parts"
+            contexte="commande"
+            libelleUnite="parts"
+            chiffresMax={3}
+            quantite={lu}
+            onChange={(n) => onChange(n === null ? '' : String(n))}
+            libelleValider="Valider"
+            onValider={() => onOuvrir(false)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              onOuvrir(false);
+            }}
+            className="min-h-12 text-sm text-ink-2 underline underline-offset-2"
+          >
+            Aucun minimum
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Pourquoi un bouton est inactif : dit à côté du bouton, jamais un bouton muet. */
+export function PourquoiInactif({ texte }: { texte: string | null }) {
+  return texte ? <p className="w-full text-right text-sm text-ink-2">{texte}</p> : null;
 }

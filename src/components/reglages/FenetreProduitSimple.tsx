@@ -10,8 +10,8 @@ import { useRef, useState } from 'react';
 import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, RefusAffiche, classeChoix } from './Fenetre';
-import { corpsSimple, formulaireSimpleVide, lignesRecapSimple, type FormSimple } from './formulaireAjout';
+import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, type Doublon } from './Fenetre';
+import { corpsSimple, formulaireSimpleVide, lignesRecapSimple, manquantsSimple, type FormSimple } from './formulaireAjout';
 
 const ID = 'ajout-simple';
 
@@ -20,14 +20,13 @@ export function FenetreProduitSimple({
   onFermer,
   onCree,
   onAccesPerdu,
-  onDoublon,
+  doublon,
 }: {
   rayons: string[];
   onFermer: () => void;
   onCree: (p: ProduitAjouteVue) => void;
   onAccesPerdu: () => void;
-  /** « Voir ce produit » / « Le remettre en vente » : la liste s'en charge (ferme la fenêtre) ; rend un refus à montrer ici, sinon null. */
-  onDoublon: (refus: Echec) => Promise<Echec | null>;
+  doublon: Doublon;
 }) {
   const [f, setF] = useState<FormSimple>(formulaireSimpleVide);
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
@@ -60,13 +59,14 @@ export function FenetreProduitSimple({
   };
   const onCorriger = async (e: Echec) => {
     if (e.code !== 'ERR_PRODUIT_DEJA_AU_TARIF') return;
-    const suite = await onDoublon(e);
+    const suite = await doublon.agir(e);
     if (suite) setRefus(suite);
   };
   const refusDe = (champs: string[], autres = false) => (
-    <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={onCorriger} onAutre={onAutre} />
+    <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={onCorriger} onAutre={onAutre} libelleSurcharge={doublon.libelle} />
   );
   const CHAMPS_SAISIE = ['nom', 'rayon', 'prixCentimes', 'prix'];
+  const manquants = manquantsSimple(f);
 
   return (
     <Fenetre id={ID} titre={etape === 'saisie' ? 'Nouveau produit simple' : 'Vérifiez avant d’enregistrer'} onFermer={onFermer} occupe={occupe}>
@@ -122,23 +122,28 @@ export function FenetreProduitSimple({
             <Bouton variante="principal" disabled={f.nom.trim() === ''} onClick={() => setEtape('recap')}>
               Voir le récapitulatif
             </Bouton>
+            <PourquoiInactif texte={f.nom.trim() === '' ? 'Écrivez d’abord le nom.' : null} />
           </div>
         </div>
       ) : (
         <div className="mt-3 grid gap-4">
-          <Recap lignes={lignesRecapSimple(f)} />
-          <div>
-            <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
-            {refusDe(['par'])}
-          </div>
+          <Recap lignes={lignesRecapSimple(f)} manquants={manquants} />
+          {manquants.length === 0 ? (
+            <div>
+              <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
+              {refusDe(['par'])}
+            </div>
+          ) : null}
           {refusDe(CHAMPS_SAISIE.concat('par'), true)}
           <div className="flex flex-wrap justify-end gap-2">
-            <Bouton variante="discret" disabled={occupe} onClick={() => setEtape('saisie')}>
-              Modifier
+            <Bouton variante={manquants.length > 0 ? 'principal' : 'discret'} disabled={occupe} onClick={() => setEtape('saisie')}>
+              {manquants.length > 0 ? 'Revenir au formulaire' : 'Modifier'}
             </Bouton>
-            <Bouton variante="principal" disabled={occupe} onClick={() => void enregistrer()}>
-              {occupe ? 'Enregistrement…' : 'Enregistrer'}
-            </Bouton>
+            {manquants.length === 0 ? (
+              <Bouton variante="principal" disabled={occupe} onClick={() => void enregistrer()}>
+                {occupe ? 'Enregistrement…' : 'Enregistrer'}
+              </Bouton>
+            ) : null}
           </div>
         </div>
       )}
@@ -147,7 +152,7 @@ export function FenetreProduitSimple({
 }
 
 /** Ce qui va être enregistré, lisible à voix haute : première ligne en titre. */
-export function Recap({ lignes }: { lignes: string[] }) {
+export function Recap({ lignes, manquants = [] }: { lignes: string[]; manquants?: string[] }) {
   const [titre, ...reste] = lignes;
   return (
     <div className="rounded-2xl bg-segment-fond p-4">
@@ -159,6 +164,9 @@ export function Recap({ lignes }: { lignes: string[] }) {
           </li>
         ))}
       </ul>
+      {manquants.length > 0 ? (
+        <p className="mt-2 text-base font-semibold text-bloquant">Il manque : {manquants.join(' · ').toLowerCase()}. Revenez au formulaire pour le remplir.</p>
+      ) : null}
     </div>
   );
 }

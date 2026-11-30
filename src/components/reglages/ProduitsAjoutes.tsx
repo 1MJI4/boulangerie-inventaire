@@ -3,27 +3,31 @@
 // src/components/reglages/ProduitsAjoutes.tsx
 //
 // Onglet « Produits » des réglages : le manager ajoute un produit simple ou un
-// gâteau, change un prix (valable dès demain), retire ou remet un produit, ajoute
-// une taille à un gâteau. Tous les prix s'affichent tels que la route les renvoie
-// (jamais recalculés). Toute fenêtre s'ouvre PAR-DESSUS la page (voir Fenetre.tsx).
-// Les fiches importées du tarif n'apparaissent pas ici : elles ne se changent pas.
+// gâteau, change un prix (valable dès demain), retire ou remet un produit ou une
+// taille, ajoute une taille ou un prix par personne à un gâteau, corrige un nom.
+// Tous les prix s'affichent tels que la route les renvoie (jamais recalculés).
+// Toute fenêtre s'ouvre PAR-DESSUS la page (voir Fenetre.tsx). Les fiches
+// importées du tarif n'apparaissent pas ici : elles ne se changent pas.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bouton, Carte, Chargement, Puce } from '@/components/ui';
 import { Signalement } from '@/components/signalement';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, lireProduits, type ListeProduits, type ProduitAjouteVue } from './apiProduits';
+import type { Doublon } from './Fenetre';
 import { FenetreGateau } from './FenetreGateau';
-import { FenetreConfirmer, FenetrePrix, FenetreTaille, texteDuPrix } from './FenetreModification';
+import { FenetreConfirmer, FenetreNom, FenetreParPersonne, FenetrePrix, FenetreTaille, texteDuPrix } from './FenetreModification';
 import { FenetreProduitSimple } from './FenetreProduitSimple';
-import { retrouverProduit } from './formulaireAjout';
+import { actionsLigne, actionsProduit, sortieDoublon } from './formulaireAjout';
 
 type Ouverte =
   | { genre: 'simple' }
   | { genre: 'gateau' }
   | { genre: 'prix'; produit: ProduitAjouteVue; ligne: ProduitAjouteVue['prix'][number] }
   | { genre: 'taille'; produit: ProduitAjouteVue }
-  | { genre: 'etat'; produit: ProduitAjouteVue; retirer: boolean };
+  | { genre: 'parPersonne'; produit: ProduitAjouteVue }
+  | { genre: 'nom'; produit: ProduitAjouteVue }
+  | { genre: 'etat'; produit: ProduitAjouteVue; retirer: boolean; taille?: number };
 
 export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPerdu: () => void }) {
   // La page passe une fonction neuve à chaque affichage : on la garde dans une
@@ -33,12 +37,13 @@ export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPer
     parent.current = accesPerduParent;
   });
   const onAccesPerdu = useCallback(() => parent.current(), []);
+
   const [liste, setListe] = useState<ListeProduits | null>(null);
   const [echec, setEchec] = useState<Echec | null>(null);
   const [fenetre, setFenetre] = useState<Ouverte | null>(null);
   const [surligne, setSurligne] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [introuvable, setIntrouvable] = useState<Echec | null>(null);
+  const remiseEnCours = useRef(false);
 
   const charger = useCallback(async () => {
     const r = await lireProduits();
@@ -70,36 +75,43 @@ export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPer
 
   const fait = (message: string) => (p: ProduitAjouteVue) => {
     setFenetre(null);
-    setIntrouvable(null);
     setNote(message);
     setSurligne(p.cle);
     setTimeout(() => setNote(null), 2500);
     void charger();
   };
 
-  /** « Voir ce produit » / « Le remettre en vente », depuis le refus « existe déjà ». */
-  const surDoublon = async (refus: Echec): Promise<Echec | null> => {
-    const v = refus.valeurProposee as { action?: string; nom?: string } | undefined;
-    const existant = liste && v?.nom ? retrouverProduit(liste.produits, v.nom) : undefined;
-    if (!existant) {
-      // Un produit du tarif importé : il n'est pas dans cette liste. La fenêtre se ferme, le message reste visible.
-      setFenetre(null);
-      setIntrouvable(refus);
-      return null;
-    }
-    if (v?.action === 'remettre' && !existant.actif) {
-      const r = await ecrireProduit('PATCH', { action: 'remettre', cle: existant.cle, type: existant.type });
-      if (!r.ok) {
-        if (accesPerdu(r.code)) onAccesPerdu();
-        return r;
+  /**
+   * Bouton d'un refus « existe déjà », limité à ce qui est VRAI : remettre en vente CE produit
+   * ajouté (rayon et nom identiques, une seule correspondance), le voir, ou — produit du tarif
+   * importé, ou doute — revenir au nom. Jamais d'écriture sur une devinette.
+   */
+  const doublon: Doublon = {
+    libelle: (e) => (e.code === 'ERR_PRODUIT_DEJA_AU_TARIF' && liste ? sortieDoublon(e, liste.produits).libelle : undefined),
+    agir: async (e) => {
+      const s = sortieDoublon(e, liste?.produits ?? []);
+      if (s.genre === 'nom') {
+        const champ = document.getElementById('champ-nom');
+        champ?.focus();
+        champ?.scrollIntoView({ block: 'center' });
+        return null;
       }
-      fait('Remis en vente')(r.donnees);
-      return null;
-    }
-    setFenetre(null);
-    setIntrouvable(null);
-    setSurligne(existant.cle);
-    return null;
+      if (s.genre === 'voir') {
+        setFenetre(null);
+        setSurligne(s.produit.cle);
+        return null;
+      }
+      if (remiseEnCours.current) return null; // deux touchers = une seule remise en vente
+      remiseEnCours.current = true;
+      const r = await ecrireProduit('PATCH', { action: 'remettre', cle: s.produit.cle, type: s.produit.type });
+      remiseEnCours.current = false;
+      if (r.ok) {
+        fait('Remis en vente')(r.donnees);
+        return null;
+      }
+      if (accesPerdu(r.code)) onAccesPerdu();
+      return r;
+    },
   };
 
   if (echec) {
@@ -133,74 +145,97 @@ export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPer
         {note ? <Puce ton="ok">{note}</Puce> : null}
       </div>
 
-      {introuvable ? (
-        <Signalement
-          className="mb-3"
-          signalement={introuvable}
-          autreSortie={
-            <Bouton onClick={() => setIntrouvable(null)}>
-              Fermer
-            </Bouton>
-          }
-        />
-      ) : null}
-
       <div className="grid gap-2">
         {liste.produits.length === 0 ? (
           <Carte className="p-3">
             <p className="text-base text-ink-2">Aucun produit ajouté pour l’instant.</p>
           </Carte>
         ) : (
-          liste.produits.map((p) => (
-            <div key={p.cle} id={`produit-${p.cle}`}>
-              <Carte className={`grid gap-2 p-3 ${surligne === p.cle ? 'ring-2 ring-accent' : ''}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className={`text-base font-semibold ${p.actif ? 'text-ink' : 'text-ink-3'}`}>
-                      {p.nom} {p.actif ? null : <Puce ton="attention">retiré</Puce>}
-                    </p>
-                    <p className="text-sm text-ink-2">{p.type === 'gateau' ? 'Gâteau' : p.rayon} · ajouté par {p.ajoutePar}</p>
+          liste.produits.map((p) => {
+            const a = actionsProduit(p);
+            return (
+              <div key={p.cle} id={`produit-${p.cle}`}>
+                <Carte className={`grid gap-2 p-3 ${surligne === p.cle ? 'ring-2 ring-accent' : ''}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className={`text-base font-semibold ${p.actif ? 'text-ink' : 'text-ink-3'}`}>
+                        {p.nom} {p.actif ? null : <Puce ton="attention">retiré</Puce>}
+                      </p>
+                      <p className="text-sm text-ink-2">{p.type === 'gateau' ? 'Gâteau' : p.rayon} · ajouté par {p.ajoutePar}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {a.ajouterTaille ? <Bouton onClick={() => setFenetre({ genre: 'taille', produit: p })}>Ajouter une taille</Bouton> : null}
+                      {a.ajouterParPersonne ? <Bouton onClick={() => setFenetre({ genre: 'parPersonne', produit: p })}>Ajouter un prix par personne</Bouton> : null}
+                      {a.corrigerNom ? <Bouton onClick={() => setFenetre({ genre: 'nom', produit: p })}>Corriger le nom</Bouton> : null}
+                      <Bouton variante={p.actif ? 'danger' : 'secondaire'} onClick={() => setFenetre({ genre: 'etat', produit: p, retirer: a.retirer })}>
+                        {p.actif ? 'Retirer' : 'Remettre'}
+                      </Bouton>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {p.type === 'gateau' && p.actif ? (
-                      <Bouton onClick={() => setFenetre({ genre: 'taille', produit: p })}>Ajouter une taille</Bouton>
-                    ) : null}
-                    <Bouton variante={p.actif ? 'danger' : 'secondaire'} onClick={() => setFenetre({ genre: 'etat', produit: p, retirer: p.actif })}>
-                      {p.actif ? 'Retirer' : 'Remettre'}
-                    </Bouton>
-                  </div>
-                </div>
-                {p.prix.map((l) => (
-                  <div key={l.cleCatalogue} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
-                    <span className="min-w-16 text-base text-ink-2">{l.libelle === 'Pièce' ? 'Prix' : l.libelle}</span>
-                    <span className={`chiffres text-lg font-semibold ${l.actif ? 'text-ink' : 'text-ink-3 line-through'}`}>{texteDuPrix(l.prixCentimes, l.base)}</span>
-                    {l.minimum !== null ? <span className="text-sm text-ink-2">dès {l.minimum} parts</span> : null}
-                    {l.prochainPrixCentimes !== null ? (
-                      <span className="chiffres text-sm font-semibold text-accent">demain : {texteDuPrix(l.prochainPrixCentimes, l.base)}</span>
-                    ) : null}
-                    <Bouton variante="discret" className="ml-auto" aria-label={`Changer le prix · ${p.nom} ${l.libelle}`} onClick={() => setFenetre({ genre: 'prix', produit: p, ligne: l })}>
-                      Changer le prix
-                    </Bouton>
-                  </div>
-                ))}
-              </Carte>
-            </div>
-          ))
+                  {p.prix.map((l) => {
+                    const al = actionsLigne(p, l);
+                    const taillePrix = l.parts;
+                    return (
+                      <div key={l.cleCatalogue} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
+                        <span className="min-w-16 text-base text-ink-2">{p.type === 'simple' ? 'Prix' : l.libelle}</span>
+                        <span className={`chiffres text-lg font-semibold ${l.actif ? 'text-ink' : 'text-ink-3 line-through'}`}>{texteDuPrix(l.prixCentimes, l.base)}</span>
+                        {!l.actif && p.actif ? <Puce ton="attention">retirée</Puce> : null}
+                        {l.minimum !== null ? <span className="text-sm text-ink-2">dès {l.minimum} parts</span> : null}
+                        {l.prochainPrixCentimes !== null ? (
+                          <span className="chiffres text-sm font-semibold text-accent">demain : {texteDuPrix(l.prochainPrixCentimes, l.base)}</span>
+                        ) : null}
+                        <span className="ml-auto flex flex-wrap gap-1">
+                          {taillePrix !== null && (al.retirerTaille || al.remettreTaille) ? (
+                            <Bouton
+                              variante="discret"
+                              aria-label={`${al.retirerTaille ? 'Retirer' : 'Remettre'} la taille de ${taillePrix} parts · ${p.nom}`}
+                              onClick={() => setFenetre({ genre: 'etat', produit: p, retirer: al.retirerTaille, taille: taillePrix })}
+                            >
+                              {al.retirerTaille ? 'Retirer cette taille' : 'Remettre cette taille'}
+                            </Bouton>
+                          ) : null}
+                          {al.changerPrix ? (
+                            <Bouton variante="discret" aria-label={`Changer le prix · ${p.nom} ${l.libelle}`} onClick={() => setFenetre({ genre: 'prix', produit: p, ligne: l })}>
+                              Changer le prix
+                            </Bouton>
+                          ) : null}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </Carte>
+              </div>
+            );
+          })
         )}
       </div>
 
       {fenetre?.genre === 'simple' ? (
-        <FenetreProduitSimple {...commun} rayons={liste.rayons} onCree={fait('Ajouté')} onDoublon={surDoublon} />
+        <FenetreProduitSimple {...commun} rayons={liste.rayons} onCree={fait('Ajouté')} doublon={doublon} />
       ) : null}
       {fenetre?.genre === 'gateau' ? (
-        <FenetreGateau {...commun} taillesStandard={liste.taillesStandard} onCree={fait('Ajouté')} onDoublon={surDoublon} />
+        <FenetreGateau {...commun} taillesStandard={liste.taillesStandard} onCree={fait('Ajouté')} doublon={doublon} />
       ) : null}
       {fenetre?.genre === 'prix' ? <FenetrePrix {...commun} produit={fenetre.produit} ligne={fenetre.ligne} onFait={fait('Prix enregistré')} /> : null}
       {fenetre?.genre === 'taille' ? (
         <FenetreTaille {...commun} produit={fenetre.produit} taillesStandard={liste.taillesStandard} onFait={fait('Taille ajoutée')} />
       ) : null}
+      {fenetre?.genre === 'parPersonne' ? (
+        <FenetreParPersonne {...commun} produit={fenetre.produit} onFait={fait('Prix par personne ajouté')} onRecharger={() => void charger()} />
+      ) : null}
+      {fenetre?.genre === 'nom' ? (
+        <FenetreNom {...commun} produit={fenetre.produit} onFait={fait('Nom corrigé')} onRetirer={() => setFenetre({ genre: 'etat', produit: fenetre.produit, retirer: true })} />
+      ) : null}
       {fenetre?.genre === 'etat' ? (
-        <FenetreConfirmer {...commun} produit={fenetre.produit} retirer={fenetre.retirer} onFait={fait(fenetre.retirer ? 'Retiré' : 'Remis en vente')} />
+        <FenetreConfirmer
+          key={`etat-${fenetre.taille ?? "produit"}`}
+          {...commun}
+          produit={fenetre.produit}
+          retirer={fenetre.retirer}
+          taille={fenetre.taille}
+          onFait={fait(fenetre.taille !== undefined ? (fenetre.retirer ? 'Taille retirée' : 'Taille remise') : fenetre.retirer ? 'Retiré' : 'Remis en vente')}
+          surDerniereTaille={() => setFenetre({ genre: 'etat', produit: fenetre.produit, retirer: true })}
+        />
       ) : null}
     </section>
   );

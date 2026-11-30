@@ -570,6 +570,9 @@ test("listerProduitsAjoutes : simples et gâteaux, sans les produits importés, 
   assert.equal(r.donnees[0].prix[0].prochainPrixCentimes, PRIX_PIECE_BIS);
   assert.equal(r.donnees[1].prix[0].prochainPrixCentimes, null);
   assert.equal(r.donnees[1].rayon, RAYON_GATEAUX_COMPTOIR);
+  // Champ structuré `parts` : la taille des lignes « 6P » / « 8P », null pour une pièce.
+  assert.equal(r.donnees[0].prix[0].parts, null);
+  assert.deepEqual(r.donnees[1].prix.map((l) => l.parts), [6, 8]);
 });
 
 test("contexteAjout : rayons sans « Favoris » ni rayon par personne ; doublon actif / archive / libre ; tailles du réglage", async () => {

@@ -9,10 +9,9 @@
 
 import { useRef, useState } from 'react';
 import { Bouton } from '@/components/ui';
-import { PaveEntier } from '@/components/saisie';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
-import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, RefusAffiche, classeChoix } from './Fenetre';
+import { ChampMinimum, ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, type Doublon } from './Fenetre';
 import { Recap } from './FenetreProduitSimple';
 import {
   appliquerProposition,
@@ -22,6 +21,7 @@ import {
   fixerPrixTaille,
   formulaireGateauVide,
   lignesRecapGateau,
+  manquantsGateau,
   taillesOffertes,
   type FormGateau,
 } from './formulaireAjout';
@@ -34,14 +34,13 @@ export function FenetreGateau({
   onFermer,
   onCree,
   onAccesPerdu,
-  onDoublon,
+  doublon,
 }: {
   taillesStandard: number[];
   onFermer: () => void;
   onCree: (p: ProduitAjouteVue) => void;
   onAccesPerdu: () => void;
-  /** « Voir ce produit » / « Le remettre en vente » : la liste s'en charge (ferme la fenêtre) ; rend un refus à montrer ici, sinon null. */
-  onDoublon: (refus: Echec) => Promise<Echec | null>;
+  doublon: Doublon;
 }) {
   const [f, setF] = useState<FormGateau>(formulaireGateauVide);
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
@@ -68,7 +67,7 @@ export function FenetreGateau({
 
   const onCorriger = async (e: Echec, valeur: unknown) => {
     if (e.code === 'ERR_PRODUIT_DEJA_AU_TARIF') {
-      const suite = await onDoublon(e);
+      const suite = await doublon.agir(e);
       if (suite) setRefus(suite);
       return;
     }
@@ -89,10 +88,10 @@ export function FenetreGateau({
     cible?.scrollIntoView({ block: 'center' });
   };
   const refusDe = (champs: string[], autres = false) => (
-    <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={onCorriger} onAutre={onAutre} />
+    <RefusAffiche refus={refus} champs={champs} autres={autres} onCorriger={onCorriger} onAutre={onAutre} libelleSurcharge={doublon.libelle} />
   );
   const offertes = taillesOffertes(taillesStandard, f.parPersonne);
-  const minimumLu = f.minimum.trim() === '' ? null : Number(f.minimum);
+  const manquants = manquantsGateau(f);
 
   return (
     <Fenetre id={ID} titre={etape === 'saisie' ? 'Nouveau gâteau' : 'Vérifiez avant d’enregistrer'} onFermer={onFermer} occupe={occupe}>
@@ -165,42 +164,13 @@ export function FenetreGateau({
                 />
                 {refusDe(['parPersonne'])}
                 <div>
-                  <button
-                    id="champ-minimum"
-                    type="button"
-                    aria-expanded={pad === 'minimum'}
-                    onClick={() => setPad(pad === 'minimum' ? null : 'minimum')}
-                    className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border-2 px-4 text-left ${
-                      refus?.champ === 'minimum' ? 'border-bloquant bg-surface' : pad === 'minimum' ? 'border-accent bg-surface' : 'border-transparent bg-segment-fond'
-                    }`}
-                  >
-                    <span className="text-sm text-ink-2">Minimum de parts (facultatif)</span>
-                    <span className="chiffres text-xl font-semibold text-ink">{f.minimum.trim() === '' ? 'Aucun' : `${f.minimum.trim()} parts`}</span>
-                  </button>
-                  {pad === 'minimum' ? (
-                    <div className="mt-2 grid max-w-72 gap-1">
-                      <PaveEntier
-                        libelle="Minimum de parts"
-                        contexte="commande"
-                        libelleUnite="parts"
-                        chiffresMax={3}
-                        quantite={minimumLu}
-                        onChange={(n) => setF({ ...f, minimum: n === null ? '' : String(n) })}
-                        libelleValider="Valider"
-                        onValider={() => setPad(null)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setF({ ...f, minimum: '' });
-                          setPad(null);
-                        }}
-                        className="min-h-12 text-sm text-ink-2 underline underline-offset-2"
-                      >
-                        Aucun minimum
-                      </button>
-                    </div>
-                  ) : null}
+                  <ChampMinimum
+                    valeur={f.minimum}
+                    onChange={(minimum) => setF({ ...f, minimum })}
+                    ouvert={pad === 'minimum'}
+                    onOuvrir={(o) => setPad(o ? 'minimum' : null)}
+                    enErreur={refus?.champ === 'minimum'}
+                  />
                   {refusDe(['minimum'])}
                 </div>
               </div>
@@ -215,23 +185,28 @@ export function FenetreGateau({
             <Bouton variante="principal" disabled={f.nom.trim() === ''} onClick={() => setEtape('recap')}>
               Voir le récapitulatif
             </Bouton>
+            <PourquoiInactif texte={f.nom.trim() === '' ? 'Écrivez d’abord le nom.' : null} />
           </div>
         </div>
       ) : (
         <div className="mt-3 grid gap-4">
-          <Recap lignes={lignesRecapGateau(f)} />
-          <div>
-            <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
-            {refusDe(['par'])}
-          </div>
+          <Recap lignes={lignesRecapGateau(f)} manquants={manquants} />
+          {manquants.length === 0 ? (
+            <div>
+              <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
+              {refusDe(['par'])}
+            </div>
+          ) : null}
           {refusDe([...CHAMPS_SAISIE, 'parts', 'par'], true)}
           <div className="flex flex-wrap justify-end gap-2">
-            <Bouton variante="discret" disabled={occupe} onClick={() => setEtape('saisie')}>
-              Modifier
+            <Bouton variante={manquants.length > 0 ? 'principal' : 'discret'} disabled={occupe} onClick={() => setEtape('saisie')}>
+              {manquants.length > 0 ? 'Revenir au formulaire' : 'Modifier'}
             </Bouton>
-            <Bouton variante="principal" disabled={occupe} onClick={() => void enregistrer()}>
-              {occupe ? 'Enregistrement…' : 'Enregistrer'}
-            </Bouton>
+            {manquants.length === 0 ? (
+              <Bouton variante="principal" disabled={occupe} onClick={() => void enregistrer()}>
+                {occupe ? 'Enregistrement…' : 'Enregistrer'}
+              </Bouton>
+            ) : null}
           </div>
         </div>
       )}
