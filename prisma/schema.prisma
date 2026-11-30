@@ -141,11 +141,16 @@ model ProduitCatalogue {
   // CHECK ProduitCatalogue_etages_positif (> 0), migration 20261015160000.
   etages        Int?
   actif         Boolean    @default(true)
+  // Produit ajoute par le gerant depuis l'application : son nom. NULL = produit
+  // issu de l'import du catalogue.
+  ajoutePar     String?
   creeLe        DateTime   @default(now())
   modifieLe     DateTime   @updatedAt
 
   prix          PrixProduit[]
   lignes        LigneCommande[]
+  gateauSurCommande GateauAjoute[]      @relation("GateauSurCommande")
+  tailleGateau      TailleGateauAjoute?
   // Galerie : photos modeles rattachees a ce produit (par cleCatalogue).
   photosModeles PhotoModele[]
 
@@ -852,4 +857,36 @@ model PhotoClient {
   recueLe DateTime   @default(now())
 
   @@index([depotId])
+}
+
+// Gateau ajoute par le manager. Une fiche regime C (surCommande) et/ou des
+// tailles fixes du comptoir (regime A). Jamais supprime : actif = false.
+// La regle « sans taille => surCommandeId obligatoire » est tenue dans la
+// transaction d'ecriture (regle croisee, pas un CHECK).
+model GateauAjoute {
+  id            Int                  @id @default(autoincrement())
+  cle           String               @unique // slug du nom
+  nom           String
+  surCommandeId Int? // fiche regime C, NULL = tailles fixes seulement
+  surCommande   ProduitCatalogue?    @relation("GateauSurCommande", fields: [surCommandeId], references: [id], onDelete: Restrict)
+  actif         Boolean              @default(true)
+  creePar       String
+  creeLe        DateTime             @default(now())
+  tailles       TailleGateauAjoute[]
+
+  @@index([surCommandeId])
+}
+
+// Taille fixe d'un gateau ajoute = un produit du comptoir (regime A).
+// CHECK TailleGateauAjoute_parts_positif (parts > 0), migration 20261130100000.
+model TailleGateauAjoute {
+  id         Int              @id @default(autoincrement())
+  gateauId   Int
+  gateau     GateauAjoute     @relation(fields: [gateauId], references: [id], onDelete: Restrict)
+  parts      Int
+  comptoirId Int              @unique
+  comptoir   ProduitCatalogue @relation(fields: [comptoirId], references: [id], onDelete: Restrict)
+  actif      Boolean          @default(true)
+
+  @@unique([gateauId, parts])
 }
