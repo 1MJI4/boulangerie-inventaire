@@ -67,6 +67,8 @@ export interface LigneProduitBase {
   /** Étages de l'affiche (mariage, pièce montée), NULL sinon. */
   etages: number | null;
   actif: boolean;
+  /** Nom du gérant qui a ajouté le produit dans les réglages ; NULL = produit importé des fichiers. */
+  ajoutePar: string | null;
 }
 
 /** Colonnes lues dans "PrixProduit". Dates @db.Date = minuit UTC. */

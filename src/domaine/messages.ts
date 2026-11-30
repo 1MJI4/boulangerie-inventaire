@@ -374,6 +374,7 @@ export type ParametresMessages = {
   INFO_FAVORIS: ParametresImport;
   INFO_ESPACES_LIBELLE: ParametresImport;
   INFO_RESTE_ARCHIVE: ParametresImport;
+  INFO_GERE_DANS_REGLAGES: ParametresImport;
   INFO_AFFICHE_EXCEL_COHERENTS: ParametresImport;
   INFO_HYPOTHESE: ParametresImport;
 };
@@ -1410,6 +1411,8 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     'Espaces en trop dans le libellé, conservé tel quel', 'Vous pouvez les retirer du fichier au prochain import.'),
   INFO_RESTE_ARCHIVE: rapport('information', 'produit au tarif mais désactivé sur le serveur : il reste désactivé.',
     'Produit au tarif mais désactivé : il reste désactivé', 'Réactivez-le si le manager le demande.'),
+  INFO_GERE_DANS_REGLAGES: rapport('information', 'produit ajouté dans les réglages, décrit aussi dans un fichier : la ligne du fichier est ignorée.',
+    'Produit géré dans les réglages : la ligne du fichier est ignorée', 'Modifiez-le depuis les réglages, ou retirez-le du fichier.'),
   INFO_AFFICHE_EXCEL_COHERENTS: rapport('information', 'affiche et tarif comptoir concordent.',
     'L’affiche et le tarif comptoir concordent', 'Aucune action nécessaire.'),
   INFO_HYPOTHESE: rapport('information', 'hypothèse à valider avec le gérant (règle de doute).',

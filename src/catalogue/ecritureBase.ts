@@ -196,6 +196,12 @@ export function planifierEcriture(
     const ancienneCle = CLES_REMPLACEES[a.cle];
     const renomme = !parCle.has(a.cle) && ancienneCle !== undefined && parCle.has(ancienneCle);
     const e = parCle.get(renomme ? ancienneCle : a.cle);
+    // Produit ajouté par le manager dans les réglages : l'import n'y touche pas
+    // (ni fiche, ni prix, ni archivage). Un fichier qui décrit la même clé est ignoré.
+    if (e && e.ajoutePar !== null) {
+      signalements.push(surProduit("INFO_GERE_DANS_REGLAGES", a.nom, a.cle));
+      continue;
+    }
     if (!e) {
       creations.push({ type: "creerProduit", produit: a });
       for (const prix of a.prix) insertions.push({ type: "insererVersion", cle: a.cle, prix });
@@ -286,6 +292,7 @@ export function planifierEcriture(
   }
 
   for (const e of existants) {
+    if (e.ajoutePar !== null) continue; // ajouté dans les réglages : jamais « hors fichiers »
     if (!clesRenommees.has(e.cleCatalogue) && !attendus.some((a) => a.cle === e.cleCatalogue)) {
       signalements.push(surProduit("AVERT_PRODUIT_HORS_FICHIERS", e.nom, e.cleCatalogue, e.cleCatalogue));
     }

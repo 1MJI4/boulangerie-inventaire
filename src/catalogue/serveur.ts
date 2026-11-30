@@ -70,6 +70,7 @@ const CHAMPS_PRODUIT = {
   estFavori: true,
   etages: true, // migration 20261015160000 (délai « gâteau à étages »)
   actif: true,
+  ajoutePar: true, // produit ajouté dans les réglages : l'import n'y touche jamais
 } as const;
 
 const CHAMPS_PRIX = {

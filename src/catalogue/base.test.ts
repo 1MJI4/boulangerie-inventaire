@@ -91,7 +91,7 @@ class FausseBase {
           this.ecrire();
           if (this.produits.some((p) => p.cleCatalogue === a.cle)) throw new ErreurBase("unique cleCatalogue");
           const id = ++this.seq.p;
-          this.produits.push({ id, cleCatalogue: a.cle, nom: a.nom, categorie: a.categorie, sousCategorie: a.sousCategorie, unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: a.etages, actif: a.actif });
+          this.produits.push({ id, cleCatalogue: a.cle, nom: a.nom, categorie: a.categorie, sousCategorie: a.sousCategorie, unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: a.etages, actif: a.actif, ajoutePar: null });
           ids.set(a.cle, id);
         }
         return ids;
@@ -395,7 +395,7 @@ test("version en base inconnue des fichiers : refus", () => {
   const a = produits[0];
   const existant: ProduitAvecPrixBase = {
     id: 1, cleCatalogue: a.cle, nom: a.nom, categorie: a.categorie, sousCategorie: a.sousCategorie,
-    unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: null, actif: true,
+    unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: null, actif: true, ajoutePar: null,
     prix: [{ id: 9, produitId: 1, prixCentimes: a.prix[0].prixCentimes, basePrix: a.prix[0].basePrix, valideDu: new Date("2026-08-01T00:00:00.000Z"), valideAu: new Date("2026-08-31T00:00:00.000Z"), tauxTvaEmporterPb: null, tauxTvaSurPlacePb: null, minimum: null, minimumParSymbole: null, maximum: null, versionCode: null }],
   };
   const plan = planifierEcriture(produits, [existant], AUJOURDHUI);
@@ -408,7 +408,7 @@ test("changement d'unité ou de régime en base : refus", () => {
   const kg = produits.find((p) => p.unite === "kg")!;
   const base = (x: Partial<ProduitAvecPrixBase>): ProduitAvecPrixBase => ({
     id: 1, cleCatalogue: kg.cle, nom: kg.nom, categorie: kg.categorie, sousCategorie: kg.sousCategorie,
-    unite: kg.unite, regimePrix: kg.regimePrix, estFavori: kg.estFavori, etages: null, actif: true, prix: [], ...x,
+    unite: kg.unite, regimePrix: kg.regimePrix, estFavori: kg.estFavori, etages: null, actif: true, ajoutePar: null, prix: [], ...x,
   });
   assert.ok(planifierEcriture([kg], [base({ unite: "piece" })], AUJOURDHUI).signalements.some((s) => s.code === "ERR_CHANGEMENT_UNITE"));
   assert.ok(planifierEcriture([kg], [base({ regimePrix: "C" })], AUJOURDHUI).signalements.some((s) => s.code === "ERR_CHANGEMENT_REGIME"));
@@ -483,12 +483,51 @@ test("étages : un fichier sans étages n'efface jamais ceux de la base", () => 
   const sansEtages = { ...a, etages: null };
   const existant: ProduitAvecPrixBase = {
     id: 1, cleCatalogue: a.cle, nom: a.nom, categorie: a.categorie, sousCategorie: a.sousCategorie,
-    unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: a.etages, actif: true, prix: [],
+    unite: a.unite, regimePrix: a.regimePrix, estFavori: a.estFavori, etages: a.etages, actif: true, ajoutePar: null, prix: [],
   };
   const plan = planifierEcriture([sansEtages], [existant], AUJOURDHUI);
   assert.ok(plan.ok);
   assert.ok(!plan.operations.some((o) => o.type === "modifierProduit" && "etages" in o.champs));
   assert.ok(plan.signalements.some((s) => s.code === "INFO_HYPOTHESE"));
+});
+
+// ------------------------------------------------------------ Produits ajoutés dans les réglages
+
+/** Produit ajouté par le manager (ajoutePar renseigné), absent ou non des fichiers. */
+function produitAjoute(cle: string, x: Partial<ProduitAvecPrixBase> = {}): ProduitAvecPrixBase {
+  return {
+    id: 900, cleCatalogue: cle, nom: "Ajout test", categorie: "Gâteaux et tartes", sousCategorie: null,
+    unite: "piece", regimePrix: "A", estFavori: false, etages: null, actif: true, ajoutePar: "Gérant test", prix: [], ...x,
+  };
+}
+
+test("produit ajouté absent des fichiers : aucune opération, aucun AVERT_PRODUIT_HORS_FICHIERS", () => {
+  const { produits } = attenduDepuisCatalogue(CAT);
+  const plan = planifierEcriture(produits, [produitAjoute("ajout/absent-des-fichiers")], AUJOURDHUI);
+  assert.ok(plan.ok);
+  assert.ok(!plan.signalements.some((s) => s.code === "AVERT_PRODUIT_HORS_FICHIERS"));
+  assert.ok(!plan.operations.some((o) => ("cle" in o && o.cle === "ajout/absent-des-fichiers") || (o.type === "modifierProduit" && o.idBase === 900)));
+});
+
+test("produit ajouté dont la clé est dans un fichier : intact, un INFO_GERE_DANS_REGLAGES, les autres traités", () => {
+  const { produits } = attenduDepuisCatalogue(CAT);
+  const [premier, ...autres] = produits;
+  const existant = produitAjoute(premier.cle, { nom: "Autre nom", categorie: "Autre rayon", unite: premier.unite === "kg" ? "piece" : "kg", actif: false });
+  const plan = planifierEcriture(produits, [existant], AUJOURDHUI);
+  assert.ok(plan.ok, JSON.stringify(plan.signalements.filter((s) => s.niveau === "bloquant")));
+  const infos = plan.signalements.filter((s) => s.code === "INFO_GERE_DANS_REGLAGES");
+  assert.equal(infos.length, 1);
+  assert.equal(infos[0].niveau, "information");
+  assert.equal(infos[0].produitId, premier.cle);
+  assert.ok(!plan.operations.some((o) => (o.type === "creerProduit" ? o.produit.cle : o.cle) === premier.cle));
+  assert.ok(!plan.operations.some((o) => o.type === "modifierProduit" && o.idBase === 900));
+  assert.equal(plan.resume.produitsCrees, autres.length);
+});
+
+test("produit importé (ajoutePar null) hors fichiers : AVERT_PRODUIT_HORS_FICHIERS comme avant", () => {
+  const { produits } = attenduDepuisCatalogue(CAT);
+  const plan = planifierEcriture(produits, [produitAjoute("import/hors-fichiers", { ajoutePar: null })], AUJOURDHUI);
+  assert.ok(plan.signalements.some((s) => s.code === "AVERT_PRODUIT_HORS_FICHIERS" && s.produitId === "import/hors-fichiers"));
 });
 
 // ------------------------------------------------------------ Lecture : échecs typés
