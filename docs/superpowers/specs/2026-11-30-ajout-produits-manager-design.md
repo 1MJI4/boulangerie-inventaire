@@ -1,6 +1,6 @@
 # Ajouter un produit de commande depuis les réglages — conception
 
-Date : 30/11/2026 · Demande du propriétaire · Statut : **à approuver**
+Date : 30/11/2026 · Demande du propriétaire · Statut : **approuvée par le propriétaire le 30/11/2026 (avec la règle « aucun comportement actuel n'est modifié »)**
 
 ## Pourquoi
 
@@ -192,7 +192,7 @@ et signalée dans le rapport (« géré dans les réglages »), sans bloquer le 
 Routes `POST/PATCH /api/catalogue/produits` : rôle `gerant`, comme les autres réglages,
 ajoutées à la matrice. Le nom saisi est tracé dans `ajoutePar` / `creePar`.
 
-## Décisions prises par moi — à vérifier par le propriétaire
+## Choix présentés au propriétaire et approuvés le 30/11/2026
 
 1. **Goût** : un gâteau ajouté ne demande pas de goût, son nom est sa recette (comme une
    Croûte). Le vendeur n'a rien à choisir.
@@ -236,3 +236,12 @@ ajoutées à la matrice. Le nom saisi est tracé dans `ajoutePar` / `creePar`.
 - Retirer un produit le **masque** (grille, recherche, tuiles) ; le serveur ne refuse pas une
   ligne qui le porte.
 - La règle porte le numéro **R77**.
+- « Un gâteau sans taille doit avoir un prix par personne » est tenu par les règles du chemin
+  d'écriture (domaine rejoué au serveur, refus `ERR_CHAMP_OBLIGATOIRE`, dernière taille
+  protégée par `ERR_DERNIERE_TAILLE`), **pas par la base** : aucune contrainte SQL ne l'impose.
+- `/api/tarifs` rend aussi les gâteaux ajoutés **retirés** : il faut les reconnaître sur les
+  commandes déjà prises (lecture, modification, impression).
+- Un produit simple ne se range que dans un rayon **du comptoir** (régime A, à la pièce, en
+  vente au tarif du jour) : jamais un rayon traiteur ni sur commande, jamais « Favoris ».
+- Le nom d'un produit ajouté est limité à **60 caractères** (`LONGUEUR_MAX_NOM`, refus
+  `ERR_NOM_TROP_LONG`), à l'ajout comme au renommage.

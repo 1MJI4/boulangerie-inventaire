@@ -140,3 +140,55 @@ migration pour revenir en arrière.
    installe (`sharp` compris), migre, construit, redémarre.
 4. Vérifier en vrai : ouvrir la galerie sur la tablette, ajouter une photo prise
    au téléphone, la retrouver après `sudo systemctl restart pain-patisserie`.
+
+## Prochain déploiement (produits ajoutés par le manager) — ce que le propriétaire fait
+
+Cette version ajoute **une colonne** (`ProduitCatalogue.ajoutePar`) et **deux tables**
+(`GateauAjoute`, `TailleGateauAjoute`). **Toute lecture du catalogue et toute commande en
+dépendent désormais** : un code neuf sur une base non migrée (ou l'inverse) casse l'écran de
+commande.
+
+**Seule façon de déployer : le script.** Jamais un `git pull` suivi d'un redémarrage à la
+main (la migration et la construction seraient sautées).
+
+1. Sauvegarde vérifiée d'abord :
+   ```bash
+   sudo systemctl start pain-sauvegarde
+   sudo cat /var/backups/pain-patisserie/DERNIERE-VERIFICATION   # doit commencer par OK
+   ```
+2. Déployer : `sudo bash /opt/pain-patisserie/deploiement/vps/deployer.sh` — il installe,
+   migre, construit, redémarre ; si une étape échoue, rien n'est redémarré et l'ancienne
+   version continue de tourner.
+
+**Avant le magasin : un essai complet sur la base de recette et une tablette**
+(`npm run recette:base`, puis `npm run recette:tablette`). Les 13 vérifications :
+
+1. La base de recette démarre et la migration passe (y compris la règle « nombre de parts
+   supérieur à zéro » sur les tailles).
+2. Sans aucun produit ajouté : ouvrir l'écran de commande, prendre une commande au comptoir et
+   une commande de Bavarois 6P, modifier une commande d'un jour précédent — tout se passe comme
+   aujourd'hui.
+3. Ajouter « Brioche nature » : elle apparaît tout de suite dans son rayon, le total est juste,
+   le bouton « Salé » n'a pas changé.
+4. Ajouter « Brésilienne » 6P / 8P : une tuile dans « Gâteau », deux boutons, les prix exacts,
+   le papier du pâtissier est juste.
+5. Ajouter un gâteau 6P / 8P avec un prix par personne et un minimum : 6 parts au prix du
+   comptoir, non modifiable ; 10 parts au prix par personne ; sous le minimum, refus avec son
+   bouton ; le serveur accepte exactement ce que l'écran montre.
+6. Changer un prix : « demain : » s'affiche, la commande du jour garde le prix du jour ; le
+   changer une deuxième fois le même jour.
+7. Retirer puis remettre un produit, et une seule taille ; rouvrir une commande qui le porte.
+8. Corriger un nom avant la première commande, puis après (refusé).
+9. Ajouter en double un produit du tarif importé, puis un produit ajouté et retiré : le bouton
+   proposé fait bien ce qu'il annonce.
+10. Les fenêtres, en largeur téléphone et tablette : par-dessus la page, pavé numérique
+    utilisable dedans, la touche Échap sans effet pendant l'envoi.
+11. Laisser expirer l'accès manager avec une fenêtre ouverte, pour voir ce qui est perdu.
+12. Essai à blanc d'un import de tarif avec un produit ajouté présent, puis avec un produit
+    ajouté dont l'identifiant est aussi dans le fichier.
+13. Chronométrer un ajout : s'il prend une dizaine de secondes, la base n'accepte qu'une
+    connexion à la fois (réglage de connexion à corriger avant le magasin).
+
+**Retour arrière du code** (procédure plus haut) : sans danger **tant que le manager n'a ajouté
+aucun produit**. Après un premier ajout, l'ancienne version ne connaît pas ces produits : ne pas
+revenir en arrière sans en parler.

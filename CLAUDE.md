@@ -173,18 +173,17 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
 → Crème fraîche (R70, propriétaire 17/11/2026) : goût **Vanille** pré-rempli ; tout autre goût
   est refusé (`ERR_GOUT_RESERVE`) sauf **code du manager**, tracé sur la ligne (nom + heure).
 → Produits ajoutés par le manager (décision du propriétaire, 30/11/2026, R77) : depuis Réglages →
-  « Produits » (code gérant), le manager ajoute **sans import de tarif** : un produit simple (rayon
-  existant, pièce, régime A) ou un gâteau — **tailles fixes seulement** (une tuile « Gâteau », un
-  bouton par taille, rien au-dessus), **tailles fixes puis prix par personne** (prix exact jusqu'à
-  8 parts, R60 ; au-delà, prix par personne ; pas de tuile en plus) ou **prix par personne** avec
-  minimum bloquant facultatif. **Aucun comportement actuel n'est modifié** : un produit ajouté se
-  comporte comme son équivalent. Pas de kilo, de régime B, de pièce montée ni de lien au fournil ;
-  jamais dans la liste d'inventaire (LOI 10). Un gâteau ajouté ne demande pas de goût. Le lien
-  gâteau → tailles est une **donnée** (`GateauAjoute`, `TailleGateauAjoute`, `ProduitCatalogue.ajoutePar`),
-  jamais déduit du nom. Prix en centimes, versionnés, tracés (prénom redemandé à chaque fois) ; un
-  changement de prix vaut **dès le lendemain**. Retirer = archiver (jamais effacé) ; les commandes déjà
-  prises restent lisibles. L'import de tarif ne les touche jamais (ligne du fichier ignorée et
-  signalée, `INFO_GERE_DANS_REGLAGES`). Refus : `ERR_CHAMP_OBLIGATOIRE`, `ERR_PRIX_INVALIDE`,
+  « Produits » (code gérant), le manager ajoute **sans import de tarif** un produit simple (pièce,
+  régime A, **dans un rayon du comptoir** en vente — jamais traiteur ni sur commande) ou un gâteau :
+  **tailles fixes seulement** (une tuile « Gâteau », rien au-dessus), **tailles fixes puis prix par
+  personne** (prix exact jusqu'à 8 parts, R60) ou **prix par personne** (minimum bloquant facultatif).
+  **Aucun comportement actuel n'est modifié** : il se comporte comme son équivalent. Pas de kilo, de
+  régime B, de pièce montée, de fournil ; jamais en inventaire (LOI 10). Nom de 60 caractères au plus.
+  Un gâteau ajouté ne demande ni goût (choix approuvé) ni forme (question 127). Lien gâteau → tailles =
+  **donnée** (`GateauAjoute`, `TailleGateauAjoute`, `ProduitCatalogue.ajoutePar`), jamais le nom. Prix
+  en centimes, versionnés, signés du prénom (redemandé) ; un changement vaut **dès le lendemain**.
+  Retirer = archiver ; les commandes prises restent lisibles. L'import n'y touche jamais
+  (`INFO_GERE_DANS_REGLAGES`). Refus : `ERR_CHAMP_OBLIGATOIRE`, `ERR_NOM_TROP_LONG`, `ERR_PRIX_INVALIDE`,
   `ERR_PRODUIT_DEJA_AU_TARIF`, `ERR_TAILLE_AJOUT_NON_STANDARD`, `ERR_TAILLE_FIXE_TROP_GRANDE`,
   `ERR_TAILLE_EN_DOUBLE`, `ERR_DERNIERE_TAILLE`, `ERR_PRODUIT_DEJA_COMMANDE`. Règles :
   `src/domaine/ajoutProduit.ts` ; tuiles et correspondances : `src/catalogue/produitsAjoutes.ts`.

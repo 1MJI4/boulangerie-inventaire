@@ -687,3 +687,24 @@ l'avez pas confirmé ici.
 126. **Un produit ajouté à la commande doit-il aussi apparaître au comptage du soir, ou sur la
      feuille du fournil ?** Exemple : « Brioche nature ». *(en attendant : non — les listes
      sont séparées, le produit n'est que dans les commandes.)*
+
+127. **Un gâteau ajouté par le manager ne demande pas de forme (carré / rond). Faut-il la
+     demander ?** *(en attendant : non — le vendeur ne choisit que la taille ou le nombre de
+     parts.)*
+
+128. **Le supplément « Pâte à sucre » est refusé sur un gâteau ajouté. Faut-il l'accepter pour
+     certains ?** *(en attendant : refusé sur tous les gâteaux ajoutés — on ne sait pas lesquels
+     s'y prêtent.)*
+
+129. **Un gâteau nommé « Pâte à sucre » ou « Supplément » serait pris pour un supplément.
+     Faut-il refuser ces noms à l'ajout ?** *(en attendant : rien ne les refuse encore ; à
+     éviter. Il faudrait probablement les refuser, avec la consigne de choisir un autre nom.)*
+
+130. **Le minimum de parts d'un gâteau ajouté au prix par personne ne se corrige pas encore
+     après sa création. En avez-vous besoin ?** *(en attendant : le minimum choisi à l'ajout
+     reste ; l'écran ne permet pas de le changer.)*
+
+131. **Un fichier de tarif contient un produit qui a été ajouté dans les réglages, avec un autre
+     prix. L'import doit-il prévenir avec les deux montants ?** *(en attendant : l'import garde
+     le prix des réglages et écrit seulement une ligne d'information « géré dans les
+     réglages », sans montrer l'écart de prix.)*

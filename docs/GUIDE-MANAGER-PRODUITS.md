@@ -10,7 +10,8 @@ Réglages, puis l'onglet **Produits**. Vous y voyez deux boutons : **+ Produit s
 ## Ajouter un produit simple (exemple : Brioche nature)
 
 1. Touchez **+ Produit simple**.
-2. Écrivez le nom. Choisissez le rayon parmi ceux qui existent.
+2. Écrivez le nom. Choisissez le rayon : seuls les rayons du comptoir sont proposés (pas les
+   rayons traiteur ni sur commande).
 3. Tapez le prix à la pièce sur le pavé.
 4. Choisissez si le produit apparaît dès l'écran de départ de la commande.
 5. Lisez le **récapitulatif**. Si c'est juste, touchez **Enregistrer**.
@@ -39,9 +40,9 @@ Un gâteau ajouté ne demande **aucun goût** au vendeur : son nom suffit.
 
 ## Avant d'enregistrer
 
-L'application montre un **récapitulatif** : le nom, chaque taille avec son prix, et ce qu'il
-y a au-dessus. Relisez-le. Puis touchez votre **prénom** (il est redemandé à chaque fois) et
-**Enregistrer**. Un prix mal tapé ne se corrige qu'à partir du lendemain : regardez bien.
+L'application montre un **récapitulatif** : le nom, chaque taille avec son prix, et le prix par
+personne des autres tailles s'il y en a un. Relisez-le. Puis écrivez votre **prénom** dans la
+case prévue (il est redemandé à chaque fois, jamais retenu) et touchez **Enregistrer**. Un prix mal tapé ne se corrige qu'à partir du lendemain : regardez bien.
 
 ## Changer un prix
 
@@ -78,8 +79,11 @@ Sinon, l'application refuse et propose de retirer le produit.
 | Même taille deux fois | **Retirer la taille en double** |
 | Dernière taille d'un gâteau sans prix par personne | **Retirer tout le gâteau** |
 | Nom à corriger, mais une commande porte déjà le produit | **Retirer ce produit** |
+| Nom trop long (plus de 60 caractères) | Raccourcissez le nom |
 
-Si l'accès manager expire, l'application redemande le code, sans perdre ce que vous faisiez.
+Si l'accès manager expire, l'application redemande le code. **Attention : la fenêtre ouverte se
+ferme et ce que vous aviez tapé est perdu** ; il faut recommencer. Faites donc un ajout d'une
+traite, sans le laisser en plan.
 
 ## Ce que ça ne fait pas
 
