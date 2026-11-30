@@ -26,9 +26,11 @@ import { succes, type Echec, type Resultat } from "../domaine/resultat.ts";
 import {
   TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE,
   validerGateauAjoute,
+  validerMinimumSansTailles,
   validerNomAjout,
   validerPrixAjout,
   validerProduitSimple,
+  validerTailleSansMinimum,
   type ContexteAjout,
   type SaisieGateau,
   type SaisieProduitSimple,
@@ -213,6 +215,12 @@ function enVigueur(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
 
 function prochaine(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
   return f.prix.filter((v) => v.valideDu > jour).sort((a, b) => (a.valideDu < b.valideDu ? -1 : 1))[0];
+}
+
+/** Minimum de parts de la version en cours OU d'une version déjà prévue (demain) ; null si aucune n'en a. */
+function minimumEnCoursOuPrevu(f: FicheBase, jour: DateISO): number | null {
+  for (const v of f.prix) if ((v.valideAu === null || jour <= v.valideAu) && v.minimum !== null) return v.minimum;
+  return null;
 }
 
 /** Clé d'une fiche candidate, construite par les fonctions de ./produitsAjoutes.ts (jamais re-dérivée). */
@@ -519,6 +527,15 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
             if (trop) {
               return signaler("ERR_TAILLE_FIXE_TROP_GRANDE", { parts: trop.parts, maximum: TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE }, { champ: "tailles", valeurProposee: trop.parts });
             }
+          }
+          // R-ajout 3 : jamais tailles fixes (en vente ou retirées) ET minimum de parts.
+          if (taille) {
+            const v = validerTailleSansMinimum(g.donnees.nom, existantePar ? minimumEnCoursOuPrevu(existantePar, options.aujourdhui()) : null);
+            if (!v.ok) return v;
+          }
+          if (parPersonne) {
+            const v = validerMinimumSansTailles(g.donnees.tailles.length, parPersonne.minimum);
+            if (!v.ok) return v;
           }
           // Validation du domaine sur ce qui est ajouté ; ce que le gâteau a déjà ne compte pas comme doublon.
           const contexte = await construireContexte(tx, taillesStandard);

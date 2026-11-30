@@ -8,9 +8,11 @@ import {
   PRIX_MAX_CENTIMES,
   TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE,
   validerGateauAjoute,
+  validerMinimumSansTailles,
   validerNomAjout,
   validerPrixAjout,
   validerProduitSimple,
+  validerTailleSansMinimum,
   type ContexteAjout,
   type SaisieGateau,
   type SaisieProduitSimple,
@@ -286,4 +288,46 @@ test('validerNomAjout / validerPrixAjout : les mêmes contrôles, pour renommer 
     assert.equal(r.code, 'ERR_PRIX_INVALIDE');
     assert.equal(r.champ, 'prix');
   }
+});
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) : minimum + tailles fixes
+
+const MINIMUM_TEST = 10;
+
+test('création : tailles fixes + minimum de parts → ERR_MINIMUM_AVEC_TAILLES_FIXES, sortie « retirer le minimum »', () => {
+  const r = validerGateauAjoute(
+    gateau({ parPersonne: { prixCentimes: PRIX_TEST, minimum: MINIMUM_TEST } }),
+    contexte(),
+  );
+  refus(r);
+  assert.equal(r.code, 'ERR_MINIMUM_AVEC_TAILLES_FIXES');
+  assert.equal(r.niveau, 'bloquant');
+  assert.equal(r.champ, 'minimum');
+  assert.equal(r.valeurProposee, null);
+  assert.match(r.message, /Retirez le minimum/);
+  // Sans minimum : accepté (tailles jusqu'à 8 parts, puis prix par personne, R60).
+  assert.equal(validerGateauAjoute(gateau({ parPersonne: { prixCentimes: PRIX_TEST, minimum: null } }), contexte()).ok, true);
+  // Sans taille fixe : le minimum reste permis.
+  assert.equal(validerGateauAjoute(gateau({ tailles: [], parPersonne: { prixCentimes: PRIX_TEST, minimum: MINIMUM_TEST } }), contexte()).ok, true);
+});
+
+test('validerMinimumSansTailles : un minimum ne s’ajoute pas à un gâteau qui a des tailles fixes (même retirées)', () => {
+  const r = validerMinimumSansTailles(1, MINIMUM_TEST);
+  refus(r);
+  assert.equal(r.code, 'ERR_MINIMUM_AVEC_TAILLES_FIXES');
+  assert.equal(r.champ, 'minimum');
+  assert.equal(r.valeurProposee, null);
+  assert.equal(validerMinimumSansTailles(1, null).ok, true);
+  assert.equal(validerMinimumSansTailles(0, MINIMUM_TEST).ok, true);
+});
+
+test('validerTailleSansMinimum : pas de taille fixe sur un gâteau vendu par personne avec un minimum ; le message dit la vraie sortie', () => {
+  const r = validerTailleSansMinimum('Trianon', MINIMUM_TEST);
+  refus(r);
+  assert.equal(r.code, 'ERR_TAILLE_AVEC_MINIMUM');
+  assert.equal(r.niveau, 'bloquant');
+  assert.equal(r.valeurProposee, undefined, 'rien à appliquer : pas de bouton qui ferait semblant');
+  assert.match(r.message, /« Trianon » se vend par personne à partir de 10 parts/);
+  assert.match(r.message, /ajoutez un autre gâteau/);
+  assert.equal(validerTailleSansMinimum('Trianon', null).ok, true);
 });

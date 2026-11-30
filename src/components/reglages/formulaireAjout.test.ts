@@ -35,6 +35,9 @@ import {
   manquantsGateau,
   taillesOffertes,
   consigneTailleTropGrande,
+  minimumPropose,
+  minimumProposeAuGateau,
+  avisMinimumRetire,
 } from './formulaireAjout.ts';
 
 const PAR = 'Nadia';
@@ -314,4 +317,51 @@ test('taille trop grande qui est la dernière en vente : la fenêtre dit le dét
   assert.equal(consigneTailleTropGrande(refus, gateau('g', 'G', { tailles: [10, 15] })), null);
   // Autre refus : rien.
   assert.equal(consigneTailleTropGrande(signaler('ERR_PRIX_INVALIDE', {}, { champ: 'prix' }), une), null);
+});
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) — D1 : minimum + tailles fixes
+
+test('D1 : le minimum ne se propose que sans taille fixe ; cocher une taille retire le minimum saisi et le dit', () => {
+  let f = { ...formulaireGateauVide(), nom: 'Royal chocolat', parPersonne: true, prixPar: PRIX_C };
+  assert.equal(minimumPropose(f), true);
+  f = { ...f, minimum: '10' };
+  const coche = basculerTaille(f, 6, STANDARD);
+  assert.equal(minimumPropose(coche), false);
+  assert.equal(coche.minimum, '', 'retiré de l’envoi');
+  assert.equal(avisMinimumRetire(coche), 'Minimum de 10 parts retiré : un gâteau avec des tailles fixes n’a pas de minimum.');
+  assert.equal(corpsGateau(fixerPrixTaille(coche, 6, PRIX_A), PAR).parPersonne?.minimum, null);
+  // Une deuxième taille : l'avis reste ; plus aucune taille : l'avis disparaît, le minimum se propose de nouveau.
+  const deux = basculerTaille(coche, 8, STANDARD);
+  assert.equal(avisMinimumRetire(deux), avisMinimumRetire(coche));
+  const aucune = basculerTaille(basculerTaille(deux, 6, STANDARD), 8, STANDARD);
+  assert.equal(avisMinimumRetire(aucune), null);
+  assert.equal(minimumPropose(aucune), true);
+  // Sans minimum saisi : aucun avis.
+  assert.equal(avisMinimumRetire(basculerTaille({ ...f, minimum: '' }, 6, STANDARD)), null);
+});
+
+test('D1 : refus « minimum avec tailles fixes » → « Retirer le minimum » vide le minimum en un geste ; « taille avec minimum » → « Fermer »', () => {
+  const r = signaler('ERR_MINIMUM_AVEC_TAILLES_FIXES', { minimum: 10 }, { champ: 'minimum', valeurProposee: null });
+  assert.equal(libelleSortie(r), 'Retirer le minimum');
+  const f = { ...formulaireGateauVide(), nom: 'G', tailles: [{ parts: 6, prix: PRIX_A }], parPersonne: true, prixPar: PRIX_C, minimum: '10' };
+  assert.equal(appliquerProposition(f, r.code, r.valeurProposee, STANDARD)?.minimum, '');
+  const t = signaler('ERR_TAILLE_AVEC_MINIMUM', { nom: 'Trianon', minimum: 15 }, { champ: 'parts' });
+  assert.equal(libelleSortie(t), 'Fermer');
+});
+
+test('D1 : « Ajouter un prix par personne » sans champ minimum sur un gâteau qui a des tailles (même retirées)', () => {
+  assert.equal(minimumProposeAuGateau(gateau('g', 'G', { tailles: [6] })), false);
+  const retiree = gateau('g', 'G', { tailles: [6] });
+  retiree.prix[0] = { ...retiree.prix[0], actif: false };
+  assert.equal(minimumProposeAuGateau(retiree), false);
+  assert.equal(minimumProposeAuGateau(gateau('g', 'G', { tailles: [], parPersonne: true })), true);
+});
+
+test('D1 garde-fou : corps de l’écran après « cocher une taille » et prix par personne sans minimum, lus par la route', () => {
+  const f = basculerTaille({ ...formulaireGateauVide(), nom: 'Royal chocolat', parPersonne: true, prixPar: PRIX_C, minimum: '10' }, 6, STANDARD);
+  const post = lirePost(corpsGateau(fixerPrixTaille(f, 6, PRIX_A), PAR));
+  assert.ok(post.ok && post.donnees.type === 'gateau');
+  assert.equal(post.ok && post.donnees.type === 'gateau' ? post.donnees.saisie.parPersonne?.minimum : 'x', null);
+  const patch = lirePatch(corpsParPersonne(gateau('g', 'G', { tailles: [6] }), PRIX_C, '', PAR));
+  assert.ok(patch.ok && patch.donnees.action === 'parPersonne' && patch.donnees.minimum === null);
 });

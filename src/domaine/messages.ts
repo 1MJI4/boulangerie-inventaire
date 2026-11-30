@@ -315,6 +315,10 @@ export type ParametresMessages = {
   ERR_PRODUIT_DEJA_COMMANDE: { nom: string };
   /** Nom d'un produit ajouté plus long que `maximum` caractères (LONGUEUR_MAX_NOM du domaine). */
   ERR_NOM_TROP_LONG: { maximum: number };
+  /** Gâteau ajouté : tailles fixes ET minimum de parts (les tailles ne se vendraient jamais). */
+  ERR_MINIMUM_AVEC_TAILLES_FIXES: { minimum: number };
+  /** Taille fixe ajoutée à un gâteau vendu par personne avec un minimum de `minimum` parts. */
+  ERR_TAILLE_AVEC_MINIMUM: { nom: string; minimum: number };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1272,6 +1276,20 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     cas: 'Ajout ou renommage d’un produit au tarif : nom plus long que le maximum (il doit tenir sur les bons et les tuiles).',
     message: (p) => `Ce nom est trop long : ${p.maximum} caractères au plus. Raccourcissez-le.`,
     correction: () => 'Raccourcir le nom',
+  },
+  ERR_MINIMUM_AVEC_TAILLES_FIXES: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un gâteau au tarif : tailles fixes et minimum de parts ensemble (les tailles ne pourraient jamais se vendre).',
+    message: (p) =>
+      `Un gâteau avec des tailles fixes n’a pas de minimum : avec ${p.minimum} parts minimum, ses tailles ne se vendraient jamais. Retirez le minimum.`,
+    correction: () => 'Retirer le minimum',
+  },
+  ERR_TAILLE_AVEC_MINIMUM: {
+    niveau: 'bloquant',
+    cas: 'Taille fixe ajoutée à un gâteau vendu par personne avec un minimum de parts (le minimum ne se change pas après coup).',
+    message: (p) =>
+      `« ${p.nom} » se vend par personne à partir de ${p.minimum} parts : une taille fixe ne se vendrait jamais. Pour un prix fixe, ajoutez un autre gâteau.`,
+    autreSortie: 'Fermer',
   },
   ERR_TAILLE_EN_DOUBLE: {
     niveau: 'bloquant',

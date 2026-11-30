@@ -181,6 +181,8 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_DERNIERE_TAILLE: { nom: 'Brésilienne' },
   ERR_PRODUIT_DEJA_COMMANDE: { nom: 'Brésilienne' },
   ERR_NOM_TROP_LONG: { maximum: 60 },
+  ERR_MINIMUM_AVEC_TAILLES_FIXES: { minimum: 10 },
+  ERR_TAILLE_AVEC_MINIMUM: { nom: 'Trianon', minimum: 15 },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },

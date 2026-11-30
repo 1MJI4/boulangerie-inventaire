@@ -13,7 +13,18 @@ import { formaterEuros } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
 import { CHAMP_FENETRE, ChampMinimum, ChampPar, ChampPrix, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, sortieSansCible } from './Fenetre';
-import { consigneTailleTropGrande, corpsAjouterTaille, corpsBasculerProduit, corpsBasculerTaille, corpsParPersonne, corpsPrix, corpsRenommer, derniereTailleActive, taillesOffertes } from './formulaireAjout';
+import {
+  consigneTailleTropGrande,
+  corpsAjouterTaille,
+  corpsBasculerProduit,
+  corpsBasculerTaille,
+  corpsParPersonne,
+  corpsPrix,
+  corpsRenommer,
+  derniereTailleActive,
+  minimumProposeAuGateau,
+  taillesOffertes,
+} from './formulaireAjout';
 
 type Commun = {
   produit: ProduitAjouteVue;
@@ -126,7 +137,8 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
       refus={refus}
       champs={champs}
       autres={autres}
-      libelleSurcharge={(e) => sortieSansCible(e, ['prix', 'prixCentimes', 'par', 'tailles', 'parts'])}
+      // Gâteau vendu par personne avec un minimum : aucune taille ne s'ajoute ici, la sortie est de fermer.
+      libelleSurcharge={(e) => (e.code === 'ERR_TAILLE_AVEC_MINIMUM' ? 'Fermer' : sortieSansCible(e, ['prix', 'prixCentimes', 'par', 'tailles', 'parts']))}
       onCorriger={(e, v) => {
         // « Passer à N parts » choisit N ; « Retirer la taille en double » décoche.
         setParts(e.code === 'ERR_TAILLE_AJOUT_NON_STANDARD' && typeof v === 'number' ? v : null);
@@ -134,6 +146,7 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
       }}
       onAutre={(e) => {
         if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
+        if (e.code === 'ERR_TAILLE_AVEC_MINIMUM') return onFermer();
         if (e.champ === 'prix' || e.champ === 'prixCentimes') return setPad(true);
         if (e.champ === 'par' || e.champ === 'tailles' || e.champ === 'parts') return focaliser(e.champ);
         onFermer();
@@ -206,6 +219,11 @@ export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, on
       libelleSurcharge={(e) => (derniere(e) ? 'Fermer' : sortieSansCible(e, CIBLES))}
       // « Retirer la taille de N parts » : la taille trop grande est retirée du gâteau, puis on reprend ici.
       onCorriger={(e, v) => {
+        // « Retirer le minimum » : le minimum est vidé, on reprend ici.
+        if (e.code === 'ERR_MINIMUM_AVEC_TAILLES_FIXES') {
+          setMinimum('');
+          return setRefus(null);
+        }
         if (e.code !== 'ERR_TAILLE_FIXE_TROP_GRANDE' || typeof v !== 'number' || derniere(e)) return onFermer();
         void envoyer(corpsBasculerTaille(produit, v, true), () => {
           setRetirees((r) => [...r, v]);
@@ -242,7 +260,12 @@ export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, on
           {refus && consigneTailleTropGrande(refus, vue) && <p className="mt-2 text-base font-semibold text-ink">{consigneTailleTropGrande(refus, vue)}</p>}
         </div>
         <div>
-          <ChampMinimum valeur={minimum} onChange={setMinimum} ouvert={pad === 'minimum'} onOuvrir={(o) => setPad(o ? 'minimum' : null)} enErreur={refus?.champ === 'minimum'} />
+          {/* R-ajout 3 : un gâteau qui a des tailles fixes (même retirées) n'a pas de minimum de parts. */}
+          {minimumProposeAuGateau(produit) ? (
+            <ChampMinimum valeur={minimum} onChange={setMinimum} ouvert={pad === 'minimum'} onOuvrir={(o) => setPad(o ? 'minimum' : null)} enErreur={refus?.champ === 'minimum'} />
+          ) : (
+            <p className="text-sm text-ink-2">Pas de minimum de parts : ce gâteau a des tailles fixes.</p>
+          )}
           {refusDe(['minimum'])}
         </div>
         <div>

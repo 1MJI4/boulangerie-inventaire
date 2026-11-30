@@ -12,8 +12,9 @@
 //
 // Ne sont PAS interdits : un nom à casse ou accents libres (LOI 5, rien n'est
 // corrigé : seuls les espaces en trop sont retirés) ; un gâteau avec tailles
-// fixes ET prix par personne (tailles jusqu'à 8 parts, R60) ; un par personne
-// sans minimum ; un produit simple « en grille » (le drapeau est transmis tel quel).
+// fixes ET prix par personne SANS minimum (tailles jusqu'à 8 parts, R60) ; un par
+// personne sans minimum ; un produit simple « en grille » (le drapeau est transmis
+// tel quel). Interdit : tailles fixes ET minimum de parts (R-ajout 3).
 
 import type { Echec, Resultat } from './resultat.ts';
 import { succes } from './resultat.ts';
@@ -132,6 +133,33 @@ export function validerProduitSimple(s: SaisieProduitSimple, c: ContexteAjout): 
 }
 
 /**
+ * R-ajout 3 (essai réel, 30/11/2026) — un gâteau ajouté n'a JAMAIS à la fois des
+ * tailles fixes (en vente ou retirées) et un minimum de parts : le minimum
+ * s'applique à toute commande du gâteau, ses tailles fixes (jusqu'à 8 parts,
+ * R60) ne pourraient alors jamais se vendre. Le minimum n'existe que pour un
+ * gâteau vendu seulement par personne (tableau de la spec).
+ * Création, ou ajout d'un prix par personne à un gâteau qui a des tailles :
+ * sortie en un geste = retirer le minimum (`valeurProposee` null).
+ */
+export function validerMinimumSansTailles(nombreDeTailles: number, minimum: number | null): Resultat<null> {
+  if (nombreDeTailles > 0 && minimum !== null) {
+    return signaler('ERR_MINIMUM_AVEC_TAILLES_FIXES', { minimum }, { champ: 'minimum', valeurProposee: null });
+  }
+  return succes(null);
+}
+
+/**
+ * R-ajout 3, autre sens — pas de taille fixe sur un gâteau vendu par personne
+ * avec un minimum (`minimum` : celui de son prix par personne, en cours ou prévu).
+ * Le minimum ne se corrige pas après coup dans ce lot (question 130) : aucune
+ * valeur à appliquer, le message dit la vraie sortie (ajouter un autre gâteau).
+ */
+export function validerTailleSansMinimum(nom: string, minimum: number | null): Resultat<null> {
+  if (minimum !== null) return signaler('ERR_TAILLE_AVEC_MINIMUM', { nom, minimum }, { champ: 'parts' });
+  return succes(null);
+}
+
+/**
  * R-ajout 2 — un gâteau a au moins une taille fixe (tailles standard, chacune
  * une seule fois, prix > 0) ou un prix par personne (prix > 0, minimum vide ou
  * entier >= 1). Avec un prix par personne, les tailles fixes s'arrêtent à
@@ -180,6 +208,8 @@ export function validerGateauAjoute(s: SaisieGateau, c: ContexteAjout): Resultat
     if (m !== null && !(Number.isSafeInteger(m) && m >= 1)) {
       return signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'minimum de parts' }, { champ: 'minimum' });
     }
+    const combinaison = validerMinimumSansTailles(s.tailles.length, m);
+    if (!combinaison.ok) return combinaison;
   }
 
   for (const t of s.tailles) {

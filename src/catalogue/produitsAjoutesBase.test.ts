@@ -243,7 +243,8 @@ test("ajouterGateau Brésilienne 6P/8P → 2 fiches régime A, 2 prix source « 
 
 test("ajouterGateau avec prix par personne → fiche régime C liée, base personne, minimum gardé", async () => {
   const { s, table } = service();
-  const r = await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  // Sans taille fixe : un minimum avec des tailles fixes est refusé depuis l'essai réel du 30/11/2026 (D1).
+  const r = await s.ajouterGateau({ nom: "Charlotte", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
   assert.ok(r.ok);
   const par = r.donnees.prix.find((p) => p.libelle === "Par personne");
   assert.ok(par);
@@ -381,7 +382,8 @@ test("changerPrixAjoute : prix invalide ou clé inconnue refusés", async () => 
 
 test("completerGateau avec prix par personne sur un gâteau qui en a déjà un → nouveau prix demain, minimum porté par la nouvelle version", async () => {
   const { s, table } = service();
-  const cree = await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  // Sans taille fixe : un minimum avec des tailles fixes est refusé depuis l'essai réel du 30/11/2026 (D1).
+  const cree = await s.ajouterGateau({ nom: "Charlotte", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
   assert.ok(cree.ok);
   const cle = cree.donnees.prix.find((p) => p.libelle === "Par personne")!.cleCatalogue;
   const r = await s.completerGateau("charlotte", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: MINIMUM_BIS } }, PAR);
@@ -780,4 +782,71 @@ test("fiche lue sans la propriété ajoutePar → traitée comme importée : ERR
   assert.ok(!r.ok);
   assert.equal(r.code, "ERR_DROIT_INSUFFISANT");
   assert.equal(j.insertionsVersion.length, 0);
+});
+
+// ------------------------------------------------------------ Essai réel (30/11/2026) — D1 : minimum + tailles fixes
+
+const MINIMUM_ESSAI = 10;
+
+test("D1 chemin 1 : ajouterGateau avec tailles fixes ET minimum → ERR_MINIMUM_AVEC_TAILLES_FIXES, rien d'écrit", async () => {
+  const { s, table } = service();
+  const avant = table.fiches.size;
+  const r = await s.ajouterGateau({ nom: "Royal chocolat", tailles: BRESILIENNE.tailles, parPersonne: { prixCentimes: PRIX_PERSONNE_TER, minimum: MINIMUM_ESSAI } }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_MINIMUM_AVEC_TAILLES_FIXES");
+  assert.equal(r.champ, "minimum");
+  assert.equal(r.valeurProposee, null);
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.size, 0);
+  // Même gâteau sans minimum (« Opéra ») : accepté.
+  assert.ok((await s.ajouterGateau({ nom: "Opéra", tailles: BRESILIENNE.tailles, parPersonne: { prixCentimes: PRIX_PERSONNE_TER, minimum: null } }, PAR)).ok);
+});
+
+test("D1 chemin 2 : prix par personne AVEC minimum sur un gâteau à tailles fixes (même retirée) → refus, rien d'écrit ; sans minimum : accepté", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const avant = table.fiches.size;
+  const r = await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_MINIMUM_AVEC_TAILLES_FIXES");
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.get("bresilienne")!.surCommande, null);
+
+  // Une taille retirée compte encore : elle se remet en vente.
+  assert.ok((await s.basculerTaille("bresilienne", 8, false)).ok);
+  const retiree = await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  assert.ok(!retiree.ok && retiree.code === "ERR_MINIMUM_AVEC_TAILLES_FIXES");
+
+  assert.ok((await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  // Prix par personne déjà là : un nouveau minimum est refusé de la même façon, rien d'écrit.
+  const cle = table.gateaux.get("bresilienne")!.surCommande!;
+  const versions = table.fiches.get(cle)!.prix.length;
+  const encore = await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: MINIMUM } }, PAR);
+  assert.ok(!encore.ok && encore.code === "ERR_MINIMUM_AVEC_TAILLES_FIXES");
+  assert.equal(table.fiches.get(cle)!.prix.length, versions);
+});
+
+test("D1 chemin 3 : ajouter une taille à un gâteau par personne qui a un minimum → ERR_TAILLE_AVEC_MINIMUM, rien d'écrit", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Trianon", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR)).ok);
+  const avant = table.fiches.size;
+  const r = await s.completerGateau("trianon", { taille: { parts: 6, prixCentimes: PRIX_6P } }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_TAILLE_AVEC_MINIMUM");
+  assert.match(r.message, /« Trianon » se vend par personne à partir de 20 parts/);
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.get("trianon")!.tailles.length, 0);
+});
+
+test("D1 chemin 3 : un minimum prévu pour demain compte aussi ; sans minimum, la taille s'ajoute", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Trianon", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  assert.ok((await s.completerGateau("trianon", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: MINIMUM } }, PAR)).ok);
+  const demain = await s.completerGateau("trianon", { taille: { parts: 6, prixCentimes: PRIX_6P } }, PAR);
+  assert.ok(!demain.ok && demain.code === "ERR_TAILLE_AVEC_MINIMUM");
+
+  const libre = service();
+  assert.ok((await libre.s.ajouterGateau({ nom: "Trianon", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  assert.ok((await libre.s.completerGateau("trianon", { taille: { parts: 6, prixCentimes: PRIX_6P } }, PAR)).ok);
+  assert.equal(table.gateaux.get("trianon")!.tailles.length, 0);
 });

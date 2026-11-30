@@ -26,6 +26,8 @@ export type FormGateau = {
   prixPar: string;
   /** Minimum de parts, facultatif (chaîne de chiffres, vide = aucun). */
   minimum: string;
+  /** Minimum retiré quand une taille fixe a été cochée (pour le dire à l'écran, jamais en silence). */
+  minimumRetire?: string;
 };
 
 export const formulaireSimpleVide = (): FormSimple => ({ nom: '', rayon: null, prix: '', enGrille: false });
@@ -58,11 +60,36 @@ function trier(tailles: TailleSaisie[]): TailleSaisie[] {
   return [...tailles].sort((a, b) => a.parts - b.parts);
 }
 
-/** Coche ou décoche une taille (une taille non proposée ne se coche pas ; une cochée se décoche toujours). */
+/**
+ * Coche ou décoche une taille (une taille non proposée ne se coche pas ; une cochée se décoche toujours).
+ * Cocher une taille alors qu'un minimum est saisi retire le minimum (R-ajout 3 : jamais tailles
+ * fixes ET minimum) et le retient dans `minimumRetire` pour que l'écran le dise.
+ */
 export function basculerTaille(f: FormGateau, parts: number, standard: readonly number[]): FormGateau {
-  if (f.tailles.some((t) => t.parts === parts)) return { ...f, tailles: f.tailles.filter((t) => t.parts !== parts) };
+  if (f.tailles.some((t) => t.parts === parts)) {
+    const tailles = f.tailles.filter((t) => t.parts !== parts);
+    return tailles.length === 0 ? { ...f, tailles, minimumRetire: undefined } : { ...f, tailles };
+  }
   if (!taillesOffertes(standard, f.parPersonne).includes(parts)) return f;
-  return { ...f, tailles: trier([...f.tailles, { parts, prix: '' }]) };
+  const minimum = f.minimum.trim();
+  const retrait = minimum === '' ? {} : { minimum: '', minimumRetire: minimum };
+  return { ...f, ...retrait, tailles: trier([...f.tailles, { parts, prix: '' }]) };
+}
+
+/** Le champ « Minimum de parts » ne se propose que si aucune taille fixe n'est cochée (R-ajout 3). */
+export function minimumPropose(f: FormGateau): boolean {
+  return f.tailles.length === 0;
+}
+
+/** Phrase à montrer quand cocher une taille a retiré le minimum saisi ; null sinon. */
+export function avisMinimumRetire(f: FormGateau): string | null {
+  if (!f.minimumRetire || f.tailles.length === 0) return null;
+  return `Minimum de ${f.minimumRetire} parts retiré : un gâteau avec des tailles fixes n’a pas de minimum.`;
+}
+
+/** « Ajouter un prix par personne » : champ minimum seulement pour un gâteau sans aucune taille fixe (même retirée). */
+export function minimumProposeAuGateau(p: ProduitAjouteVue): boolean {
+  return !p.prix.some((l) => l.parts !== null);
 }
 
 export function fixerPrixTaille(f: FormGateau, parts: number, prix: string): FormGateau {
@@ -83,6 +110,7 @@ export function fixerParPersonne(f: FormGateau, oui: boolean): FormGateau {
  * corriger dans le formulaire.
  */
 export function appliquerProposition(f: FormGateau, code: string, valeurProposee: unknown, standard: readonly number[]): FormGateau | null {
+  if (code === 'ERR_MINIMUM_AVEC_TAILLES_FIXES') return { ...f, minimum: '' };
   if (typeof valeurProposee !== 'number') return null;
   if (code === 'ERR_TAILLE_FIXE_TROP_GRANDE' || code === 'ERR_TAILLE_EN_DOUBLE') {
     return f.tailles.some((t) => t.parts === valeurProposee) ? { ...f, tailles: f.tailles.filter((t) => t.parts !== valeurProposee) } : null;
@@ -116,6 +144,8 @@ export function libelleSortie(e: Echec): string | undefined {
       return libelleCorrection('ERR_DERNIERE_TAILLE', { nom: '' });
     case 'ERR_PRIX_INVALIDE':
       return libelleCorrection('ERR_PRIX_INVALIDE', {});
+    case 'ERR_MINIMUM_AVEC_TAILLES_FIXES':
+      return libelleCorrection('ERR_MINIMUM_AVEC_TAILLES_FIXES', { minimum: 0 });
     default: {
       const s = sortieDe(e);
       return s.libelle ?? s.autre;

@@ -15,6 +15,7 @@ import { ChampMinimum, ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre,
 import { Recap } from './FenetreProduitSimple';
 import {
   appliquerProposition,
+  avisMinimumRetire,
   basculerTaille,
   corpsGateau,
   fixerParPersonne,
@@ -22,6 +23,7 @@ import {
   formulaireGateauVide,
   lignesRecapGateau,
   manquantsGateau,
+  minimumPropose,
   taillesOffertes,
   type FormGateau,
 } from './formulaireAjout';
@@ -173,13 +175,19 @@ export function FenetreGateau({
                 />
                 {refusDe(['parPersonne'])}
                 <div>
-                  <ChampMinimum
-                    valeur={f.minimum}
-                    onChange={(minimum) => setF({ ...f, minimum })}
-                    ouvert={pad === 'minimum'}
-                    onOuvrir={(o) => setPad(o ? 'minimum' : null)}
-                    enErreur={refus?.champ === 'minimum'}
-                  />
+                  {/* R-ajout 3 : un minimum seulement sans taille fixe (sinon les tailles ne se vendraient jamais). */}
+                  {minimumPropose(f) ? (
+                    <ChampMinimum
+                      valeur={f.minimum}
+                      onChange={(minimum) => setF({ ...f, minimum, minimumRetire: undefined })}
+                      ouvert={pad === 'minimum'}
+                      onOuvrir={(o) => setPad(o ? 'minimum' : null)}
+                      enErreur={refus?.champ === 'minimum'}
+                    />
+                  ) : (
+                    <p className="text-sm text-ink-2">Pas de minimum de parts : ce gâteau a des tailles fixes.</p>
+                  )}
+                  {avisMinimumRetire(f) ? <p className="mt-1 text-base font-semibold text-ink">{avisMinimumRetire(f)}</p> : null}
                   {refusDe(['minimum'])}
                 </div>
               </div>
