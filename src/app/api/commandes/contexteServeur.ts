@@ -11,15 +11,15 @@ import { journaliser, nouvelleReference } from '@/lib/journal';
 import { FUSEAU } from '@/lib/dateProduction';
 import { lireJoursFermes } from '@/lib/serveur/joursFermes';
 import { lireReglages } from '@/lib/serveur/reglages';
-import { getPrixServeur, getProduitServeur } from '@/catalogue/serveur';
+import { getPrixServeur, getProduitServeur, lireGateauxAjoutes } from '@/catalogue/serveur';
 import type { PrixEnVigueurServeur, ProduitServeur } from '@/catalogue/types';
 import {
-  CORRESPONDANCES_COMPTOIR,
   clesCorrespondances,
   controlerCorrespondancesComptoir,
   type CorrespondanceComptoir,
   type FicheCorrespondance,
 } from '@/catalogue/correspondancesComptoir';
+import { correspondancesAvecAjoutes } from '@/catalogue/produitsAjoutes';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, type DelaisCommande, type ReglementCommande } from '@/domaine/constantes';
 import type { JourFerme } from '@/domaine/calendrier';
 import type { ResoudreProduit } from '@/domaine/commande';
@@ -135,8 +135,12 @@ export async function correspondancesServeur(
   tailles: readonly number[],
   route: string,
 ): Promise<Resultat<readonly CorrespondanceComptoir[]>> {
-  const cles = clesCorrespondances(CORRESPONDANCES_COMPTOIR);
-  if (!produitIds.some((id) => cles.includes(id))) return succes(CORRESPONDANCES_COMPTOIR);
+  // Liste du code + gâteaux ajoutés par le manager (actifs et retirés : une ligne déjà prise reste reconnue).
+  const ajoutes = await lireGateauxAjoutes();
+  if (!ajoutes.ok) return ajoutes;
+  const table = correspondancesAvecAjoutes(ajoutes.donnees);
+  const cles = clesCorrespondances(table);
+  if (!produitIds.some((id) => cles.includes(id))) return succes(table);
   const fiches = new Map<string, FicheCorrespondance | null>();
   for (const cle of cles) {
     const produit = await getProduitServeur(cle);
@@ -147,8 +151,8 @@ export async function correspondancesServeur(
     const prix = await getPrixServeur(cle, datePrise);
     fiches.set(cle, { produit: produit.donnees, prix: prix.ok ? prix.donnees : null });
   }
-  const erreurs = controlerCorrespondancesComptoir(CORRESPONDANCES_COMPTOIR, (cle) => fiches.get(cle) ?? null, tailles);
-  if (erreurs.length === 0) return succes(CORRESPONDANCES_COMPTOIR);
+  const erreurs = controlerCorrespondancesComptoir(table, (cle) => fiches.get(cle) ?? null, tailles);
+  if (erreurs.length === 0) return succes(table);
   const reference = nouvelleReference();
   journaliser({
     niveau: 'erreur',

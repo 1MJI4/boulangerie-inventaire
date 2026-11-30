@@ -28,6 +28,7 @@ import type { ChoixGout } from '../../domaine/gouts.ts';
 import { demandeUneViande, goutsInitiaux, motDuChoix } from '../../domaine/gouts.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
 import { RACCOURCIS_GATEAUX, type RaccourciGateau } from '../../catalogue/raccourcisGateaux.ts';
+import type { GateauAjoute } from '../../catalogue/produitsAjoutes.ts';
 
 // ---------------------------------------------------------------------------
 // Données reçues du serveur
@@ -35,11 +36,30 @@ import { RACCOURCIS_GATEAUX, type RaccourciGateau } from '../../catalogue/raccou
 
 /** Un produit du catalogue de COMMANDE et son prix à la date de prise (GET /api/tarifs). */
 export type FicheCatalogue = {
-  produit: ProduitRegle & { regimePrix: RegimePrix; categorie: string; estFavori: boolean };
+  produit: ProduitRegle & {
+    regimePrix: RegimePrix;
+    categorie: string;
+    estFavori: boolean;
+    /**
+     * Produit ajouté par le manager, puis retiré : caché de la grille, de la
+     * recherche et des tuiles, mais gardé dans `fiches` pour qu'une commande
+     * déjà prise le porte encore (nom, prix, total). Absent = false.
+     */
+    retire?: boolean;
+  };
   prix: PrixRegle;
 };
 
-export type CatalogueCommande = { date: DateISO; fiches: FicheCatalogue[] };
+export type CatalogueCommande = {
+  date: DateISO;
+  fiches: FicheCatalogue[];
+  /**
+   * Gâteaux ajoutés par le manager (actifs et retirés) : de quoi fusionner les
+   * tuiles et les correspondances comptoir (src/catalogue/produitsAjoutes.ts).
+   * Absent = aucun ajout.
+   */
+  gateauxAjoutes?: readonly GateauAjoute[];
+};
 
 /** GET /api/calendrier : de quoi rejouer le domaine sur la tablette. */
 export type ContexteCalendrier = {
@@ -67,6 +87,7 @@ export function normaliserRecherche(valeur: string): string {
 export function rayonsDe(catalogue: CatalogueCommande): string[] {
   const vus: string[] = [];
   for (const f of catalogue.fiches) {
+    if (f.produit.retire === true) continue;
     if (f.produit.regimePrix !== null && !vus.includes(f.produit.categorie)) vus.push(f.produit.categorie);
   }
   return vus;
@@ -93,7 +114,7 @@ export const RAYONS_HORS_LISTE_PAR_DEFAUT: readonly string[] = ['Frigo-Boisson',
 export function fichesVisibles(catalogue: CatalogueCommande, recherche: string, rayon: string | null): FicheCatalogue[] {
   const mots = normaliserRecherche(recherche).split(/\s+/).filter(Boolean);
   const fiches = catalogue.fiches.filter((f) => {
-    if (f.produit.regimePrix === null) return false;
+    if (f.produit.regimePrix === null || f.produit.retire === true) return false;
     if (rayon !== null && f.produit.categorie !== rayon) return false;
     if (mots.length === 0 && rayon === null && RAYONS_HORS_LISTE_PAR_DEFAUT.includes(f.produit.categorie)) return false;
     if (mots.length === 0 && rayon === null && f.produit.regimePrix === 'A' && !f.produit.estFavori) return false;
@@ -1176,7 +1197,7 @@ export function boutonsFamilles(catalogue: CatalogueCommande): BoutonFamille[] {
   for (const r of rayons) {
     const regimes = new Set<RegimePrix>();
     for (const f of catalogue.fiches) {
-      if (f.produit.categorie === r && f.produit.regimePrix !== null) regimes.add(f.produit.regimePrix);
+      if (f.produit.categorie === r && f.produit.regimePrix !== null && f.produit.retire !== true) regimes.add(f.produit.regimePrix);
     }
     regimeUnique.set(r, regimes.size === 1 ? [...regimes][0] : null);
   }
@@ -1291,7 +1312,7 @@ export function tuilesRaccourcis(
   raccourcis: readonly RaccourciGateau[] = RACCOURCIS_GATEAUX,
 ): TuileRaccourci[] {
   const mots = normaliserRecherche(recherche).split(/\s+/).filter(Boolean);
-  const fiche = (id: string) => catalogue.fiches.find((f) => f.produit.id === id && f.produit.regimePrix !== null) ?? null;
+  const fiche = (id: string) => catalogue.fiches.find((f) => f.produit.id === id && f.produit.regimePrix !== null && f.produit.retire !== true) ?? null;
   const rayonsGateau = new Set<string>();
   for (const r of raccourcis) {
     const f = r.type === 'surCommande' ? fiche(r.surCommande) : null;

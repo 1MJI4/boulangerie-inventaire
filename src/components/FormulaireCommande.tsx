@@ -88,7 +88,9 @@ import {
   SUPPLEMENT_ECRITURE as SUPPLEMENT_ECRITURE_DOMAINE,
   TAILLES_INTERDITES,
 } from '@/domaine/constantes';
-import { CORRESPONDANCES_COMPTOIR } from '@/catalogue/correspondancesComptoir';
+import { correspondancesAvecAjoutes, raccourcisAvecAjoutes } from '@/catalogue/produitsAjoutes';
+import type { RaccourciGateau } from '@/catalogue/raccourcisGateaux';
+import type { CorrespondanceComptoir } from '@/catalogue/correspondancesComptoir';
 import { LIBELLES_SELON_GOUT } from '@/catalogue/libellesSelonGout';
 import { GOUTS_SUR_COMMANDE } from '@/catalogue/goutsSurCommande';
 import { GOUT_AU_CHOIX, demandeUneViande, goutsAttendus, goutsProposes, motDuChoix, type ChoixGout } from '@/domaine/gouts';
@@ -302,6 +304,16 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   // --- Données serveur ---------------------------------------------------
   const [cal, setCal] = useState<(ContexteCalendrier & { heure: string }) | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueCommande | null>(null);
+  // Gâteaux ajoutés par le manager : listes du code + ajouts (src/catalogue/produitsAjoutes.ts).
+  // Sans ajout (ou catalogue pas encore reçu), ce sont exactement les listes du code.
+  const gateauxAjoutes = catalogue?.gateauxAjoutes;
+  const correspondances = useMemo(() => correspondancesAvecAjoutes(gateauxAjoutes ?? []), [gateauxAjoutes]);
+  const raccourcis = useMemo(() => raccourcisAvecAjoutes(gateauxAjoutes ?? []), [gateauxAjoutes]);
+  // Lue par `setLignes` sans en changer l'identité (des effets en dépendent).
+  const correspondancesCourantes = useRef(correspondances);
+  useEffect(() => {
+    correspondancesCourantes.current = correspondances;
+  }, [correspondances]);
   const [options, setOptions] = useState<OptionsGateau | null>(null);
   const [refusChargement, setRefusChargement] = useState<Echec | null>(null);
 
@@ -315,13 +327,13 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const [origine, setOrigine] = useState<Origine>(commande?.origine ?? (brouillon ? 'whatsapp' : 'comptoir'));
   const [langue, setLangue] = useState<'fr' | 'en'>('fr');
   const [modePaiement, setModePaiement] = useState<ModePaiement>(commande?.modePaiement ?? (brouillon ? 'virement' : 'especes'));
-  const [lignes, setLignesEtat] = useState<LigneEcran[]>(() => (commande ? lignesDepuisCommande(commande) : []));
+  const [lignes, setLignesEtat] = useState<LigneEcran[]>(() => (commande ? lignesDepuisCommande(commande, correspondances) : []));
   // R64 : toute modification du bon passe par ici — une ligne de supplément par
   // personne (Pâte à sucre) reprend aussitôt les parts du gâteau qu'elle accompagne.
   const setLignes = useCallback(
     (maj: SetStateAction<LigneEcran[]>) =>
       setLignesEtat((ls) =>
-        synchroniserSupplementsParPersonne(typeof maj === 'function' ? maj(ls) : maj, SUPPLEMENTS_PAR_PERSONNE, CORRESPONDANCES_COMPTOIR),
+        synchroniserSupplementsParPersonne(typeof maj === 'function' ? maj(ls) : maj, SUPPLEMENTS_PAR_PERSONNE, correspondancesCourantes.current),
       ),
     [],
   );
@@ -555,7 +567,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       delais: cal.delais,
       reglement: cal.reglement,
       // R60 : gâteau sur commande au prix du comptoir (donnée du catalogue).
-      correspondancesComptoir: CORRESPONDANCES_COMPTOIR,
+      correspondancesComptoir: correspondances,
       // R62 : goût obligatoire des gâteaux sur commande (donnée du catalogue).
       goutsSurCommande: GOUTS_SUR_COMMANDE,
       // R63 : forme carré / rond ; R65 : tailles qui ne se font pas (décisions du 26/10/2026).
@@ -571,7 +583,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         : null,
       joursAvantArchivage: JOURS_AVANT_ARCHIVAGE,
     };
-  }, [cal, catalogue, commande]);
+  }, [cal, catalogue, commande, correspondances]);
 
   const prise = cal && catalogue ? { datePrise: catalogue.date, heurePrise: cal.heure } : null;
   const saisie = prise ? versCommandeSaisie(etat, catalogue, prise) : null;
@@ -686,7 +698,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       ls.map((l, j) => {
         if (j !== i) return l;
         const suivante = majLigneEcran(l, partiel);
-        return 'gouts' in partiel ? suivreGout(suivante, catalogue, CORRESPONDANCES_COMPTOIR) : suivante;
+        return 'gouts' in partiel ? suivreGout(suivante, catalogue, correspondances) : suivante;
       }),
     );
   // Chaque gâteau a son bloc « Sur le gâteau », sous sa ligne : sur tablette,
@@ -699,7 +711,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const retirerLigne = (i: number) => setLignes((ls) => ls.filter((_, j) => j !== i));
   /** R63 / R65 : la ligne devient le produit proposé par le domaine (un geste). */
   const remplacer = (i: number, r: SortieRemplacement) =>
-    setLignes((ls) => ls.map((l, j) => (j === i ? appliquerRemplacement(l, r, GOUTS_SUR_COMMANDE, CORRESPONDANCES_COMPTOIR) : l)));
+    setLignes((ls) => ls.map((l, j) => (j === i ? appliquerRemplacement(l, r, GOUTS_SUR_COMMANDE, correspondances) : l)));
   /** Goûts attendus sur une ligne : donnée du gâteau commandé, ou 1 pour un gâteau libre. */
   const goutsDeLaLigne = (l: LigneEcran): number => {
     if (l.produitId === null) return l.gateauLibre === true ? 1 : 0;
@@ -731,7 +743,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
     const photo = photoChoisie ?? (photoEnAttente && !estSupplement(f) ? photoEnAttente : undefined);
     if (photo && photo === photoEnAttente) setPhotoEnAttente(null);
     const t = photo
-      ? ajouterAvecPhoto(lignes, f, photo, catalogue, famillesGateau, SUPPLEMENTS_PAR_PERSONNE, CORRESPONDANCES_COMPTOIR)
+      ? ajouterAvecPhoto(lignes, f, photo, catalogue, famillesGateau, SUPPLEMENTS_PAR_PERSONNE, correspondances)
       : toucherProduit(lignes, f, famillesGateau);
     setLignes(t.lignes);
     setActif(`${t.cle}.${t.champ}`);
@@ -935,8 +947,8 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       // R60 : la taille existe au comptoir → la ligne devient le gâteau du comptoir.
       if (s.code === 'ERR_PRIX_COMPTOIR' && ligne.quantite !== null) {
         // Ligne déjà au comptoir mais pas au bon goût : sa taille, pas sa quantité 1.
-        const parts = tailleChoisie(ligne, CORRESPONDANCES_COMPTOIR) ?? ligne.quantite;
-        return setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, parts, catalogue, CORRESPONDANCES_COMPTOIR) : l)));
+        const parts = tailleChoisie(ligne, correspondances) ?? ligne.quantite;
+        return setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, parts, catalogue, correspondances) : l)));
       }
       if ((champ === 'quantite') && typeof v === 'number') return majLigne(i, { quantite: v });
       if (s.code === 'ERR_SOUS_PLANCHER' && typeof v === 'number') return majLigne(i, { prixUnitaireCentimes: v, deverrouillage: null });
@@ -1136,7 +1148,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
                   key="passer-au-minimum"
                   onClick={() =>
                     setLignes((ls) =>
-                      ls.map((l, j) => (j === g ? { ...choisirTaille(l, min, catalogue, CORRESPONDANCES_COMPTOIR), forme: null } : l)),
+                      ls.map((l, j) => (j === g ? { ...choisirTaille(l, min, catalogue, correspondances), forme: null } : l)),
                     )
                   }
                 >
@@ -1233,7 +1245,8 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       zoneDessin,
       remarques,
     });
-  const [empreinteInitiale] = useState(() =>
+  // Empreinte de la commande telle qu'ouverte : comparée à la saisie pour savoir si « Annuler » doit demander.
+  const empreinteOuverte = (table: readonly CorrespondanceComptoir[]) =>
     commande
       ? empreinteSaisie({
           client: commande.client,
@@ -1242,7 +1255,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
           heureRetrait: commande.retraitHeure ?? '',
           origine: commande.origine,
           modePaiement: commande.modePaiement,
-          lignes: synchroniserSupplementsParPersonne(lignesDepuisCommande(commande), SUPPLEMENTS_PAR_PERSONNE, CORRESPONDANCES_COMPTOIR),
+          lignes: synchroniserSupplementsParPersonne(lignesDepuisCommande(commande, table), SUPPLEMENTS_PAR_PERSONNE, table),
           acompte: commande.acompteCentimes,
           totalConvenu,
           photoWhatsapp: commande.photoWhatsapp ?? false,
@@ -1250,8 +1263,24 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
           zoneDessin: commande.zoneDessin === true,
           remarques: commande.remarques ?? '',
         })
-      : null,
-  );
+      : null;
+  const [empreinteInitiale, setEmpreinteInitiale] = useState(() => empreinteOuverte(correspondances));
+  // Commande rouverte AVANT l'arrivée du catalogue : ses lignes ont été lues avec les seules listes du code.
+  // Quand les gâteaux ajoutés arrivent, un gâteau ajouté déjà pris au comptoir (1 pièce) retrouve son gâteau
+  // d'origine (boutons de taille), et l'empreinte d'ouverture suit pour ne pas signaler une modification fantôme.
+  const ajoutsRelus = useRef(false);
+  useEffect(() => {
+    if (!commande || ajoutsRelus.current || !gateauxAjoutes || gateauxAjoutes.length === 0) return;
+    ajoutsRelus.current = true;
+    setLignesEtat((ls) =>
+      ls.map((l) => {
+        const d = l.origineSurCommande === null && l.quantite === 1 ? gateauSurCommandeDe(l.produitId, correspondances) : null;
+        return d ? { ...l, origineSurCommande: d.surCommande } : l;
+      }),
+    );
+    setEmpreinteInitiale(empreinteOuverte(correspondances));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gateauxAjoutes, correspondances]);
   const annuler = () => {
     const aPerdre = modification ? empreinte() !== empreinteInitiale : saisieEntamee({ client, telephone, lignes, remarques });
     if (aPerdre) setAbandonOuvert(true);
@@ -1552,7 +1581,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
             }
             onChange={(v) =>
               setLignes((ls) =>
-                basculerSupplementParPersonne(ls, SUPPLEMENT_PATE_A_SUCRE, v, catalogue, famillesGateau, SUPPLEMENTS_PAR_PERSONNE, CORRESPONDANCES_COMPTOIR),
+                basculerSupplementParPersonne(ls, SUPPLEMENT_PATE_A_SUCRE, v, catalogue, famillesGateau, SUPPLEMENTS_PAR_PERSONNE, correspondances),
               )
             }
           >
@@ -1630,12 +1659,12 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
                     ligne={ligne}
                     fiche={fiche}
                     ficheGateau={ficheDe(catalogue, gateauDeLaLigne(ligne))}
-                    tailleCourante={tailleChoisie(ligne, CORRESPONDANCES_COMPTOIR)}
+                    tailleCourante={tailleChoisie(ligne, correspondances)}
                     prixTaille={(t) =>
-                      ficheComptoirPourTaille(gateauDeLaLigne(ligne), t, catalogue, CORRESPONDANCES_COMPTOIR, ligne.gouts)?.prix.prixCentimes ?? null
+                      ficheComptoirPourTaille(gateauDeLaLigne(ligne), t, catalogue, correspondances, ligne.gouts)?.prix.prixCentimes ?? null
                     }
                     onTaille={(t) =>
-                      setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, t, catalogue, CORRESPONDANCES_COMPTOIR) : l)))
+                      setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, t, catalogue, correspondances) : l)))
                     }
                     resultat={r}
                     unite={unite}
@@ -1644,6 +1673,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
                     detail={ligneDetail === ligne.cle}
                     basculerDetail={() => setLigneDetail(ligneDetail === ligne.cle ? null : ligne.cle)}
                     options={options}
+                    raccourcis={raccourcis}
                     tailles={cal.reglement.taillesGateau}
                     unGateau={fiche !== null && estFicheGateauDuComptoir(fiche, famillesGateau)}
                     onChange={(p) => majLigne(i, p)}
@@ -2626,7 +2656,7 @@ function formeEnregistree(l: Commande['lignes'][number]): Forme | null {
 }
 
 /** Commande enregistrée → lignes de l'écran (prix appliqués et accords conservés). */
-function lignesDepuisCommande(c: Commande): LigneEcran[] {
+function lignesDepuisCommande(c: Commande, correspondances: readonly CorrespondanceComptoir[]): LigneEcran[] {
   // Lot 2 : écriture et photo par gâteau ; commande ancienne → sur son premier gâteau.
   const sur = surLesGateaux(c);
   const ecritures = sur.some((s) => s.texteGateau !== null);
@@ -2676,7 +2706,7 @@ function lignesDepuisCommande(c: Commande): LigneEcran[] {
       // les boutons de taille du gâteau d'origine restent affichés à la
       // modification. Plusieurs pièces (achat comptoir) : quantité au pavé, inchangée.
       origineSurCommande:
-        l.quantite === 1 ? (gateauSurCommandeDe(produitId, CORRESPONDANCES_COMPTOIR)?.surCommande ?? null) : null,
+        l.quantite === 1 ? (gateauSurCommandeDe(produitId, correspondances)?.surCommande ?? null) : null,
       texteGateau: sur[i]?.texteGateau ?? '',
       sansEcriture: sur[i]?.sansEcriture === true,
       photoImprimee: sur[i]?.photoImprimee === true,
@@ -3285,6 +3315,7 @@ function LigneDuBon({
   onAutreForme,
   onRetirerPhoto,
   onGoutChoisi,
+  raccourcis,
 }: {
   ligne: LigneEcran;
   fiche: FicheTarifee | null;
@@ -3315,6 +3346,8 @@ function LigneDuBon({
   onAutreForme: () => void;
   /** Retire la photo de modèle de la ligne (la ligne reste). */
   onRetirerPhoto: () => void;
+  /** Tuiles de gâteaux du comptoir (liste du code + ajouts du manager) : le goût qu'elles disent déjà. */
+  raccourcis: readonly RaccourciGateau[];
   /** Goût choisi (tous les étages) : l'écran peut montrer l'étape suivante. */
   onGoutChoisi?: () => void;
 }) {
@@ -3634,7 +3667,7 @@ function LigneDuBon({
           choix={choixGout}
           attendus={goutsAttendus(choixGout, ficheGateau)}
           gouts={ligne.gouts}
-          goutPose={goutDitParLaTuile(ligne)}
+          goutPose={goutDitParLaTuile(ligne, raccourcis)}
           decorations={ligne.decorations}
           options={options}
           onGouts={(gouts) => onChange({ gouts })}
@@ -3795,7 +3828,7 @@ function GrilleProduits({
   const autres = familles.filter((b) => !b.enAvant);
   const fiches = fichesVisibles(catalogue, recherche, rayon);
   // Gâteaux du comptoir en accès direct (19/11/2026) : en tête de la famille « Gâteau ».
-  const tuiles = tuilesRaccourcis(catalogue, lignes, recherche, rayon);
+  const tuiles = tuilesRaccourcis(catalogue, lignes, recherche, rayon, raccourcisAvecAjoutes(catalogue.gateauxAjoutes ?? []));
   const carte = tablette ? 'h-full min-h-16 gap-0.5 px-2.5 py-1.5' : 'h-full min-h-20 gap-1 px-3 py-2';
   const nomCarte = (libelle: string) =>
     `break-words pr-6 font-medium text-ink ${
@@ -4115,7 +4148,7 @@ function LigneCarnet({
   const viande = ligneAViande(l) ? (gouts[0] ?? null) : null;
   const nomComplet = viande ? `${nom} · ${viande}` : nom;
   const details = [
-    gouts.length > 0 && !viande && !goutDitParLaTuile(l) ? `goût : ${gouts.join(' · ')}` : null,
+    gouts.length > 0 && !viande && !goutDitParLaTuile(l, raccourcisAvecAjoutes(catalogue.gateauxAjoutes ?? [])) ? `goût : ${gouts.join(' · ')}` : null,
     l.forme === 'carre' ? 'carré' : l.forme === 'rond' ? 'rond' : null,
     (l.decorations ?? []).length > 0 ? `décoration : ${(l.decorations ?? []).join(', ')}` : null,
     l.texteGateau ? `écriture : « ${l.texteGateau} »` : null,

@@ -18,7 +18,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { reponseEchec, traiterErreur } from '@/lib/erreurBase';
 import { exigerRole } from '@/lib/auth/garde';
-import { listerParCategorieServeur } from '@/catalogue/serveur';
+import { lireGateauxAjoutes, listerParCategorieServeur } from '@/catalogue/serveur';
 import { signaler } from '@/domaine/messages';
 import { estDateISO } from '@/domaine/calendrier';
 import { priseBruxelles } from '@/app/api/commandes/contexteServeur';
@@ -51,6 +51,10 @@ export async function GET(request: Request) {
     const date = demandee && estDateISO(demandee) ? demandee : priseBruxelles(new Date()).datePrise;
     const rayons = await listerParCategorieServeur(date);
     if (!rayons.ok) return refus(rayons, 'GET /api/tarifs');
+    // Gâteaux ajoutés par le manager : sans eux, une correspondance comptoir manquerait
+    // et un prix changerait. Illisibles : on refuse, jamais une liste vide en silence.
+    const gateauxAjoutes = await lireGateauxAjoutes();
+    if (!gateauxAjoutes.ok) return refus(gateauxAjoutes, 'GET /api/tarifs');
 
     // Forme FicheCatalogue (src/components/commande/modele.ts) : ce que le domaine lit.
     const fiches = rayons.donnees.flatMap((r) =>
@@ -64,6 +68,7 @@ export async function GET(request: Request) {
           regimePrix: produit.regimePrix,
           famille: produit.famille,
           estFavori: produit.estFavori,
+          retire: produit.retire,
         },
         prix: {
           prixCentimes: prix.prixCentimes,
@@ -79,7 +84,7 @@ export async function GET(request: Request) {
         },
       })),
     );
-    return NextResponse.json({ date, fiches }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ date, fiches, gateauxAjoutes: gateauxAjoutes.donnees }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const { corps, statut } = traiterErreur(error, 'GET /api/tarifs');
     return NextResponse.json(corps, { status: statut });
