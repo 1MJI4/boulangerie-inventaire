@@ -298,6 +298,14 @@ export type ParametresMessages = {
   /** Comptage : le produit qu'un vendeur veut ajouter est déjà dans la liste d'inventaire. `nom` : libellé existant. */
   ERR_PRODUIT_DEJA_DANS_LISTE: { nom: string };
 
+  // --- Ajout d'un produit au tarif par le manager (src/domaine/ajoutProduit.ts) -----------
+  /** Prix absent, nul, négatif ou non entier en centimes. */
+  ERR_PRIX_INVALIDE: Record<string, never>;
+  /** Le nom existe déjà dans ce rayon (`archive` : retiré de la vente, remettable). */
+  ERR_PRODUIT_DEJA_AU_TARIF: { nom: string; archive: boolean };
+  /** Gâteau ajouté : la même taille fixe est saisie deux fois. */
+  ERR_TAILLE_EN_DOUBLE: { parts: number };
+
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
   ERR_CONFIGURATION_SERVEUR: AvecReference;
@@ -1198,6 +1206,27 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     cas: 'Comptage : un vendeur ajoute un produit qui existe déjà dans la liste d’inventaire.',
     message: (p) => `« ${p.nom} » est déjà dans la liste. Cherchez-le avec « Chercher » pour le compter.`,
     correction: () => 'Chercher ce produit',
+  },
+  ERR_PRIX_INVALIDE: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un produit au tarif : prix vide, nul, négatif ou avec des fractions de centime.',
+    message: () => 'Indiquez un prix supérieur à zéro, en euros et centimes.',
+    correction: () => 'Corriger le prix',
+  },
+  ERR_PRODUIT_DEJA_AU_TARIF: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un produit au tarif : le nom existe déjà dans ce rayon (en vente, ou retiré et remettable).',
+    message: (p) =>
+      p.archive
+        ? `« ${p.nom} » a été retiré du tarif. Remettez-le en vente plutôt que de le recréer.`
+        : `« ${p.nom} » existe déjà dans ce rayon. Ouvrez ce produit plutôt que de le recréer.`,
+    correction: (p) => (p.archive ? 'Le remettre en vente' : 'Voir ce produit'),
+  },
+  ERR_TAILLE_EN_DOUBLE: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un gâteau au tarif : la même taille est saisie deux fois.',
+    message: (p) => `La taille de ${p.parts} parts est saisie deux fois. Gardez-la une seule fois.`,
+    correction: () => 'Retirer la taille en double',
   },
 
   // --- Techniques ------------------------------------------------------------------------
