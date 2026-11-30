@@ -178,6 +178,8 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_TAILLE_EN_DOUBLE: { parts: 6 },
   ERR_TAILLE_AJOUT_NON_STANDARD: { parts: 7, inferieure: 6, superieure: 8 },
   ERR_TAILLE_FIXE_TROP_GRANDE: { parts: 10, maximum: 8 },
+  ERR_DERNIERE_TAILLE: { nom: 'Brésilienne' },
+  ERR_PRODUIT_DEJA_COMMANDE: { nom: 'Brésilienne' },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },

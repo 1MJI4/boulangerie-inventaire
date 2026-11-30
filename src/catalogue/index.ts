@@ -35,3 +35,5 @@ export {
   validerRayonPhoto,
 } from "./photosModeles.ts";
 export type { ModificationPhoto, PhotoModele, SaisieCreationPhoto } from "./photosModeles.ts";
+// Produits ajoutés par le manager : types de lecture (les écritures sont dans ./serveur.ts).
+export type { ProduitAjouteVue, PrixAjouteVue } from "./produitsAjoutesBase.ts";

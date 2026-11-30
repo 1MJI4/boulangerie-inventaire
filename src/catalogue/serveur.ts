@@ -28,7 +28,7 @@
 import type { Resultat } from "../domaine/resultat.ts";
 import type { OptionsListe } from "./catalogue.ts";
 import type { ChampsProduitModifiables, ClientEcritureCatalogue, DepotEcritureCatalogue, PrixAttendu, ProduitAttendu } from "./ecritureBase.ts";
-import { creerLecteurBase, dateIsoVersBase, type LecteurCatalogueBase, type ProduitAvecPrixBase, type SourceCatalogueBase } from "./lectureBase.ts";
+import { creerLecteurBase, dateBaseVersIso, dateIsoVersBase, type LecteurCatalogueBase, type ProduitAvecPrixBase, type SourceCatalogueBase } from "./lectureBase.ts";
 import type { DateISO, PrixEnVigueurServeur, ProduitServeur, RayonAuTarifServeur } from "./types.ts";
 import { aujourdhuiMagasin } from "./lectureBase.ts";
 import { creerGaleriePhotos, type CreationAvecImage, type DepotPhotosModeles, type GaleriePhotosBase, type OptionsListePhotos } from "./photosModelesBase.ts";
@@ -36,6 +36,18 @@ import type { CatalogueDesPhotos, LignePhotoBase, ModificationPhoto, PhotoModele
 import { signaler } from "../domaine/messages.ts";
 import type { Echec } from "../domaine/resultat.ts";
 import { journaliser, nouvelleReference } from "../lib/journal.ts";
+import type { ContexteAjout, SaisieGateau, SaisieProduitSimple } from "../domaine/ajoutProduit.ts";
+import { lireReglages, TAILLES_GATEAU_DEFAUT } from "../lib/serveur/reglages.ts";
+import {
+  creerProduitsAjoutes,
+  type DepotProduitsAjoutes,
+  type FicheBase,
+  type GateauBase,
+  type ProduitAjouteVue,
+  type ProduitsAjoutesBase,
+  type VersionPrixBase,
+} from "./produitsAjoutesBase.ts";
+import type { GateauAjoute } from "./produitsAjoutes.ts";
 
 // ------------------------------------------------------------ Client Prisma
 // Typage volontairement minimal : ce module ne dépend que des méthodes qu'il
@@ -364,4 +376,304 @@ export function masquerPhotoModele(id: string, masquee: boolean): Promise<Result
 /** Boutons ◀ ▶ : échange avec la voisine du rayon. Renvoie le rayon entier (masquées comprises), dans le nouvel ordre. */
 export function deplacerPhotoModele(id: string, sens: "avant" | "apres"): Promise<Resultat<PhotoModele[]>> {
   return avecGalerie((g) => g.deplacerPhotoModele(id, sens));
+}
+
+// ------------------------------------------------------------ Produits ajoutés par le manager
+// Logique et validations : ./produitsAjoutesBase.ts (pur, testé sur un dépôt en
+// mémoire). Ici : uniquement le branchement Prisma (ProduitCatalogue, PrixProduit,
+// GateauAjoute, TailleGateauAjoute, lecture de LigneCommande). Chaque écriture
+// est UNE transaction ; aucune suppression. Aucun cache : une fiche ajoutée est
+// visible tout de suite par `listerParCategorieServeur` (le lecteur partagé ne
+// garde que l'objet de lecture, jamais de données).
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export interface ClientPrismaAjoutes {
+  produitCatalogue: { findMany: Methode; create: Methode; update: Methode };
+  prixProduit: { create: Methode; update: Methode };
+  gateauAjoute: { findMany: Methode; create: Methode; update: Methode };
+  tailleGateauAjoute: { create: Methode; updateMany: Methode };
+  ligneCommande: { count: Methode };
+}
+export interface ClientPrismaAjoutesAvecTransaction extends ClientPrismaAjoutes {
+  $transaction: (travail: (tx: any) => Promise<any>, options?: { timeout?: number; maxWait?: number }) => Promise<any>;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** true si le client connaît les modèles ajoutés (garde-fou : client Prisma non régénéré). */
+export function connaitProduitsAjoutes(client: unknown): client is ClientPrismaAjoutesAvecTransaction {
+  const c = client as Partial<ClientPrismaAjoutes> | null;
+  return typeof c?.gateauAjoute?.findMany === "function" && typeof c?.tailleGateauAjoute?.create === "function";
+}
+
+const CHAMPS_FICHE_AJOUTEE = {
+  cleCatalogue: true,
+  nom: true,
+  categorie: true,
+  sousCategorie: true,
+  regimePrix: true,
+  actif: true,
+  ajoutePar: true,
+  prix: { select: { id: true, prixCentimes: true, basePrix: true, valideDu: true, valideAu: true, minimum: true }, orderBy: { valideDu: "asc" } },
+} as const;
+
+type LigneFicheAjoutee = Omit<FicheBase, "cle" | "prix"> & {
+  cleCatalogue: string;
+  prix: { id: number; prixCentimes: number; basePrix: "piece" | "personne"; valideDu: Date; valideAu: Date | null; minimum: number | null }[];
+};
+
+function ficheDepuisBase(l: LigneFicheAjoutee): FicheBase {
+  const prix: VersionPrixBase[] = l.prix.map((v) => ({
+    id: v.id,
+    prixCentimes: v.prixCentimes,
+    basePrix: v.basePrix,
+    valideDu: dateBaseVersIso(v.valideDu),
+    valideAu: v.valideAu === null ? null : dateBaseVersIso(v.valideAu),
+    minimum: v.minimum,
+  }));
+  return { cle: l.cleCatalogue, nom: l.nom, categorie: l.categorie, sousCategorie: l.sousCategorie, regimePrix: l.regimePrix, actif: l.actif, ajoutePar: l.ajoutePar, prix };
+}
+
+/**
+ * Dépôt Prisma des produits ajoutés. `transaction` absent : on est déjà dans une
+ * transaction (client `tx`), le travail s'exécute directement.
+ */
+export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transaction?: ClientPrismaAjoutesAvecTransaction["$transaction"]): DepotProduitsAjoutes {
+  const idDeFiche = async (cle: string): Promise<number> => {
+    const l = (await client.produitCatalogue.findMany({ where: { cleCatalogue: cle }, select: { id: true } })) as { id: number }[];
+    if (l.length === 0) throw new Error(`Fiche du catalogue introuvable : ${cle}.`);
+    return l[0].id;
+  };
+  const depot: DepotProduitsAjoutes = {
+    async rayons() {
+      const l = (await client.produitCatalogue.findMany({ where: { prix: { some: {} } }, distinct: ["categorie"], select: { categorie: true } })) as { categorie: string }[];
+      return l.map((x) => x.categorie);
+    },
+    async etatDesFiches() {
+      const l = (await client.produitCatalogue.findMany({ select: { cleCatalogue: true, actif: true } })) as { cleCatalogue: string; actif: boolean }[];
+      return new Map(l.map((x) => [x.cleCatalogue, x.actif]));
+    },
+    async lireFiches(cles) {
+      const l = (await client.produitCatalogue.findMany({ where: { cleCatalogue: { in: [...cles] } }, select: CHAMPS_FICHE_AJOUTEE })) as LigneFicheAjoutee[];
+      return l.map(ficheDepuisBase);
+    },
+    async lireFichesAjoutees() {
+      const l = (await client.produitCatalogue.findMany({ where: { ajoutePar: { not: null } }, orderBy: { id: "asc" }, select: CHAMPS_FICHE_AJOUTEE })) as LigneFicheAjoutee[];
+      return l.map(ficheDepuisBase);
+    },
+    async lireGateaux() {
+      const l = (await client.gateauAjoute.findMany({
+        orderBy: { id: "asc" },
+        select: {
+          cle: true,
+          nom: true,
+          actif: true,
+          creePar: true,
+          surCommande: { select: { cleCatalogue: true } },
+          tailles: { orderBy: { parts: "asc" }, select: { parts: true, actif: true, comptoir: { select: { cleCatalogue: true } } } },
+        },
+      })) as {
+        cle: string;
+        nom: string;
+        actif: boolean;
+        creePar: string;
+        surCommande: { cleCatalogue: string } | null;
+        tailles: { parts: number; actif: boolean; comptoir: { cleCatalogue: string } }[];
+      }[];
+      return l.map(
+        (g): GateauBase => ({
+          cle: g.cle,
+          nom: g.nom,
+          actif: g.actif,
+          creePar: g.creePar,
+          surCommande: g.surCommande?.cleCatalogue ?? null,
+          tailles: g.tailles.map((t) => ({ parts: t.parts, actif: t.actif, comptoir: t.comptoir.cleCatalogue })),
+        }),
+      );
+    },
+    async lireGateau(cle) {
+      return (await depot.lireGateaux()).find((g) => g.cle === cle) ?? null;
+    },
+    async ficheCommandee(cles) {
+      return ((await client.ligneCommande.count({ where: { produitCatalogue: { cleCatalogue: { in: [...cles] } } } })) as number) > 0;
+    },
+    async creerFiche(f) {
+      // Au pièce / par personne, jamais au kilo ; TVA à confirmer (NULL) ; source « reglages ».
+      await client.produitCatalogue.create({
+        data: {
+          cleCatalogue: f.cle,
+          nom: f.nom,
+          categorie: f.categorie,
+          sousCategorie: f.sousCategorie,
+          unite: "piece",
+          regimePrix: f.regimePrix,
+          estFavori: f.estFavori,
+          actif: f.actif,
+          ajoutePar: f.ajoutePar,
+          prix: {
+            create: {
+              prixCentimes: f.prixCentimes,
+              basePrix: f.basePrix,
+              valideDu: dateIsoVersBase(f.valideDu),
+              valideAu: null,
+              minimum: f.minimum,
+              versionCode: null,
+              source: "reglages",
+              tauxTvaEmporterPb: null,
+              tauxTvaSurPlacePb: null,
+              creePar: f.ajoutePar,
+            },
+          },
+        },
+      });
+    },
+    async creerGateau(g) {
+      const surCommandeId = g.surCommande === null ? null : await idDeFiche(g.surCommande);
+      const tailles: { parts: number; comptoirId: number }[] = [];
+      for (const t of g.tailles) tailles.push({ parts: t.parts, comptoirId: await idDeFiche(t.comptoir) });
+      await client.gateauAjoute.create({ data: { cle: g.cle, nom: g.nom, creePar: g.creePar, surCommandeId, tailles: { create: tailles } } });
+    },
+    async ajouterTaille(gateau, parts, comptoir) {
+      await client.tailleGateauAjoute.create({ data: { gateau: { connect: { cle: gateau } }, parts, comptoir: { connect: { cleCatalogue: comptoir } } } });
+    },
+    async lierSurCommande(gateau, fiche) {
+      await client.gateauAjoute.update({ where: { cle: gateau }, data: { surCommande: { connect: { cleCatalogue: fiche } } } });
+    },
+    async changerEtatFiche(cle, actif) {
+      await client.produitCatalogue.update({ where: { cleCatalogue: cle }, data: { actif } });
+    },
+    async changerEtatGateau(cle, actif) {
+      await client.gateauAjoute.update({ where: { cle }, data: { actif } });
+    },
+    async changerEtatTaille(gateau, parts, actif) {
+      await client.tailleGateauAjoute.updateMany({ where: { gateau: { cle: gateau }, parts }, data: { actif } });
+    },
+    async renommerFiche(cle, nom) {
+      await client.produitCatalogue.update({ where: { cleCatalogue: cle }, data: { nom } });
+    },
+    async renommerGateau(cle, nom) {
+      await client.gateauAjoute.update({ where: { cle }, data: { nom } });
+    },
+    async fermerVersion(versionId, valideAu) {
+      // Seul valideAu change : le déclencheur refuse tout autre champ d'une version en vigueur.
+      await client.prixProduit.update({ where: { id: versionId }, data: { valideAu: dateIsoVersBase(valideAu) } });
+    },
+    async modifierVersionFuture(versionId, champs) {
+      await client.prixProduit.update({ where: { id: versionId }, data: { prixCentimes: champs.prixCentimes, minimum: champs.minimum } });
+    },
+    async insererVersion(cle, v) {
+      await client.prixProduit.create({
+        data: {
+          produit: { connect: { cleCatalogue: cle } },
+          prixCentimes: v.prixCentimes,
+          basePrix: v.basePrix,
+          valideDu: dateIsoVersBase(v.valideDu),
+          valideAu: null,
+          minimum: v.minimum,
+          versionCode: null,
+          source: "reglages",
+          tauxTvaEmporterPb: null,
+          tauxTvaSurPlacePb: null,
+          creePar: v.creePar,
+        },
+      });
+    },
+    async transaction(travail) {
+      if (!transaction) return travail(depot);
+      return transaction((tx: ClientPrismaAjoutes) => travail(depotProduitsAjoutesPrisma(tx)), { timeout: 20_000, maxWait: 10_000 });
+    },
+  };
+  return depot;
+}
+
+let produitsAjoutesPartage: ProduitsAjoutesBase | null = null;
+
+async function produitsAjoutes(): Promise<ProduitsAjoutesBase | Echec> {
+  if (produitsAjoutesPartage) return produitsAjoutesPartage;
+  const { prisma } = await import("../lib/prisma.ts");
+  if (!connaitProduitsAjoutes(prisma)) {
+    // Client Prisma généré sans GateauAjoute / TailleGateauAjoute : panne de configuration. Pas de cache.
+    const reference = nouvelleReference();
+    journaliser({
+      niveau: "erreur",
+      code: "ERR_CONFIGURATION_SERVEUR",
+      route: "catalogue/produits-ajoutes",
+      reference,
+      piste: "Client Prisma sans les modèles GateauAjoute / TailleGateauAjoute : relancer `prisma generate` puis redémarrer.",
+    });
+    return signaler("ERR_CONFIGURATION_SERVEUR", { reference });
+  }
+  produitsAjoutesPartage = creerProduitsAjoutes(depotProduitsAjoutesPrisma(prisma, prisma.$transaction.bind(prisma)), {
+    aujourdhui: () => aujourdhuiMagasin(),
+    // Même lecteur que la route des commandes (réglage du gérant) ; illisible → tailles par défaut.
+    taillesStandard: async () => {
+      try {
+        return (await lireReglages(prisma as never)).reglement.taillesGateau;
+      } catch (e) {
+        journaliser({ niveau: "avertissement", code: "INFO_HYPOTHESE", route: "catalogue/produits-ajoutes", piste: "Réglage des tailles de gâteau illisible : tailles par défaut.", detail: e });
+        return TAILLES_GATEAU_DEFAUT;
+      }
+    },
+  });
+  return produitsAjoutesPartage;
+}
+
+async function avecProduitsAjoutes<T>(travail: (p: ProduitsAjoutesBase) => Promise<Resultat<T>>): Promise<Resultat<T>> {
+  const p = await produitsAjoutes();
+  return "ok" in p ? p : travail(p);
+}
+
+export type { ProduitAjouteVue };
+
+/** Ajout d'un produit simple (régime A, à la pièce) par le manager. */
+export function ajouterProduitSimple(s: SaisieProduitSimple, par: string): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.ajouterProduitSimple(s, par));
+}
+
+/** Ajout d'un gâteau : tailles fixes (comptoir) et / ou prix par personne (sur commande). */
+export function ajouterGateau(s: SaisieGateau, par: string): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.ajouterGateau(s, par));
+}
+
+/** Tous les produits ajoutés, retirés compris. */
+export function listerProduitsAjoutes(): Promise<Resultat<ProduitAjouteVue[]>> {
+  return avecProduitsAjoutes((p) => p.listerProduitsAjoutes());
+}
+
+/** Gâteaux ajoutés, actifs et retirés (fusion avec les tuiles et les correspondances du code). */
+export function lireGateauxAjoutes(): Promise<Resultat<GateauAjoute[]>> {
+  return avecProduitsAjoutes((p) => p.lireGateauxAjoutes());
+}
+
+/** Rayons, tailles standard et doublons : ce que `validerProduitSimple` / `validerGateauAjoute` attendent. */
+export function contexteAjout(): Promise<Resultat<ContexteAjout>> {
+  return avecProduitsAjoutes((p) => p.contexteAjout());
+}
+
+/** Nouveau prix à partir de demain (produit ajouté seulement ; un produit importé change par l'import). */
+export function changerPrixAjoute(cleCatalogue: string, prixCentimes: number, par: string): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.changerPrixAjoute(cleCatalogue, prixCentimes, par));
+}
+
+/** Retirer (false) ou remettre (true) un produit ajouté. Rien n'est supprimé. */
+export function basculerProduitAjoute(cle: string, type: "simple" | "gateau", actif: boolean): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.basculerProduitAjoute(cle, type, actif));
+}
+
+/** Ajoute une taille et / ou un prix par personne à un gâteau ajouté (prix par personne déjà présent = changement de prix). */
+export function completerGateau(
+  cle: string,
+  ajout: { taille?: { parts: number; prixCentimes: number }; parPersonne?: { prixCentimes: number; minimum: number | null } },
+  par: string,
+): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.completerGateau(cle, ajout, par));
+}
+
+/** Retire ou remet UNE taille d'un gâteau ajouté. */
+export function basculerTaille(cle: string, parts: number, actif: boolean): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.basculerTaille(cle, parts, actif));
+}
+
+/** Change le nom affiché ; la clé ne change jamais. Refusé si le produit a déjà été commandé. */
+export function renommerProduitAjoute(cle: string, type: "simple" | "gateau", nom: string): Promise<Resultat<ProduitAjouteVue>> {
+  return avecProduitsAjoutes((p) => p.renommerProduitAjoute(cle, type, nom));
 }

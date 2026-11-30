@@ -1,0 +1,590 @@
+// src/catalogue/produitsAjoutesBase.ts
+//
+// Produits ajoutés par le manager dans les réglages : lecture et écritures EN
+// BASE (ProduitCatalogue + PrixProduit + GateauAjoute + TailleGateauAjoute).
+// Propriétaires : `catalogue-prix` (logique) et `base-donnees` (branchement
+// Prisma, dans ./serveur.ts).
+//
+// Aucun import de Prisma ici : la base est atteinte par un `DepotProduitsAjoutes`
+// reçu en paramètre (Prisma dans ./serveur.ts, faux en mémoire dans les tests).
+//
+// Ordre imposé à toute écriture :
+//   1. la saisie est VALIDÉE par le domaine (src/domaine/ajoutProduit.ts), rejouée ici ;
+//   2. tout s'écrit dans UNE transaction (fiches + prix + gâteau + tailles) ;
+//   3. un P2002 (clé déjà prise, ex. deux tablettes en même temps) devient
+//      ERR_PRODUIT_DEJA_AU_TARIF ; toute autre panne passe par `diagnostiquer`.
+//
+// Rien n'est jamais supprimé : « retirer » = actif false. La clé ne change jamais.
+// Périodes de prix incluses aux deux bornes : un changement de prix prend effet
+// DEMAIN (la version en cours est fermée aujourd'hui, la nouvelle commence demain).
+
+import { diagnostiquer } from "../lib/erreurBase.ts";
+import { signaler } from "../domaine/messages.ts";
+import { succes, type Echec, type Resultat } from "../domaine/resultat.ts";
+import {
+  TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE,
+  validerGateauAjoute,
+  validerProduitSimple,
+  type ContexteAjout,
+  type SaisieGateau,
+  type SaisieProduitSimple,
+} from "../domaine/ajoutProduit.ts";
+import { slug } from "./normaliser.ts";
+import {
+  RAYON_GATEAUX_COMPTOIR,
+  RAYON_GATEAUX_SUR_COMMANDE,
+  ficheDuProduitSimple,
+  fichesDuGateau,
+  type FicheACreer,
+  type GateauAjoute,
+} from "./produitsAjoutes.ts";
+import type { DateISO } from "./types.ts";
+
+// ------------------------------------------------------------ Accès base
+
+export interface VersionPrixBase {
+  id: number;
+  prixCentimes: number;
+  basePrix: "piece" | "personne";
+  valideDu: DateISO;
+  valideAu: DateISO | null;
+  minimum: number | null;
+}
+
+/** Une fiche du catalogue (ProduitCatalogue) avec TOUTES ses versions de prix. */
+export interface FicheBase {
+  cle: string;
+  nom: string;
+  categorie: string;
+  sousCategorie: string | null;
+  regimePrix: "A" | "C";
+  actif: boolean;
+  /** NULL = produit importé des fichiers : jamais touché ici. */
+  ajoutePar: string | null;
+  prix: VersionPrixBase[];
+}
+
+export interface TailleBase {
+  parts: number;
+  /** cleCatalogue de la fiche du comptoir. */
+  comptoir: string;
+  actif: boolean;
+}
+
+export interface GateauBase {
+  cle: string;
+  nom: string;
+  actif: boolean;
+  creePar: string;
+  /** cleCatalogue de la fiche par personne, ou null. */
+  surCommande: string | null;
+  tailles: TailleBase[];
+}
+
+/** Fiche neuve + sa première version de prix (source « reglages », sans versionCode ni TVA). */
+export interface NouvelleFiche extends FicheACreer {
+  ajoutePar: string;
+  actif: boolean;
+  valideDu: DateISO;
+}
+
+export interface DepotProduitsAjoutes {
+  /** Rayons distincts du catalogue ayant au moins un prix (tous, brut). */
+  rayons(): Promise<string[]>;
+  /** cleCatalogue → actif, pour TOUTES les fiches (importées et ajoutées). */
+  etatDesFiches(): Promise<Map<string, boolean>>;
+  lireFiches(cles: readonly string[]): Promise<FicheBase[]>;
+  /** Fiches dont ajoutePar n'est pas NULL. */
+  lireFichesAjoutees(): Promise<FicheBase[]>;
+  lireGateaux(): Promise<GateauBase[]>;
+  lireGateau(cle: string): Promise<GateauBase | null>;
+  /** true si une LigneCommande référence une de ces fiches. */
+  ficheCommandee(cles: readonly string[]): Promise<boolean>;
+  creerFiche(fiche: NouvelleFiche): Promise<void>;
+  creerGateau(g: { cle: string; nom: string; creePar: string; surCommande: string | null; tailles: { parts: number; comptoir: string }[] }): Promise<void>;
+  ajouterTaille(gateau: string, parts: number, comptoir: string): Promise<void>;
+  lierSurCommande(gateau: string, fiche: string): Promise<void>;
+  changerEtatFiche(cle: string, actif: boolean): Promise<void>;
+  changerEtatGateau(cle: string, actif: boolean): Promise<void>;
+  changerEtatTaille(gateau: string, parts: number, actif: boolean): Promise<void>;
+  renommerFiche(cle: string, nom: string): Promise<void>;
+  renommerGateau(cle: string, nom: string): Promise<void>;
+  /** Seul `valideAu` d'une version déjà en vigueur peut changer (déclencheur de la base). */
+  fermerVersion(versionId: number, valideAu: DateISO): Promise<void>;
+  /** Version PAS ENCORE en vigueur seulement. */
+  modifierVersionFuture(versionId: number, champs: { prixCentimes: number; minimum: number | null }): Promise<void>;
+  insererVersion(cle: string, v: { prixCentimes: number; basePrix: "piece" | "personne"; valideDu: DateISO; minimum: number | null; creePar: string }): Promise<void>;
+  /** Exécute `travail` dans une transaction : tout est écrit, ou rien. */
+  transaction<T>(travail: (tx: DepotProduitsAjoutes) => Promise<T>): Promise<T>;
+}
+
+export interface OptionsProduitsAjoutes {
+  /** Date du jour du MAGASIN (Europe/Brussels). */
+  aujourdhui: () => DateISO;
+  /** Tailles standard des gâteaux : réglage du gérant, lu par l'appelant. */
+  taillesStandard: () => Promise<readonly number[]>;
+}
+
+// ------------------------------------------------------------ Vues
+
+export interface PrixAjouteVue {
+  libelle: string;
+  cleCatalogue: string;
+  base: "piece" | "personne";
+  prixCentimes: number;
+  prochainPrixCentimes: number | null;
+  minimum: number | null;
+  actif: boolean;
+}
+
+export interface ProduitAjouteVue {
+  type: "simple" | "gateau";
+  cle: string;
+  nom: string;
+  rayon: string;
+  actif: boolean;
+  ajoutePar: string;
+  prix: PrixAjouteVue[];
+}
+
+export interface ProduitsAjoutesBase {
+  ajouterProduitSimple(s: SaisieProduitSimple, par: string): Promise<Resultat<ProduitAjouteVue>>;
+  ajouterGateau(s: SaisieGateau, par: string): Promise<Resultat<ProduitAjouteVue>>;
+  listerProduitsAjoutes(): Promise<Resultat<ProduitAjouteVue[]>>;
+  lireGateauxAjoutes(): Promise<Resultat<GateauAjoute[]>>;
+  contexteAjout(): Promise<Resultat<ContexteAjout>>;
+  changerPrixAjoute(cleCatalogue: string, prixCentimes: number, par: string): Promise<Resultat<ProduitAjouteVue>>;
+  basculerProduitAjoute(cle: string, type: "simple" | "gateau", actif: boolean): Promise<Resultat<ProduitAjouteVue>>;
+  completerGateau(
+    cle: string,
+    ajout: { taille?: { parts: number; prixCentimes: number }; parPersonne?: { prixCentimes: number; minimum: number | null } },
+    par: string,
+  ): Promise<Resultat<ProduitAjouteVue>>;
+  basculerTaille(cle: string, parts: number, actif: boolean): Promise<Resultat<ProduitAjouteVue>>;
+  renommerProduitAjoute(cle: string, type: "simple" | "gateau", nom: string): Promise<Resultat<ProduitAjouteVue>>;
+}
+
+const ROUTE_JOURNAL = "catalogue/produits-ajoutes";
+/** Prix factice : sert seulement à construire une clé candidate (jamais écrit). */
+const PRIX_DE_CLE = 0;
+
+// ------------------------------------------------------------ Aides pures
+
+function lendemain(date: DateISO): DateISO {
+  const [a, m, j] = date.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, j + 1)).toISOString().slice(0, 10);
+}
+
+function enVigueur(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
+  return f.prix.find((v) => v.valideDu <= jour && (v.valideAu === null || jour <= v.valideAu));
+}
+
+function prochaine(f: FicheBase, jour: DateISO): VersionPrixBase | undefined {
+  return f.prix.filter((v) => v.valideDu > jour).sort((a, b) => (a.valideDu < b.valideDu ? -1 : 1))[0];
+}
+
+function nettoyerNom(nom: string): string {
+  return nom.replace(/\s+/g, " ").trim();
+}
+
+function prixValide(p: unknown): p is number {
+  return typeof p === "number" && Number.isSafeInteger(p) && p > 0;
+}
+
+/** Clé d'une fiche candidate, construite par les fonctions de ./produitsAjoutes.ts (jamais re-dérivée). */
+function cleCandidate(rayon: string, nom: string, sousCategorie: string | null): string | null {
+  if (rayon === RAYON_GATEAUX_SUR_COMMANDE) {
+    return fichesDuGateau({ nom, tailles: [], parPersonne: { prixCentimes: PRIX_DE_CLE, minimum: null } }).surCommande?.cle ?? null;
+  }
+  const taille = sousCategorie === null ? null : /^(\d+)P$/.exec(sousCategorie);
+  if (rayon === RAYON_GATEAUX_COMPTOIR && taille) {
+    return fichesDuGateau({ nom, tailles: [{ parts: Number(taille[1]), prixCentimes: PRIX_DE_CLE }], parPersonne: null }).tailles[0].fiche.cle;
+  }
+  return ficheDuProduitSimple({ nom, rayon, prixCentimes: PRIX_DE_CLE, enGrille: false }).cle;
+}
+
+function clesDuGateau(g: GateauBase): string[] {
+  return [...g.tailles.map((t) => t.comptoir), ...(g.surCommande === null ? [] : [g.surCommande])];
+}
+
+function vueDuGateauBase(g: GateauBase): GateauAjoute {
+  return {
+    cle: g.cle,
+    nom: g.nom,
+    actif: g.actif,
+    surCommande: g.surCommande,
+    tailles: [...g.tailles].sort((a, b) => a.parts - b.parts).map((t) => ({ parts: t.parts, comptoir: t.comptoir, actif: t.actif })),
+  };
+}
+
+function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateISO): PrixAjouteVue {
+  const v = enVigueur(f, jour) ?? prochaine(f, jour) ?? f.prix[f.prix.length - 1];
+  if (!v) throw new Error(`Produit ajouté sans aucun prix : ${f.cle}.`);
+  const suivante = prochaine(f, jour);
+  return {
+    libelle,
+    cleCatalogue: f.cle,
+    base: v.basePrix,
+    prixCentimes: v.prixCentimes,
+    prochainPrixCentimes: suivante && suivante.id !== v.id ? suivante.prixCentimes : null,
+    minimum: v.minimum,
+    actif,
+  };
+}
+
+function vueSimple(f: FicheBase, jour: DateISO): ProduitAjouteVue {
+  return { type: "simple", cle: f.cle, nom: f.nom, rayon: f.categorie, actif: f.actif, ajoutePar: f.ajoutePar ?? "", prix: [prixDeFiche(f, "Pièce", f.actif, jour)] };
+}
+
+function vueGateau(g: GateauBase, fiches: ReadonlyMap<string, FicheBase>, jour: DateISO): ProduitAjouteVue {
+  const prix: PrixAjouteVue[] = [];
+  for (const t of [...g.tailles].sort((a, b) => a.parts - b.parts)) {
+    const f = fiches.get(t.comptoir);
+    if (f) prix.push(prixDeFiche(f, `${t.parts}P`, t.actif, jour));
+  }
+  const par = g.surCommande === null ? undefined : fiches.get(g.surCommande);
+  if (par) prix.push(prixDeFiche(par, "Par personne", par.actif, jour));
+  return {
+    type: "gateau",
+    cle: g.cle,
+    nom: g.nom,
+    rayon: g.tailles.length > 0 ? RAYON_GATEAUX_COMPTOIR : RAYON_GATEAUX_SUR_COMMANDE,
+    actif: g.actif,
+    ajoutePar: g.creePar,
+    prix,
+  };
+}
+
+// ------------------------------------------------------------ Refus
+
+function echecTechnique(e: unknown): Echec {
+  const d: Partial<Pick<ReturnType<typeof diagnostiquer>, "error" | "erreur">> & Echec = diagnostiquer(e, ROUTE_JOURNAL);
+  delete d.error;
+  delete d.erreur;
+  return d;
+}
+
+function estUniciteBase(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: unknown }).code === "P2002";
+}
+
+function refusInconnu(): Echec {
+  return signaler("ERR_PRODUIT_INCONNU", {}, { champ: "cleCatalogue" });
+}
+
+function refusDoublon(nom: string, archive: boolean): Echec {
+  return signaler("ERR_PRODUIT_DEJA_AU_TARIF", { nom, archive }, { champ: "nom" });
+}
+
+function refusPar(par: unknown): Echec | null {
+  return typeof par === "string" && par.trim() !== "" ? null : signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "prénom du manager" }, { champ: "par" });
+}
+
+function refusPrix(champ: string): Echec {
+  return signaler("ERR_PRIX_INVALIDE", {}, { champ });
+}
+
+// ------------------------------------------------------------ Logique
+
+export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: OptionsProduitsAjoutes): ProduitsAjoutesBase {
+  /** Exécute, en traduisant P2002 (clé déjà prise) et les pannes en échecs typés. */
+  async function proteger<T>(nom: string, travail: () => Promise<Resultat<T>>): Promise<Resultat<T>> {
+    try {
+      return await travail();
+    } catch (e) {
+      return estUniciteBase(e) ? refusDoublon(nom || "Ce produit", false) : echecTechnique(e);
+    }
+  }
+
+  async function construireContexte(lecteur: DepotProduitsAjoutes): Promise<ContexteAjout> {
+    const [rayonsBruts, etats, taillesStandard] = await Promise.all([lecteur.rayons(), lecteur.etatDesFiches(), options.taillesStandard()]);
+    const rayons = rayonsBruts.filter((r) => r !== RAYON_GATEAUX_SUR_COMMANDE && r.trim().toLowerCase() !== "favoris");
+    return {
+      rayons,
+      taillesStandard,
+      rayonGateauxComptoir: RAYON_GATEAUX_COMPTOIR,
+      rayonGateauxSurCommande: RAYON_GATEAUX_SUR_COMMANDE,
+      doublon(rayon, nom, sousCategorie) {
+        const cle = cleCandidate(rayon, nom, sousCategorie);
+        const actif = cle === null ? undefined : etats.get(cle);
+        return actif === undefined ? null : actif ? "actif" : "archive";
+      },
+      nomUtilisable: (nom) => slug(nom) !== "",
+    };
+  }
+
+  async function fichesParCle(lecteur: DepotProduitsAjoutes, cles: readonly string[]): Promise<Map<string, FicheBase>> {
+    return new Map((await lecteur.lireFiches(cles)).map((f) => [f.cle, f]));
+  }
+
+  async function vueDuGateauParCle(lecteur: DepotProduitsAjoutes, g: GateauBase): Promise<ProduitAjouteVue> {
+    return vueGateau(g, await fichesParCle(lecteur, clesDuGateau(g)), options.aujourdhui());
+  }
+
+  /** Vue du produit (simple ou gâteau) qui porte cette fiche. */
+  async function vueDeLaFiche(lecteur: DepotProduitsAjoutes, cle: string): Promise<ProduitAjouteVue> {
+    const g = (await lecteur.lireGateaux()).find((x) => clesDuGateau(x).includes(cle));
+    if (g) return vueDuGateauParCle(lecteur, g);
+    const f = (await lecteur.lireFiches([cle]))[0];
+    return vueSimple(f, options.aujourdhui());
+  }
+
+  /** Fiche AJOUTÉE par le manager (jamais une fiche importée). */
+  async function ficheAjoutee(lecteur: DepotProduitsAjoutes, cle: string): Promise<Resultat<FicheBase>> {
+    const f = (await lecteur.lireFiches([cle]))[0];
+    if (!f) return refusInconnu();
+    if (f.ajoutePar === null) {
+      return signaler("ERR_DROIT_INSUFFISANT", { role: "manager", action: "changer ce produit, qui vient du tarif importé (il se change par un nouvel import de tarif)" }, { champ: "cleCatalogue" });
+    }
+    return succes(f);
+  }
+
+  /**
+   * Changement de prix : la version déjà prévue pour demain est mise à jour ;
+   * sinon la version en cours est fermée aujourd'hui et une neuve commence demain.
+   * `minimum` : undefined = on garde celui de la version en cours.
+   */
+  async function appliquerPrix(tx: DepotProduitsAjoutes, f: FicheBase, prixCentimes: number, minimum: number | null | undefined, par: string): Promise<void> {
+    const jour = options.aujourdhui();
+    const courante = enVigueur(f, jour);
+    const future = prochaine(f, jour);
+    if (future) {
+      const min = minimum === undefined ? future.minimum : minimum;
+      if (future.prixCentimes !== prixCentimes || future.minimum !== min) await tx.modifierVersionFuture(future.id, { prixCentimes, minimum: min });
+      return;
+    }
+    const base = courante ?? f.prix[f.prix.length - 1];
+    const min = minimum === undefined ? (base?.minimum ?? null) : minimum;
+    if (courante && courante.prixCentimes === prixCentimes && courante.minimum === min) return;
+    if (courante) await tx.fermerVersion(courante.id, jour);
+    await tx.insererVersion(f.cle, { prixCentimes, basePrix: base?.basePrix ?? "piece", valideDu: lendemain(jour), minimum: min, creePar: par });
+  }
+
+  async function creerFichesDuGateau(tx: DepotProduitsAjoutes, fiches: FicheACreer[], par: string, actif: boolean): Promise<void> {
+    for (const fiche of fiches) await tx.creerFiche({ ...fiche, ajoutePar: par, actif, valideDu: options.aujourdhui() });
+  }
+
+  async function gateauExistant(tx: DepotProduitsAjoutes, cle: unknown): Promise<Resultat<GateauBase>> {
+    const g = typeof cle === "string" ? await tx.lireGateau(cle) : null;
+    return g ? succes(g) : refusInconnu();
+  }
+
+  return {
+    contexteAjout: () => proteger("", async () => succes(await construireContexte(depot))),
+
+    ajouterProduitSimple: (s, par) =>
+      proteger(s.nom, () =>
+        depot.transaction(async (tx) => {
+          const sansPar = refusPar(par);
+          if (sansPar) return sansPar;
+          const v = validerProduitSimple(s, await construireContexte(tx));
+          if (!v.ok) return v;
+          const fiche = ficheDuProduitSimple(v.donnees);
+          await tx.creerFiche({ ...fiche, ajoutePar: par.trim(), actif: true, valideDu: options.aujourdhui() });
+          return succes(await vueDeLaFiche(tx, fiche.cle));
+        }),
+      ),
+
+    ajouterGateau: (s, par) =>
+      proteger(s.nom, () =>
+        depot.transaction(async (tx) => {
+          const sansPar = refusPar(par);
+          if (sansPar) return sansPar;
+          const v = validerGateauAjoute(s, await construireContexte(tx));
+          if (!v.ok) return v;
+          const { cleGateau, tailles, surCommande } = fichesDuGateau(v.donnees);
+          // Jamais un gâteau sans taille ET sans prix par personne.
+          if (tailles.length === 0 && surCommande === null) {
+            return signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "tailles ou prix par personne" }, { champ: "tailles" });
+          }
+          // Deux noms différents peuvent donner le même identifiant : même refus que le doublon.
+          const pris = await tx.lireGateau(cleGateau);
+          if (pris) return refusDoublon(v.donnees.nom, !pris.actif);
+          await creerFichesDuGateau(tx, [...tailles.map((t) => t.fiche), ...(surCommande ? [surCommande] : [])], par.trim(), true);
+          await tx.creerGateau({
+            cle: cleGateau,
+            nom: v.donnees.nom,
+            creePar: par.trim(),
+            surCommande: surCommande?.cle ?? null,
+            tailles: tailles.map((t) => ({ parts: t.parts, comptoir: t.fiche.cle })),
+          });
+          const g = await tx.lireGateau(cleGateau);
+          if (!g) throw new Error(`Gâteau ajouté introuvable après création : ${cleGateau}.`);
+          return succes(await vueDuGateauParCle(tx, g));
+        }),
+      ),
+
+    listerProduitsAjoutes: () =>
+      proteger("", async () => {
+        const [fiches, gateaux] = await Promise.all([depot.lireFichesAjoutees(), depot.lireGateaux()]);
+        const parCle = new Map(fiches.map((f) => [f.cle, f]));
+        const dansUnGateau = new Set(gateaux.flatMap(clesDuGateau));
+        const jour = options.aujourdhui();
+        const simples = fiches.filter((f) => !dansUnGateau.has(f.cle)).map((f) => vueSimple(f, jour));
+        const cakes = gateaux.map((g) => vueGateau(g, parCle, jour));
+        const parNom = (a: ProduitAjouteVue, b: ProduitAjouteVue) => a.nom.localeCompare(b.nom, "fr");
+        return succes([...simples.sort(parNom), ...cakes.sort(parNom)]);
+      }),
+
+    lireGateauxAjoutes: () => proteger("", async () => succes((await depot.lireGateaux()).map(vueDuGateauBase).sort((a, b) => (a.cle < b.cle ? -1 : 1)))),
+
+    changerPrixAjoute: (cleCatalogue, prixCentimes, par) =>
+      proteger("", () =>
+        depot.transaction(async (tx) => {
+          const sansPar = refusPar(par);
+          if (sansPar) return sansPar;
+          if (!prixValide(prixCentimes)) return refusPrix("prixCentimes");
+          const f = await ficheAjoutee(tx, cleCatalogue);
+          if (!f.ok) return f;
+          await appliquerPrix(tx, f.donnees, prixCentimes, undefined, par.trim());
+          return succes(await vueDeLaFiche(tx, cleCatalogue));
+        }),
+      ),
+
+    basculerProduitAjoute: (cle, type, actif) =>
+      proteger("", () =>
+        depot.transaction(async (tx) => {
+          if (typeof actif !== "boolean" || (type !== "simple" && type !== "gateau")) {
+            return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "retirer ou remettre" }, { champ: "actif" });
+          }
+          if (type === "simple") {
+            const f = await ficheAjoutee(tx, cle);
+            if (!f.ok) return f;
+            if ((await tx.lireGateaux()).some((g) => clesDuGateau(g).includes(cle))) return refusInconnu();
+            if (f.donnees.actif !== actif) await tx.changerEtatFiche(cle, actif);
+            return succes(await vueDeLaFiche(tx, cle));
+          }
+          const g = await gateauExistant(tx, cle);
+          if (!g.ok) return g;
+          if (g.donnees.actif !== actif) await tx.changerEtatGateau(cle, actif);
+          // Retirer : toutes les fiches. Remettre : seulement celles dont la taille n'a pas été retirée à part.
+          for (const t of g.donnees.tailles) await tx.changerEtatFiche(t.comptoir, actif && t.actif);
+          if (g.donnees.surCommande !== null) await tx.changerEtatFiche(g.donnees.surCommande, actif);
+          const apres = await tx.lireGateau(cle);
+          return succes(await vueDuGateauParCle(tx, apres ?? g.donnees));
+        }),
+      ),
+
+    completerGateau: (cle, ajout, par) =>
+      proteger("", () =>
+        depot.transaction(async (tx) => {
+          const sansPar = refusPar(par);
+          if (sansPar) return sansPar;
+          const g = await gateauExistant(tx, cle);
+          if (!g.ok) return g;
+          const { taille, parPersonne } = ajout ?? {};
+          if (!taille && !parPersonne) {
+            return signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "taille ou prix par personne" }, { champ: "tailles" });
+          }
+          const fiches = await fichesParCle(tx, clesDuGateau(g.donnees));
+          const existantePar = g.donnees.surCommande === null ? undefined : fiches.get(g.donnees.surCommande);
+          // Un prix par personne ne s'ajoute pas à un gâteau qui a une taille fixe active au-dessus de 8 parts.
+          if (parPersonne && g.donnees.surCommande === null) {
+            const trop = g.donnees.tailles.find((t) => t.actif && t.parts > TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE);
+            if (trop) {
+              return signaler("ERR_TAILLE_FIXE_TROP_GRANDE", { parts: trop.parts, maximum: TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE }, { champ: "tailles", valeurProposee: trop.parts });
+            }
+          }
+          // Validation du domaine sur ce qui est ajouté ; ce que le gâteau a déjà ne compte pas comme doublon.
+          const contexte = await construireContexte(tx);
+          const siens = new Set(clesDuGateau(g.donnees));
+          const dePar = existantePar ? enVigueur(existantePar, options.aujourdhui()) ?? existantePar.prix[existantePar.prix.length - 1] : undefined;
+          const v = validerGateauAjoute(
+            {
+              nom: g.donnees.nom,
+              tailles: taille ? [taille] : [],
+              parPersonne: parPersonne ?? (dePar ? { prixCentimes: dePar.prixCentimes, minimum: dePar.minimum } : null),
+            },
+            {
+              ...contexte,
+              doublon: (rayon, nom, sousCategorie) => {
+                const c = cleCandidate(rayon, nom, sousCategorie);
+                return c !== null && siens.has(c) ? null : contexte.doublon(rayon, nom, sousCategorie);
+              },
+            },
+          );
+          if (!v.ok) return v;
+          if (taille) {
+            if (g.donnees.tailles.some((t) => t.parts === taille.parts)) {
+              return signaler("ERR_TAILLE_EN_DOUBLE", { parts: taille.parts }, { champ: "tailles", valeurProposee: taille.parts });
+            }
+            const fiche = fichesDuGateau({ nom: g.donnees.nom, tailles: [taille], parPersonne: null }).tailles[0].fiche;
+            await creerFichesDuGateau(tx, [fiche], par.trim(), g.donnees.actif);
+            await tx.ajouterTaille(g.donnees.cle, taille.parts, fiche.cle);
+          }
+          if (parPersonne) {
+            if (existantePar) {
+              await appliquerPrix(tx, existantePar, parPersonne.prixCentimes, parPersonne.minimum, par.trim());
+            } else {
+              const fiche = fichesDuGateau({ nom: g.donnees.nom, tailles: [], parPersonne }).surCommande;
+              if (!fiche) throw new Error("Fiche par personne absente après validation.");
+              await creerFichesDuGateau(tx, [fiche], par.trim(), g.donnees.actif);
+              await tx.lierSurCommande(g.donnees.cle, fiche.cle);
+            }
+          }
+          const apres = await tx.lireGateau(g.donnees.cle);
+          return succes(await vueDuGateauParCle(tx, apres ?? g.donnees));
+        }),
+      ),
+
+    basculerTaille: (cle, parts, actif) =>
+      proteger("", () =>
+        depot.transaction(async (tx) => {
+          if (typeof actif !== "boolean") return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "retirer ou remettre" }, { champ: "actif" });
+          const g = await gateauExistant(tx, cle);
+          if (!g.ok) return g;
+          const t = g.donnees.tailles.find((x) => x.parts === parts);
+          if (!t) return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "taille" }, { champ: "parts" });
+          if (!actif && t.actif && g.donnees.surCommande === null && !g.donnees.tailles.some((x) => x !== t && x.actif)) {
+            return signaler("ERR_DERNIERE_TAILLE", { nom: g.donnees.nom }, { champ: "parts" });
+          }
+          if (t.actif !== actif) await tx.changerEtatTaille(g.donnees.cle, parts, actif);
+          // La fiche suit la taille, sauf si tout le gâteau est retiré.
+          await tx.changerEtatFiche(t.comptoir, actif && g.donnees.actif);
+          const apres = await tx.lireGateau(g.donnees.cle);
+          return succes(await vueDuGateauParCle(tx, apres ?? g.donnees));
+        }),
+      ),
+
+    renommerProduitAjoute: (cle, type, nom) =>
+      proteger(typeof nom === "string" ? nom : "", () =>
+        depot.transaction(async (tx) => {
+          if (type !== "simple" && type !== "gateau") return signaler("ERR_SAISIE_INVALIDE", { champLibelle: "type de produit" }, { champ: "type" });
+          const propre = typeof nom === "string" ? nettoyerNom(nom) : "";
+          if (propre === "" || slug(propre) === "") return signaler("ERR_CHAMP_OBLIGATOIRE", { champLibelle: "nom du produit" }, { champ: "nom" });
+          const etats = await tx.etatDesFiches();
+
+          if (type === "simple") {
+            const f = await ficheAjoutee(tx, cle);
+            if (!f.ok) return f;
+            if ((await tx.lireGateaux()).some((g) => clesDuGateau(g).includes(cle))) return refusInconnu();
+            if (await tx.ficheCommandee([cle])) return signaler("ERR_PRODUIT_DEJA_COMMANDE", { nom: f.donnees.nom }, { champ: "nom" });
+            const candidate = cleCandidate(f.donnees.categorie, propre, f.donnees.sousCategorie);
+            if (candidate !== null && candidate !== cle && etats.has(candidate)) return refusDoublon(propre, !etats.get(candidate));
+            if (f.donnees.nom !== propre) await tx.renommerFiche(cle, propre);
+            return succes(await vueDeLaFiche(tx, cle));
+          }
+
+          const g = await gateauExistant(tx, cle);
+          if (!g.ok) return g;
+          const cles = clesDuGateau(g.donnees);
+          if (await tx.ficheCommandee(cles)) return signaler("ERR_PRODUIT_DEJA_COMMANDE", { nom: g.donnees.nom }, { champ: "nom" });
+          const autre = slug(propre) !== g.donnees.cle ? await tx.lireGateau(slug(propre)) : null;
+          if (autre) return refusDoublon(propre, !autre.actif);
+          const candidates = [
+            ...g.donnees.tailles.map((t) => cleCandidate(RAYON_GATEAUX_COMPTOIR, propre, `${t.parts}P`)),
+            ...(g.donnees.surCommande === null ? [] : [cleCandidate(RAYON_GATEAUX_SUR_COMMANDE, propre, null)]),
+          ];
+          for (const c of candidates) {
+            if (c !== null && !cles.includes(c) && etats.has(c)) return refusDoublon(propre, !etats.get(c));
+          }
+          if (g.donnees.nom !== propre) {
+            await tx.renommerGateau(g.donnees.cle, propre);
+            for (const c of cles) await tx.renommerFiche(c, propre);
+          }
+          const apres = await tx.lireGateau(g.donnees.cle);
+          return succes(await vueDuGateauParCle(tx, apres ?? g.donnees));
+        }),
+      ),
+  };
+}

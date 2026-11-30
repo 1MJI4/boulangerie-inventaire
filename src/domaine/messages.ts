@@ -309,6 +309,10 @@ export type ParametresMessages = {
   ERR_TAILLE_AJOUT_NON_STANDARD: { parts: number; inferieure: number | null; superieure: number | null };
   /** Ajout d'un gâteau : taille fixe au-dessus de `maximum` parts avec un prix par personne (R60). */
   ERR_TAILLE_FIXE_TROP_GRANDE: { parts: number; maximum: number };
+  /** Retirer la dernière taille d'un gâteau sans prix par personne : il faut retirer tout le gâteau. */
+  ERR_DERNIERE_TAILLE: { nom: string };
+  /** Renommer un produit ajouté déjà commandé : refusé (les bons passés porteraient le nouveau nom). */
+  ERR_PRODUIT_DEJA_COMMANDE: { nom: string };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1247,6 +1251,19 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     message: (p) =>
       `Au-delà de ${p.maximum} parts, ce gâteau se vend au prix par personne : retirez la taille de ${p.parts} parts ou le prix par personne.`,
     correction: (p) => `Retirer la taille de ${p.parts} parts`,
+  },
+  ERR_DERNIERE_TAILLE: {
+    niveau: 'bloquant',
+    cas: 'Retrait de la dernière taille active d’un gâteau ajouté qui n’a pas de prix par personne.',
+    message: (p) =>
+      `« ${p.nom} » n’a plus que cette taille et pas de prix par personne. Pour l’arrêter, retirez tout le gâteau.`,
+    correction: () => 'Retirer tout le gâteau',
+  },
+  ERR_PRODUIT_DEJA_COMMANDE: {
+    niveau: 'bloquant',
+    cas: 'Renommage d’un produit ajouté qui figure déjà sur une commande.',
+    message: (p) => `« ${p.nom} » a déjà été commandé : retirez-le et ajoutez le bon produit.`,
+    correction: () => 'Retirer ce produit',
   },
   ERR_TAILLE_EN_DOUBLE: {
     niveau: 'bloquant',

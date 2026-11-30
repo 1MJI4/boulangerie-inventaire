@@ -1,0 +1,595 @@
+// Produits ajoutés par le manager (src/catalogue/produitsAjoutesBase.ts), sur un
+// faux dépôt en mémoire : création, doublons, changement de prix daté, retrait,
+// compléments, renommage. Aucun prix écrit en dur dans le code : les montants
+// sont des paramètres de test nommés (LOI 1).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  creerProduitsAjoutes,
+  type DepotProduitsAjoutes,
+  type FicheBase,
+  type GateauBase,
+  type NouvelleFiche,
+  type ProduitsAjoutesBase,
+  type VersionPrixBase,
+} from "./produitsAjoutesBase.ts";
+import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from "./produitsAjoutes.ts";
+import { definirDestination } from "../lib/journal.ts";
+
+definirDestination(() => {});
+
+const AUJOURDHUI = "2026-11-30";
+const DEMAIN = "2026-12-01";
+const TAILLES = [4, 6, 8, 10, 15, 20, 25, 30];
+const PAR = "Salma";
+const RAYON_COMPTOIR_SIMPLE = "Viennoiserie";
+
+const PRIX_6P = 2400;
+const PRIX_8P = 3100;
+const PRIX_4P = 1700;
+const PRIX_10P = 4000;
+const PRIX_PERSONNE = 450;
+const PRIX_PERSONNE_BIS = 480;
+const PRIX_PERSONNE_TER = 500;
+const PRIX_PIECE = 190;
+const PRIX_PIECE_BIS = 210;
+const MINIMUM = 20;
+const MINIMUM_BIS = 25;
+
+interface Table {
+  fiches: Map<string, FicheBase>;
+  gateaux: Map<string, GateauBase>;
+  commandees: Set<string>;
+  rayons: Set<string>;
+  compteur: { version: number };
+}
+
+interface Journal {
+  fermetures: { id: number; valideAu: string }[];
+  insertionsVersion: string[];
+  modificationsFutures: number[];
+  fichesCreees: string[];
+}
+
+function version(id: number, prixCentimes: number, valideDu: string, minimum: number | null = null): VersionPrixBase {
+  return { id, prixCentimes, basePrix: "piece", valideDu, valideAu: null, minimum };
+}
+
+/** Catalogue de départ : un produit importé par rayon, dont « Favoris » et le rayon par personne. */
+function tableDepart(): Table {
+  const fiches = new Map<string, FicheBase>();
+  const importee = (cle: string, categorie: string, id: number): void => {
+    fiches.set(cle, { cle, nom: cle, categorie, sousCategorie: null, regimePrix: "A", actif: true, ajoutePar: null, prix: [version(id, PRIX_PIECE, "2026-09-01")] });
+  };
+  importee("viennoiserie/croissant", RAYON_COMPTOIR_SIMPLE, 1);
+  importee("favoris/croissant", "Favoris", 2);
+  importee("gateaux-sur-commande/bavarois", RAYON_GATEAUX_SUR_COMMANDE, 3);
+  importee("gateaux-et-tartes/fraisier/6p", RAYON_GATEAUX_COMPTOIR, 4);
+  return {
+    fiches,
+    gateaux: new Map(),
+    commandees: new Set(),
+    rayons: new Set([RAYON_COMPTOIR_SIMPLE, "Favoris", RAYON_GATEAUX_SUR_COMMANDE, RAYON_GATEAUX_COMPTOIR]),
+    compteur: { version: 100 },
+  };
+}
+
+function copie<T>(x: T): T {
+  return structuredClone(x);
+}
+
+function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCreerFiche?: unknown } = {}): { depot: DepotProduitsAjoutes; j: Journal } {
+  const j: Journal = { fermetures: [], insertionsVersion: [], modificationsFutures: [], fichesCreees: [] };
+  const fiche = (cle: string): FicheBase => {
+    const f = table.fiches.get(cle);
+    if (!f) throw new Error(`fiche absente ${cle}`);
+    return f;
+  };
+  const gateau = (cle: string): GateauBase => {
+    const g = table.gateaux.get(cle);
+    if (!g) throw new Error(`gâteau absent ${cle}`);
+    return g;
+  };
+  const depot: DepotProduitsAjoutes = {
+    async rayons() {
+      return [...table.rayons];
+    },
+    async etatDesFiches() {
+      return new Map([...table.fiches.values()].map((f) => [f.cle, f.actif]));
+    },
+    async lireFiches(cles) {
+      return cles.flatMap((c) => (table.fiches.has(c) ? [copie(fiche(c))] : []));
+    },
+    async lireFichesAjoutees() {
+      return [...table.fiches.values()].filter((f) => f.ajoutePar !== null).map(copie);
+    },
+    async lireGateaux() {
+      return [...table.gateaux.values()].map(copie);
+    },
+    async lireGateau(cle) {
+      const g = table.gateaux.get(cle);
+      return g ? copie(g) : null;
+    },
+    async ficheCommandee(cles) {
+      return cles.some((c) => table.commandees.has(c));
+    },
+    async creerFiche(n: NouvelleFiche) {
+      if (options.panneCreerFiche) throw options.panneCreerFiche;
+      if (table.fiches.has(n.cle)) throw Object.assign(new Error("unique"), { code: "P2002" });
+      j.fichesCreees.push(n.cle);
+      table.fiches.set(n.cle, {
+        cle: n.cle,
+        nom: n.nom,
+        categorie: n.categorie,
+        sousCategorie: n.sousCategorie,
+        regimePrix: n.regimePrix,
+        actif: n.actif,
+        ajoutePar: n.ajoutePar,
+        prix: [{ id: ++table.compteur.version, prixCentimes: n.prixCentimes, basePrix: n.basePrix, valideDu: n.valideDu, valideAu: null, minimum: n.minimum }],
+      });
+    },
+    async creerGateau(g) {
+      if (options.panneCreerGateau) throw options.panneCreerGateau;
+      table.gateaux.set(g.cle, { cle: g.cle, nom: g.nom, actif: true, creePar: g.creePar, surCommande: g.surCommande, tailles: g.tailles.map((t) => ({ ...t, actif: true })) });
+    },
+    async ajouterTaille(cleGateau, parts, comptoir) {
+      gateau(cleGateau).tailles.push({ parts, comptoir, actif: true });
+    },
+    async lierSurCommande(cleGateau, cleFiche) {
+      gateau(cleGateau).surCommande = cleFiche;
+    },
+    async changerEtatFiche(cle, actif) {
+      fiche(cle).actif = actif;
+    },
+    async changerEtatGateau(cle, actif) {
+      gateau(cle).actif = actif;
+    },
+    async changerEtatTaille(cleGateau, parts, actif) {
+      const t = gateau(cleGateau).tailles.find((x) => x.parts === parts);
+      if (t) t.actif = actif;
+    },
+    async renommerFiche(cle, nom) {
+      fiche(cle).nom = nom;
+    },
+    async renommerGateau(cle, nom) {
+      gateau(cle).nom = nom;
+    },
+    async fermerVersion(id, valideAu) {
+      j.fermetures.push({ id, valideAu });
+      for (const f of table.fiches.values()) for (const v of f.prix) if (v.id === id) v.valideAu = valideAu;
+    },
+    async modifierVersionFuture(id, champs) {
+      j.modificationsFutures.push(id);
+      for (const f of table.fiches.values()) for (const v of f.prix) if (v.id === id) Object.assign(v, champs);
+    },
+    async insererVersion(cle, v) {
+      j.insertionsVersion.push(cle);
+      fiche(cle).prix.push({ id: ++table.compteur.version, prixCentimes: v.prixCentimes, basePrix: v.basePrix, valideDu: v.valideDu, valideAu: null, minimum: v.minimum });
+    },
+    async transaction(travail) {
+      // Tout ou rien : l'état d'avant est rétabli si le travail échoue.
+      const avant = { fiches: copie(table.fiches), gateaux: copie(table.gateaux) };
+      try {
+        return await travail(depot);
+      } catch (e) {
+        table.fiches = avant.fiches;
+        table.gateaux = avant.gateaux;
+        throw e;
+      }
+    },
+  };
+  return { depot, j };
+}
+
+function service(table: Table = tableDepart(), options: Parameters<typeof fauxDepot>[1] = {}): { s: ProduitsAjoutesBase; table: Table; j: Journal } {
+  const { depot, j } = fauxDepot(table, options);
+  return { s: creerProduitsAjoutes(depot, { aujourdhui: () => AUJOURDHUI, taillesStandard: async () => TAILLES }), table, j };
+}
+
+const BRESILIENNE = {
+  nom: "Brésilienne",
+  tailles: [
+    { parts: 6, prixCentimes: PRIX_6P },
+    { parts: 8, prixCentimes: PRIX_8P },
+  ],
+  parPersonne: null,
+};
+
+test("ajouterGateau Brésilienne 6P/8P → 2 fiches régime A, 2 prix valides du jour, creePar, 1 gâteau, 2 tailles", async () => {
+  const { s, table } = service();
+  const r = await s.ajouterGateau(BRESILIENNE, PAR);
+  assert.ok(r.ok);
+  assert.equal(r.donnees.type, "gateau");
+  assert.equal(r.donnees.cle, "bresilienne");
+  assert.equal(r.donnees.ajoutePar, PAR);
+  assert.deepEqual(r.donnees.prix.map((p) => [p.libelle, p.prixCentimes, p.base]), [["6P", PRIX_6P, "piece"], ["8P", PRIX_8P, "piece"]]);
+  const fiches = [...table.fiches.values()].filter((f) => f.ajoutePar === PAR);
+  assert.equal(fiches.length, 2);
+  for (const f of fiches) {
+    assert.equal(f.regimePrix, "A");
+    assert.equal(f.categorie, RAYON_GATEAUX_COMPTOIR);
+    assert.equal(f.prix.length, 1);
+    assert.equal(f.prix[0].valideDu, AUJOURDHUI);
+    assert.equal(f.prix[0].valideAu, null);
+  }
+  assert.equal(table.gateaux.size, 1);
+  assert.deepEqual([...table.gateaux.get("bresilienne")!.tailles.map((t) => t.parts)], [6, 8]);
+  assert.equal(table.gateaux.get("bresilienne")!.surCommande, null);
+});
+
+test("ajouterGateau avec prix par personne → fiche régime C liée, base personne, minimum gardé", async () => {
+  const { s, table } = service();
+  const r = await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  assert.ok(r.ok);
+  const par = r.donnees.prix.find((p) => p.libelle === "Par personne");
+  assert.ok(par);
+  assert.equal(par.base, "personne");
+  assert.equal(par.minimum, MINIMUM);
+  assert.equal(table.fiches.get(par.cleCatalogue)!.regimePrix, "C");
+  assert.equal(table.gateaux.get("charlotte")!.surCommande, par.cleCatalogue);
+});
+
+test("ajouter deux fois le même produit → le second : ERR_PRODUIT_DEJA_AU_TARIF, une seule fiche", async () => {
+  const { s, table } = service();
+  const un = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(un.ok);
+  const deux = await s.ajouterProduitSimple({ nom: "  BRIOCHE   nature ", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE_BIS, enGrille: false }, PAR);
+  assert.ok(!deux.ok);
+  assert.equal(deux.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal([...table.fiches.values()].filter((f) => f.ajoutePar !== null).length, 1);
+});
+
+test("ajouterProduitSimple : régime A, à la pièce, favori transmis ; rayon inconnu, « Favoris » et rayon par personne refusés", async () => {
+  const { s, table } = service();
+  const r = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: true }, PAR);
+  assert.ok(r.ok);
+  assert.equal(r.donnees.type, "simple");
+  assert.equal(r.donnees.prix[0].libelle, "Pièce");
+  assert.equal(table.fiches.get(r.donnees.cle)!.regimePrix, "A");
+  for (const rayon of ["Rayon inventé", "Favoris", RAYON_GATEAUX_SUR_COMMANDE]) {
+    const refus = await s.ajouterProduitSimple({ nom: "Autre chose", rayon, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+    assert.ok(!refus.ok, rayon);
+  }
+});
+
+test("P2002 du dépôt → ERR_PRODUIT_DEJA_AU_TARIF (pas de texte technique)", async () => {
+  const { s } = service(tableDepart(), { panneCreerFiche: Object.assign(new Error("Unique constraint failed on cleCatalogue"), { code: "P2002" }) });
+  const r = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.ok(!/Unique|P2002/.test(r.message));
+});
+
+test("autre panne du dépôt → échec typé, jamais le texte brut", async () => {
+  const { s } = service(tableDepart(), { panneCreerFiche: new Error("connection refused 10.0.0.1") });
+  const r = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(!r.ok);
+  assert.ok(!/10\.0\.0\.1/.test(r.message));
+});
+
+test("collision de clé de gâteau (autres tailles, même nom au slug près) → ERR_PRODUIT_DEJA_AU_TARIF, rien d'écrit", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const avant = table.fiches.size;
+  const r = await s.ajouterGateau({ nom: "BRESILIENNE", tailles: [{ parts: 10, prixCentimes: PRIX_10P }], parPersonne: null }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_PRODUIT_DEJA_AU_TARIF");
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.size, 1);
+});
+
+test("panne en cours de création d'un gâteau → rien d'écrit (une transaction)", async () => {
+  const { s, table } = service(tableDepart(), { panneCreerGateau: new Error("coupure") });
+  const avant = table.fiches.size;
+  const r = await s.ajouterGateau(BRESILIENNE, PAR);
+  assert.ok(!r.ok);
+  assert.equal(table.fiches.size, avant);
+  assert.equal(table.gateaux.size, 0);
+});
+
+test("changerPrixAjoute : version en cours fermée aujourd'hui, nouvelle demain ; deuxième changement le même jour → une seule version future, au dernier prix", async () => {
+  const { s, table, j } = service();
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  const cle = cree.donnees.cle;
+
+  const un = await s.changerPrixAjoute(cle, PRIX_PIECE_BIS, PAR);
+  assert.ok(un.ok);
+  const prix = table.fiches.get(cle)!.prix;
+  assert.equal(prix.length, 2);
+  assert.equal(prix[0].valideAu, AUJOURDHUI);
+  assert.equal(prix[0].prixCentimes, PRIX_PIECE);
+  assert.equal(prix[1].valideDu, DEMAIN);
+  assert.equal(prix[1].valideAu, null);
+  assert.equal(un.donnees.prix[0].prixCentimes, PRIX_PIECE);
+  assert.equal(un.donnees.prix[0].prochainPrixCentimes, PRIX_PIECE_BIS);
+
+  const deux = await s.changerPrixAjoute(cle, PRIX_PERSONNE_TER, PAR);
+  assert.ok(deux.ok);
+  const apres = table.fiches.get(cle)!.prix;
+  assert.equal(apres.length, 2, "toujours une seule version future");
+  assert.equal(apres[1].prixCentimes, PRIX_PERSONNE_TER);
+  assert.equal(j.fermetures.length, 1);
+  assert.equal(j.modificationsFutures.length, 1);
+});
+
+test("changerPrixAjoute au même prix que celui en cours → rien n'est écrit", async () => {
+  const { s, table, j } = service();
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  const r = await s.changerPrixAjoute(cree.donnees.cle, PRIX_PIECE, PAR);
+  assert.ok(r.ok);
+  assert.equal(table.fiches.get(cree.donnees.cle)!.prix.length, 1);
+  assert.deepEqual([j.fermetures.length, j.insertionsVersion.length, j.modificationsFutures.length], [0, 0, 0]);
+});
+
+test("changerPrixAjoute : revenir au prix en cours avec un changement déjà prévu → le prévu est ramené à ce prix", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  assert.ok((await s.changerPrixAjoute(cree.donnees.cle, PRIX_PIECE_BIS, PAR)).ok);
+  const r = await s.changerPrixAjoute(cree.donnees.cle, PRIX_PIECE, PAR);
+  assert.ok(r.ok);
+  assert.equal(table.fiches.get(cree.donnees.cle)!.prix[1].prixCentimes, PRIX_PIECE);
+});
+
+test("changerPrixAjoute sur un produit importé → ERR_DROIT_INSUFFISANT, rien d'écrit", async () => {
+  const { s, table, j } = service();
+  const r = await s.changerPrixAjoute("viennoiserie/croissant", PRIX_PIECE_BIS, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_DROIT_INSUFFISANT");
+  assert.equal(table.fiches.get("viennoiserie/croissant")!.prix.length, 1);
+  assert.equal(j.fermetures.length + j.insertionsVersion.length, 0);
+});
+
+test("changerPrixAjoute : prix invalide ou clé inconnue refusés", async () => {
+  const { s } = service();
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  for (const prix of [0, -5, 1.5, Number.NaN]) {
+    const r = await s.changerPrixAjoute(cree.donnees.cle, prix, PAR);
+    assert.ok(!r.ok && r.code === "ERR_PRIX_INVALIDE", String(prix));
+  }
+  const inconnu = await s.changerPrixAjoute("rien/du-tout", PRIX_PIECE, PAR);
+  assert.ok(!inconnu.ok && inconnu.code === "ERR_PRODUIT_INCONNU");
+});
+
+test("completerGateau avec prix par personne sur un gâteau qui en a déjà un → nouveau prix demain, minimum porté par la nouvelle version", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  assert.ok(cree.ok);
+  const cle = cree.donnees.prix.find((p) => p.libelle === "Par personne")!.cleCatalogue;
+  const r = await s.completerGateau("charlotte", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: MINIMUM_BIS } }, PAR);
+  assert.ok(r.ok);
+  const prix = table.fiches.get(cle)!.prix;
+  assert.equal(prix.length, 2);
+  assert.equal(prix[0].valideAu, AUJOURDHUI);
+  assert.equal(prix[0].minimum, MINIMUM);
+  assert.equal(prix[1].valideDu, DEMAIN);
+  assert.equal(prix[1].prixCentimes, PRIX_PERSONNE_BIS);
+  assert.equal(prix[1].minimum, MINIMUM_BIS);
+  assert.equal(prix[1].basePrix, "personne");
+});
+
+test("changerPrixAjoute sur la fiche par personne garde le minimum de la version en cours", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterGateau({ nom: "Charlotte", tailles: [], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: MINIMUM } }, PAR);
+  assert.ok(cree.ok);
+  const cle = cree.donnees.prix[0].cleCatalogue;
+  assert.ok((await s.changerPrixAjoute(cle, PRIX_PERSONNE_BIS, PAR)).ok);
+  const prix = table.fiches.get(cle)!.prix;
+  assert.equal(prix[1].minimum, MINIMUM);
+  assert.equal(prix[1].basePrix, "personne");
+});
+
+test("basculerProduitAjoute(false) → fiches et gâteau inactifs, rien de supprimé ; (true) → remis", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const taillesAvant = table.fiches.size;
+  const retire = await s.basculerProduitAjoute("bresilienne", "gateau", false);
+  assert.ok(retire.ok);
+  assert.equal(retire.donnees.actif, false);
+  assert.equal(table.gateaux.get("bresilienne")!.actif, false);
+  assert.ok([...table.fiches.values()].filter((f) => f.ajoutePar !== null).every((f) => !f.actif));
+  assert.equal(table.fiches.size, taillesAvant);
+  const remis = await s.basculerProduitAjoute("bresilienne", "gateau", true);
+  assert.ok(remis.ok);
+  assert.ok([...table.fiches.values()].filter((f) => f.ajoutePar !== null).every((f) => f.actif));
+});
+
+test("remettre un gâteau ne remet pas une taille retirée à part", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.basculerTaille("bresilienne", 8, false)).ok);
+  assert.ok((await s.basculerProduitAjoute("bresilienne", "gateau", false)).ok);
+  assert.ok((await s.basculerProduitAjoute("bresilienne", "gateau", true)).ok);
+  const g = table.gateaux.get("bresilienne")!;
+  assert.equal(table.fiches.get(g.tailles.find((t) => t.parts === 6)!.comptoir)!.actif, true);
+  assert.equal(table.fiches.get(g.tailles.find((t) => t.parts === 8)!.comptoir)!.actif, false);
+});
+
+test("basculerProduitAjoute sur un produit simple, et refus pour un produit importé", async () => {
+  const { s, table } = service();
+  const cree = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(cree.ok);
+  const r = await s.basculerProduitAjoute(cree.donnees.cle, "simple", false);
+  assert.ok(r.ok && !r.donnees.actif);
+  assert.equal(table.fiches.get(cree.donnees.cle)!.actif, false);
+  const importe = await s.basculerProduitAjoute("viennoiserie/croissant", "simple", false);
+  assert.ok(!importe.ok && importe.code === "ERR_DROIT_INSUFFISANT");
+  assert.equal(table.fiches.get("viennoiserie/croissant")!.actif, true);
+});
+
+test("completerGateau : ajoute 4P ; ajoute un prix par personne → fiche régime C créée et liée", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const quatre = await s.completerGateau("bresilienne", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR);
+  assert.ok(quatre.ok);
+  assert.deepEqual(quatre.donnees.prix.map((p) => p.libelle), ["4P", "6P", "8P"]);
+  const g = table.gateaux.get("bresilienne")!;
+  assert.deepEqual(g.tailles.map((t) => t.parts).sort(), [4, 6, 8]);
+  const fiche4 = table.fiches.get(g.tailles.find((t) => t.parts === 4)!.comptoir)!;
+  assert.equal(fiche4.ajoutePar, PAR);
+  assert.equal(fiche4.prix[0].valideDu, AUJOURDHUI);
+
+  const par = await s.completerGateau("bresilienne", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR);
+  assert.ok(par.ok);
+  const lie = table.gateaux.get("bresilienne")!.surCommande;
+  assert.ok(lie);
+  assert.equal(table.fiches.get(lie)!.regimePrix, "C");
+  assert.equal(table.fiches.get(lie)!.categorie, RAYON_GATEAUX_SUR_COMMANDE);
+});
+
+test("completerGateau : taille déjà présente, non standard ou vide → refus", async () => {
+  const { s } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const double = await s.completerGateau("bresilienne", { taille: { parts: 6, prixCentimes: PRIX_6P } }, PAR);
+  assert.ok(!double.ok && double.code === "ERR_TAILLE_EN_DOUBLE");
+  const bizarre = await s.completerGateau("bresilienne", { taille: { parts: 7, prixCentimes: PRIX_6P } }, PAR);
+  assert.ok(!bizarre.ok && bizarre.code === "ERR_TAILLE_AJOUT_NON_STANDARD");
+  const vide = await s.completerGateau("bresilienne", {}, PAR);
+  assert.ok(!vide.ok);
+});
+
+test("completerGateau avec un prix par personne sur un gâteau qui a une taille active au-dessus de 8 → ERR_TAILLE_FIXE_TROP_GRANDE", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Grand gâteau", tailles: [{ parts: 10, prixCentimes: PRIX_10P }], parPersonne: null }, PAR)).ok);
+  const r = await s.completerGateau("grand-gateau", { parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR);
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_TAILLE_FIXE_TROP_GRANDE");
+  assert.equal(table.gateaux.get("grand-gateau")!.surCommande, null);
+});
+
+test("completerGateau : une taille au-dessus de 8 sur un gâteau qui a un prix par personne → ERR_TAILLE_FIXE_TROP_GRANDE", async () => {
+  const { s } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  const r = await s.completerGateau("charlotte", { taille: { parts: 10, prixCentimes: PRIX_10P } }, PAR);
+  assert.ok(!r.ok && r.code === "ERR_TAILLE_FIXE_TROP_GRANDE");
+});
+
+test("basculerTaille : retirer une taille puis la remettre ; la dernière taille d'un gâteau sans prix par personne → ERR_DERNIERE_TAILLE", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const retiree = await s.basculerTaille("bresilienne", 6, false);
+  assert.ok(retiree.ok);
+  assert.equal(retiree.donnees.prix.find((p) => p.libelle === "6P")!.actif, false);
+  const derniere = await s.basculerTaille("bresilienne", 8, false);
+  assert.ok(!derniere.ok);
+  assert.equal(derniere.code, "ERR_DERNIERE_TAILLE");
+  assert.equal(table.gateaux.get("bresilienne")!.tailles.find((t) => t.parts === 8)!.actif, true);
+  assert.ok((await s.basculerTaille("bresilienne", 6, true)).ok);
+  assert.ok((await s.basculerTaille("bresilienne", 8, false)).ok, "6P est de nouveau active : 8P peut partir");
+  const inconnue = await s.basculerTaille("bresilienne", 30, false);
+  assert.ok(!inconnue.ok);
+});
+
+test("basculerTaille : avec un prix par personne, la dernière taille peut être retirée", async () => {
+  const { s } = service();
+  assert.ok((await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: { prixCentimes: PRIX_PERSONNE, minimum: null } }, PAR)).ok);
+  assert.ok((await s.basculerTaille("charlotte", 6, false)).ok);
+});
+
+test("renommer un produit déjà commandé → refusé ; la clé ne change jamais quand on renomme", async () => {
+  const { s, table } = service();
+  const simple = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(simple.ok);
+  table.commandees.add(simple.donnees.cle);
+  const refus = await s.renommerProduitAjoute(simple.donnees.cle, "simple", "Brioche au sucre");
+  assert.ok(!refus.ok);
+  assert.equal(refus.code, "ERR_PRODUIT_DEJA_COMMANDE");
+  assert.match(refus.message, /a déjà été commandé : retirez-le et ajoutez le bon produit/);
+  assert.equal(table.fiches.get(simple.donnees.cle)!.nom, "Brioche nature");
+
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  const ok = await s.renommerProduitAjoute("bresilienne", "gateau", "Brésilienne  maison");
+  assert.ok(ok.ok);
+  assert.equal(ok.donnees.cle, "bresilienne");
+  assert.equal(ok.donnees.nom, "Brésilienne maison");
+  for (const t of table.gateaux.get("bresilienne")!.tailles) assert.equal(table.fiches.get(t.comptoir)!.nom, "Brésilienne maison");
+  assert.ok([...table.fiches.keys()].includes("gateaux-et-tartes/bresilienne/6p"), "les clés ne bougent pas");
+
+  const gateauCommande = service();
+  assert.ok((await gateauCommande.s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  gateauCommande.table.commandees.add("gateaux-et-tartes/bresilienne/8p");
+  const r = await gateauCommande.s.renommerProduitAjoute("bresilienne", "gateau", "Autre nom");
+  assert.ok(!r.ok && r.code === "ERR_PRODUIT_DEJA_COMMANDE");
+});
+
+test("renommer vers un nom déjà pris, ou vide → refusé", async () => {
+  const { s } = service();
+  const a = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  const b = await s.ajouterProduitSimple({ nom: "Brioche sucre", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(a.ok && b.ok);
+  const pris = await s.renommerProduitAjoute(b.donnees.cle, "simple", "brioche NATURE");
+  assert.ok(!pris.ok && pris.code === "ERR_PRODUIT_DEJA_AU_TARIF");
+  const vide = await s.renommerProduitAjoute(b.donnees.cle, "simple", "   ");
+  assert.ok(!vide.ok);
+  const memeNomAutreCasse = await s.renommerProduitAjoute(b.donnees.cle, "simple", "Brioche SUCRE");
+  assert.ok(memeNomAutreCasse.ok);
+});
+
+test("lireGateauxAjoutes rend aussi les retirés, actif: false", async () => {
+  const { s } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.ajouterGateau({ nom: "Charlotte", tailles: [{ parts: 6, prixCentimes: PRIX_6P }], parPersonne: null }, PAR)).ok);
+  assert.ok((await s.basculerProduitAjoute("charlotte", "gateau", false)).ok);
+  const r = await s.lireGateauxAjoutes();
+  assert.ok(r.ok);
+  assert.deepEqual(r.donnees.map((g) => [g.cle, g.actif]), [["bresilienne", true], ["charlotte", false]]);
+  assert.deepEqual(r.donnees[0].tailles.map((t) => t.parts), [6, 8]);
+  assert.equal(r.donnees[0].surCommande, null);
+});
+
+test("listerProduitsAjoutes : simples et gâteaux, sans les produits importés, avec le prochain prix", async () => {
+  const { s } = service();
+  const simple = await s.ajouterProduitSimple({ nom: "Brioche nature", rayon: RAYON_COMPTOIR_SIMPLE, prixCentimes: PRIX_PIECE, enGrille: false }, PAR);
+  assert.ok(simple.ok);
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.changerPrixAjoute(simple.donnees.cle, PRIX_PIECE_BIS, PAR)).ok);
+  const r = await s.listerProduitsAjoutes();
+  assert.ok(r.ok);
+  assert.deepEqual(r.donnees.map((p) => [p.type, p.cle]), [["simple", simple.donnees.cle], ["gateau", "bresilienne"]]);
+  assert.equal(r.donnees[0].prix[0].prochainPrixCentimes, PRIX_PIECE_BIS);
+  assert.equal(r.donnees[1].prix[0].prochainPrixCentimes, null);
+  assert.equal(r.donnees[1].rayon, RAYON_GATEAUX_COMPTOIR);
+});
+
+test("contexteAjout : rayons sans « Favoris » ni rayon par personne ; doublon actif / archive / libre ; tailles du réglage", async () => {
+  const { s, table } = service();
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.basculerProduitAjoute("bresilienne", "gateau", false)).ok);
+  const r = await s.contexteAjout();
+  assert.ok(r.ok);
+  const c = r.donnees;
+  assert.deepEqual([...c.rayons].sort(), [RAYON_COMPTOIR_SIMPLE, RAYON_GATEAUX_COMPTOIR].sort());
+  assert.deepEqual(c.taillesStandard, TAILLES);
+  assert.equal(c.rayonGateauxComptoir, RAYON_GATEAUX_COMPTOIR);
+  assert.equal(c.rayonGateauxSurCommande, RAYON_GATEAUX_SUR_COMMANDE);
+  assert.equal(c.doublon(RAYON_COMPTOIR_SIMPLE, "CROISSANT", null), "actif");
+  assert.equal(c.doublon(RAYON_GATEAUX_COMPTOIR, "Fraisier", "6P"), "actif");
+  assert.equal(c.doublon(RAYON_GATEAUX_COMPTOIR, "Fraisier", "8P"), null);
+  assert.equal(c.doublon(RAYON_GATEAUX_COMPTOIR, "brésilienne", "6P"), "archive");
+  assert.equal(c.doublon(RAYON_GATEAUX_SUR_COMMANDE, "Bavarois", null), "actif");
+  assert.equal(c.doublon(RAYON_COMPTOIR_SIMPLE, "Inconnu", null), null);
+  assert.equal(c.nomUtilisable("Éclair"), true);
+  assert.equal(c.nomUtilisable("  ?! "), false);
+  assert.ok(table.fiches.size > 0);
+});
+
+test("un produit importé n'est jamais modifié par les écritures sur un autre produit", async () => {
+  const { s, table } = service();
+  const avant = JSON.stringify([...table.fiches.values()].filter((f) => f.ajoutePar === null));
+  assert.ok((await s.ajouterGateau(BRESILIENNE, PAR)).ok);
+  assert.ok((await s.completerGateau("bresilienne", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR)).ok);
+  assert.ok((await s.basculerProduitAjoute("bresilienne", "gateau", false)).ok);
+  assert.equal(JSON.stringify([...table.fiches.values()].filter((f) => f.ajoutePar === null)), avant);
+});
+
+test("prénom du manager obligatoire pour une écriture", async () => {
+  const { s, table } = service();
+  const r = await s.ajouterGateau(BRESILIENNE, "  ");
+  assert.ok(!r.ok);
+  assert.equal(r.code, "ERR_CHAMP_OBLIGATOIRE");
+  assert.equal(table.gateaux.size, 0);
+});

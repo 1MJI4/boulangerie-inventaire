@@ -190,6 +190,8 @@ export interface ProduitServeur extends Produit {
   idBase: number;
   /** false = produit archivé (retiré du tarif), lisible dans l'historique. */
   actif: boolean;
+  /** true = produit ajouté dans les réglages, puis retiré (ajoutePar renseigné et actif = false). */
+  retire: boolean;
 }
 
 export interface PrixEnVigueurServeur extends PrixEnVigueur {
