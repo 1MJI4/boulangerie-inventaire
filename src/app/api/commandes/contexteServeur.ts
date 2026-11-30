@@ -14,12 +14,9 @@ import { lireReglages } from '@/lib/serveur/reglages';
 import { getPrixServeur, getProduitServeur, lireGateauxAjoutes } from '@/catalogue/serveur';
 import type { PrixEnVigueurServeur, ProduitServeur } from '@/catalogue/types';
 import {
-  clesCorrespondances,
-  controlerCorrespondancesComptoir,
   type CorrespondanceComptoir,
-  type FicheCorrespondance,
 } from '@/catalogue/correspondancesComptoir';
-import { correspondancesAvecAjoutes } from '@/catalogue/produitsAjoutes';
+import { correspondancesPourCommande } from '@/catalogue/correspondancesCommande';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, type DelaisCommande, type ReglementCommande } from '@/domaine/constantes';
 import type { JourFerme } from '@/domaine/calendrier';
 import type { ResoudreProduit } from '@/domaine/commande';
@@ -123,11 +120,16 @@ export async function resoudreServeur(
 
 /**
  * R60 — correspondances « gâteau sur commande + taille → gâteau du comptoir »
- * (donnée du catalogue), CONTRÔLÉES contre le catalogue en base à la date de
- * prise dès qu'une ligne touche l'un de ces produits : clé inconnue, régime
- * inattendu ou taille hors des tailles standard → la commande est refusée
- * (ERR_CONFIGURATION_SERVEUR, piste dans le journal) plutôt que vendue à un
- * prix douteux (règle de doute). Aucune ligne concernée : rien n'est lu.
+ * (liste du code + gâteaux ajoutés par le manager, src/catalogue/correspondancesCommande.ts),
+ * CONTRÔLÉES contre le catalogue en base à la date de prise dès qu'une ligne
+ * touche l'un de ces produits : clé inconnue, régime inattendu ou taille hors des
+ * tailles standard → la commande est refusée (ERR_CONFIGURATION_SERVEUR, piste dans
+ * le journal) plutôt que vendue à un prix douteux (règle de doute).
+ * Lu : les gâteaux ajoutés (liste), puis, seulement si une ligne touche la table,
+ * les fiches et prix de leurs clés puis de toutes les clés de la table. Un gâteau ou
+ * une taille ajoutés SANS prix à la date de prise (commande plus ancienne que
+ * l'ajout) sont écartés de la table, jamais cause de refus ; les entrées du code
+ * restent contrôlées strictement. Aucune ligne concernée : aucun prix lu.
  */
 export async function correspondancesServeur(
   produitIds: readonly string[],
@@ -135,23 +137,14 @@ export async function correspondancesServeur(
   tailles: readonly number[],
   route: string,
 ): Promise<Resultat<readonly CorrespondanceComptoir[]>> {
-  // Liste du code + gâteaux ajoutés par le manager (actifs et retirés : une ligne déjà prise reste reconnue).
   const ajoutes = await lireGateauxAjoutes();
   if (!ajoutes.ok) return ajoutes;
-  const table = correspondancesAvecAjoutes(ajoutes.donnees);
-  const cles = clesCorrespondances(table);
-  if (!produitIds.some((id) => cles.includes(id))) return succes(table);
-  const fiches = new Map<string, FicheCorrespondance | null>();
-  for (const cle of cles) {
+  const { table, erreurs } = await correspondancesPourCommande(produitIds, tailles, ajoutes.donnees, async (cle) => {
     const produit = await getProduitServeur(cle);
-    if (!produit.ok) {
-      fiches.set(cle, null);
-      continue;
-    }
+    if (!produit.ok) return null;
     const prix = await getPrixServeur(cle, datePrise);
-    fiches.set(cle, { produit: produit.donnees, prix: prix.ok ? prix.donnees : null });
-  }
-  const erreurs = controlerCorrespondancesComptoir(table, (cle) => fiches.get(cle) ?? null, tailles);
+    return { produit: produit.donnees, prix: prix.ok ? prix.donnees : null };
+  });
   if (erreurs.length === 0) return succes(table);
   const reference = nouvelleReference();
   journaliser({

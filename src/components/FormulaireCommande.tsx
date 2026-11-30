@@ -88,7 +88,7 @@ import {
   SUPPLEMENT_ECRITURE as SUPPLEMENT_ECRITURE_DOMAINE,
   TAILLES_INTERDITES,
 } from '@/domaine/constantes';
-import { correspondancesAvecAjoutes, raccourcisAvecAjoutes } from '@/catalogue/produitsAjoutes';
+import { ajoutesAuTarif, correspondancesAvecAjoutes, raccourcisAvecAjoutes } from '@/catalogue/produitsAjoutes';
 import type { RaccourciGateau } from '@/catalogue/raccourcisGateaux';
 import type { CorrespondanceComptoir } from '@/catalogue/correspondancesComptoir';
 import { LIBELLES_SELON_GOUT } from '@/catalogue/libellesSelonGout';
@@ -306,7 +306,13 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const [catalogue, setCatalogue] = useState<CatalogueCommande | null>(null);
   // Gâteaux ajoutés par le manager : listes du code + ajouts (src/catalogue/produitsAjoutes.ts).
   // Sans ajout (ou catalogue pas encore reçu), ce sont exactement les listes du code.
-  const gateauxAjoutes = catalogue?.gateauxAjoutes;
+  // Gâteaux ajoutés tels qu'ils existaient à la date des prix (celle de la prise en modification) :
+  // même règle que le serveur (`ajoutesAuTarif`), pour que les deux voient la même table.
+  const gateauxAjoutes = useMemo(() => {
+    if (!catalogue?.gateauxAjoutes || catalogue.gateauxAjoutes.length === 0) return undefined;
+    const presentes = new Set(catalogue.fiches.map((f) => f.produit.id));
+    return ajoutesAuTarif(catalogue.gateauxAjoutes, (cle) => presentes.has(cle));
+  }, [catalogue]);
   const correspondances = useMemo(() => correspondancesAvecAjoutes(gateauxAjoutes ?? []), [gateauxAjoutes]);
   const raccourcis = useMemo(() => raccourcisAvecAjoutes(gateauxAjoutes ?? []), [gateauxAjoutes]);
   // Lue par `setLignes` sans en changer l'identité (des effets en dépendent).
@@ -1279,6 +1285,8 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       }),
     );
     setEmpreinteInitiale(empreinteOuverte(correspondances));
+    // `commande` (prop fixe de l'écran) et `empreinteOuverte` (recréée à chaque rendu) sont volontairement
+    // hors des dépendances : l'effet ne doit se jouer qu'à l'arrivée des gâteaux ajoutés, une seule fois (`ajoutsRelus`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gateauxAjoutes, correspondances]);
   const annuler = () => {
@@ -1724,6 +1732,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
                   <LigneCarnet
                     ligne={ligne}
                     catalogue={catalogue}
+                    raccourcis={raccourcis}
                     montant={r && r.ok ? r.donnees.totalCentimes : null}
                     aCorriger={aCorriger}
                     onglet
@@ -1934,6 +1943,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         zone={tablette ? zoneProduits : undefined}
         enTete={enTete}
         catalogue={catalogue}
+        raccourcis={raccourcis}
         lignes={lignes}
         recherche={recherche}
         onRecherche={setRecherche}
@@ -2126,6 +2136,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       <BonCarnet
         groupes={groupesDuCarnet(lignes, catalogue)}
         catalogue={catalogue}
+        raccourcis={raccourcis}
         total={(cle) => {
           const r = resultatsLignes[lignes.findIndex((l) => l.cle === cle)];
           return r && r.ok ? r.donnees.totalCentimes : null;
@@ -3784,6 +3795,7 @@ function GrilleProduits({
   zone,
   enTete,
   catalogue,
+  raccourcis,
   lignes,
   recherche,
   onRecherche,
@@ -3805,6 +3817,7 @@ function GrilleProduits({
   /** Affiché entre la barre de recherche et la grille (signalements des produits). */
   enTete?: ReactNode;
   catalogue: CatalogueCommande;
+  raccourcis: readonly RaccourciGateau[];
   lignes: LigneEcran[];
   recherche: string;
   onRecherche: (r: string) => void;
@@ -3828,7 +3841,7 @@ function GrilleProduits({
   const autres = familles.filter((b) => !b.enAvant);
   const fiches = fichesVisibles(catalogue, recherche, rayon);
   // Gâteaux du comptoir en accès direct (19/11/2026) : en tête de la famille « Gâteau ».
-  const tuiles = tuilesRaccourcis(catalogue, lignes, recherche, rayon, raccourcisAvecAjoutes(catalogue.gateauxAjoutes ?? []));
+  const tuiles = tuilesRaccourcis(catalogue, lignes, recherche, rayon, raccourcis);
   const carte = tablette ? 'h-full min-h-16 gap-0.5 px-2.5 py-1.5' : 'h-full min-h-20 gap-1 px-3 py-2';
   const nomCarte = (libelle: string) =>
     `break-words pr-6 font-medium text-ink ${
@@ -4113,6 +4126,7 @@ function GrilleProduits({
 function LigneCarnet({
   ligne: l,
   catalogue,
+  raccourcis,
   montant,
   aCorriger,
   dense,
@@ -4121,6 +4135,7 @@ function LigneCarnet({
 }: {
   ligne: LigneEcran;
   catalogue: CatalogueCommande;
+  raccourcis: readonly RaccourciGateau[];
   /** Total contrôlé de la ligne, ou null si elle n'est pas encore chiffrable. */
   montant: number | null;
   /** Un refus porte sur cette ligne : dit en rouge à la place du prix. */
@@ -4148,7 +4163,7 @@ function LigneCarnet({
   const viande = ligneAViande(l) ? (gouts[0] ?? null) : null;
   const nomComplet = viande ? `${nom} · ${viande}` : nom;
   const details = [
-    gouts.length > 0 && !viande && !goutDitParLaTuile(l, raccourcisAvecAjoutes(catalogue.gateauxAjoutes ?? [])) ? `goût : ${gouts.join(' · ')}` : null,
+    gouts.length > 0 && !viande && !goutDitParLaTuile(l, raccourcis) ? `goût : ${gouts.join(' · ')}` : null,
     l.forme === 'carre' ? 'carré' : l.forme === 'rond' ? 'rond' : null,
     (l.decorations ?? []).length > 0 ? `décoration : ${(l.decorations ?? []).join(', ')}` : null,
     l.texteGateau ? `écriture : « ${l.texteGateau} »` : null,
@@ -4202,12 +4217,14 @@ function LigneCarnet({
 function BonCarnet({
   groupes,
   catalogue,
+  raccourcis,
   total,
   onModifier,
   onProduits,
 }: {
   groupes: readonly GroupeCarnet[];
   catalogue: CatalogueCommande;
+  raccourcis: readonly RaccourciGateau[];
   /** Total contrôlé de la ligne, ou null si elle n'est pas encore chiffrable. */
   total: (cle: string) => number | null;
   onModifier: (cle: string) => void;
@@ -4234,7 +4251,7 @@ function BonCarnet({
           <ul>
             {g.lignes.map((l) => (
               <li key={l.cle} className="border-b border-line last:border-b-0">
-                <LigneCarnet ligne={l} catalogue={catalogue} montant={total(l.cle)} onClick={() => onModifier(l.cle)} />
+                <LigneCarnet ligne={l} catalogue={catalogue} raccourcis={raccourcis} montant={total(l.cle)} onClick={() => onModifier(l.cle)} />
               </li>
             ))}
           </ul>

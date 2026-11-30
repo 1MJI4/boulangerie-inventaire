@@ -16,6 +16,8 @@ import {
   raccourcisAvecAjoutes,
   type GateauAjoute,
 } from '../../catalogue/produitsAjoutes.ts';
+import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
+import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import { controlerLigne, type ContexteCommande } from '../../domaine/commande.ts';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, TAILLES_INTERDITES } from '../../domaine/constantes.ts';
 import {
@@ -115,7 +117,7 @@ test('recherche « bresil » → la tuile, quel que soit le rayon', () => {
   assert.ok(fichesVisibles(catalogue, 'bresil', null).some((f) => f.produit.id === BR6), 'la fiche se trouve aussi dans les résultats');
 });
 
-test('fixe puis par personne : choisirTaille(6) → fiche du comptoir, prix non modifiable ; 4 parts → prix par personne ; 10 parts → prix par personne', () => {
+test('fixe puis par personne : choisirTaille(6) → fiche du comptoir ; 4 parts → prix par personne ; 10 parts → prix par personne', () => {
   const base = ligneVide(AN_C);
   assert.equal(ficheComptoirPourTaille(AN_C, 6, catalogue, T)?.prix.prixCentimes, PRIX_ANANAS_6P);
   const six = choisirTaille(base, 6, catalogue, T);
@@ -133,6 +135,26 @@ test('fixe puis par personne : choisirTaille(6) → fiche du comptoir, prix non 
     assert.ok(r.ok, `${parts} parts : ${JSON.stringify(r)}`);
     if (r.ok) assert.equal(r.donnees.totalCentimes, parts * PRIX_ANANAS_PERSONNE);
   }
+});
+
+test('prix forcé sur la taille du comptoir : même comportement que le Bavarois 6P du comptoir (le prix forcé est ignoré, le total reste celui du catalogue)', () => {
+  const BAV = 'gateaux-sur-commande/bavarois';
+  const BAV6 = 'gateaux-et-tartes/bavarois/6p';
+  const ecart = 100; // paramètre de test
+  const issue = (surCommande: string, comptoir: string) => {
+    const six = choisirTaille(ligneVide(surCommande), 6, catalogue, T);
+    assert.equal(six.produitId, comptoir);
+    const prixCatalogue = ficheDe(catalogue, comptoir)?.prix.prixCentimes ?? 0;
+    const normal = controler(six);
+    const force = controler({ ...six, prixUnitaireCentimes: prixCatalogue + ecart });
+    const forme = (r: typeof normal) => (r.ok ? { ok: true, ecartAuCatalogue: r.donnees.totalCentimes - prixCatalogue } : { ok: false, code: r.code });
+    return { normal: forme(normal), force: forme(force) };
+  };
+  const bavarois = issue(BAV, BAV6);
+  const ajoute = issue(AN_C, AN6);
+  assert.deepEqual(ajoute, bavarois);
+  assert.deepEqual(ajoute.normal, { ok: true, ecartAuCatalogue: 0 });
+  assert.deepEqual(ajoute.force, { ok: true, ecartAuCatalogue: 0 });
 });
 
 test('par personne avec minimum 20 : 12 parts → ERR_QUANTITE_MIN, propose 20', () => {
@@ -188,5 +210,6 @@ test('sans aucun ajout : tuilesRaccourcis rend exactement le résultat d’avant
       );
     }
   }
-  assert.deepEqual(correspondancesAvecAjoutes([]), correspondancesAvecAjoutes([]));
+  assert.deepEqual(correspondancesAvecAjoutes([]), [...CORRESPONDANCES_COMPTOIR]);
+  assert.deepEqual(raccourcisAvecAjoutes([]), [...RACCOURCIS_GATEAUX]);
 });

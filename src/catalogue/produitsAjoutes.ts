@@ -122,3 +122,20 @@ export function correspondancesAvecAjoutes(ajoutes: readonly GateauAjoute[]): Co
   }
   return [...CORRESPONDANCES_COMPTOIR, ...ajouts];
 }
+
+/**
+ * Les gâteaux ajoutés tels qu'ils existaient À UNE DATE : une taille dont la fiche
+ * du comptoir n'a pas de prix à cette date est retirée ; un gâteau dont la fiche
+ * sur commande (prix par personne) n'a pas de prix à cette date est écarté en
+ * entier (il n'existait pas encore). Même règle pour l'écran (fiches du catalogue
+ * reçu à la date de prise) et le serveur (prix lus à la date de prise) : une
+ * commande ancienne rouverte voit exactement la table que le serveur utilisera.
+ */
+export function ajoutesAuTarif(ajoutes: readonly GateauAjoute[], aUnPrix: (cleCatalogue: string) => boolean): GateauAjoute[] {
+  const sortie: GateauAjoute[] = [];
+  for (const g of ajoutes) {
+    if (g.surCommande !== null && !aUnPrix(g.surCommande)) continue;
+    sortie.push({ ...g, tailles: g.tailles.filter((t) => aUnPrix(t.comptoir)) });
+  }
+  return sortie;
+}

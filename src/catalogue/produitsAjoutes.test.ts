@@ -141,3 +141,28 @@ test('la liste fusionnée passe controlerCorrespondancesComptoir sur un catalogu
   };
   assert.deepEqual(controlerCorrespondancesComptoir(correspondancesAvecAjoutes([g]), lire, REGLEMENT_COMMANDE.taillesGateau), []);
 });
+
+// --- ajoutesAuTarif : les gâteaux ajoutés tels qu'ils existaient à une date ---
+const G_AU_TARIF: GateauAjoute[] = [
+  { cle: 'a', nom: 'A', actif: true, surCommande: 'sc/a', tailles: [{ parts: 6, comptoir: 'c/a6', actif: true }, { parts: 8, comptoir: 'c/a8', actif: true }] },
+  { cle: 'b', nom: 'B', actif: true, surCommande: null, tailles: [{ parts: 6, comptoir: 'c/b6', actif: true }] },
+];
+
+test('ajoutesAuTarif : tout est au tarif → rien ne change ; liste vide → liste vide', async () => {
+  const { ajoutesAuTarif } = await import('./produitsAjoutes.ts');
+  assert.deepEqual(ajoutesAuTarif(G_AU_TARIF, () => true), G_AU_TARIF);
+  assert.deepEqual(ajoutesAuTarif([], () => false), []);
+});
+
+test('ajoutesAuTarif : une taille sans prix à la date est retirée, le gâteau reste', async () => {
+  const { ajoutesAuTarif } = await import('./produitsAjoutes.ts');
+  const r = ajoutesAuTarif(G_AU_TARIF, (cle) => cle !== 'c/a8');
+  assert.deepEqual(r[0].tailles.map((t) => t.parts), [6]);
+  assert.equal(r.length, 2);
+});
+
+test('ajoutesAuTarif : fiche sur commande sans prix à la date → gâteau écarté en entier ; sans prix par personne, ses tailles pricées restent', async () => {
+  const { ajoutesAuTarif } = await import('./produitsAjoutes.ts');
+  const r = ajoutesAuTarif(G_AU_TARIF, (cle) => cle !== 'sc/a');
+  assert.deepEqual(r.map((g) => g.cle), ['b']);
+});
