@@ -117,18 +117,19 @@ export function validerGateauAjoute(s: SaisieGateau, c: ContexteAjout): Resultat
 
   const vues = new Set<number>();
   for (const t of s.tailles) {
-    const standard = Number.isSafeInteger(t.parts) && c.taillesStandard.includes(t.parts);
-    const tropGrande = s.parPersonne !== null && t.parts > TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE;
-    if (!standard || tropGrande) {
-      // Avec un par personne, seules les tailles permises sont proposées.
-      const permises = tropGrande
-        ? c.taillesStandard.filter((x) => x <= TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE)
-        : c.taillesStandard;
-      const { inferieure, superieure } = taillesProches(t.parts, permises);
+    if (s.parPersonne !== null && t.parts > TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE) {
       return signaler(
-        'ERR_TAILLE_NON_STANDARD',
-        { parts: t.parts, inferieure, superieure: tropGrande ? null : superieure },
-        { champ: 'tailles', valeurProposee: tropGrande ? inferieure : (superieure ?? inferieure) },
+        'ERR_TAILLE_FIXE_TROP_GRANDE',
+        { parts: t.parts, maximum: TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE },
+        { champ: 'tailles', valeurProposee: t.parts },
+      );
+    }
+    if (!Number.isSafeInteger(t.parts) || !c.taillesStandard.includes(t.parts)) {
+      const { inferieure, superieure } = taillesProches(t.parts, c.taillesStandard);
+      return signaler(
+        'ERR_TAILLE_AJOUT_NON_STANDARD',
+        { parts: t.parts, inferieure, superieure },
+        { champ: 'tailles', valeurProposee: superieure ?? inferieure ?? undefined },
       );
     }
     if (vues.has(t.parts)) {

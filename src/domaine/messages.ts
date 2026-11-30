@@ -305,6 +305,10 @@ export type ParametresMessages = {
   ERR_PRODUIT_DEJA_AU_TARIF: { nom: string; archive: boolean };
   /** Gâteau ajouté : la même taille fixe est saisie deux fois. */
   ERR_TAILLE_EN_DOUBLE: { parts: number };
+  /** Ajout d'un gâteau : taille hors des tailles standard (lu par le manager). */
+  ERR_TAILLE_AJOUT_NON_STANDARD: { parts: number; inferieure: number | null; superieure: number | null };
+  /** Ajout d'un gâteau : taille fixe au-dessus de `maximum` parts avec un prix par personne (R60). */
+  ERR_TAILLE_FIXE_TROP_GRANDE: { parts: number; maximum: number };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1221,6 +1225,27 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
         ? `« ${p.nom} » a été retiré du tarif. Remettez-le en vente plutôt que de le recréer.`
         : `« ${p.nom} » existe déjà dans ce rayon. Ouvrez ce produit plutôt que de le recréer.`,
     correction: (p) => (p.archive ? 'Le remettre en vente' : 'Voir ce produit'),
+  },
+  ERR_TAILLE_AJOUT_NON_STANDARD: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un gâteau au tarif : taille hors des tailles standard (message pour le manager, sans accord à demander).',
+    message: (p) => {
+      const proches = [p.inferieure, p.superieure].filter((t): t is number => t !== null);
+      return proches.length > 0
+        ? `La taille de ${p.parts} parts n’est pas une taille standard. Choisissez ${proches.join(' ou ')} parts.`
+        : `La taille de ${p.parts} parts n’est pas une taille standard. Choisissez une taille de la liste.`;
+    },
+    correction: (p) => {
+      const t = p.superieure ?? p.inferieure;
+      return t === null ? 'Choisir une taille standard' : `Passer à ${t} parts`;
+    },
+  },
+  ERR_TAILLE_FIXE_TROP_GRANDE: {
+    niveau: 'bloquant',
+    cas: 'Ajout d’un gâteau au tarif : taille fixe trop grande pour être combinée à un prix par personne (R60).',
+    message: (p) =>
+      `Au-delà de ${p.maximum} parts, ce gâteau se vend au prix par personne : retirez la taille de ${p.parts} parts ou le prix par personne.`,
+    correction: (p) => `Retirer la taille de ${p.parts} parts`,
   },
   ERR_TAILLE_EN_DOUBLE: {
     niveau: 'bloquant',

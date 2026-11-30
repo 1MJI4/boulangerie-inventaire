@@ -666,3 +666,10 @@ l'avez pas confirmé ici.
      laissé ainsi ; dites-le si les photos des clients doivent être exclues des sauvegardes.)*
 122. **Faut-il écrire sur le bon du pâtissier qu'une photo du client est dans l'application ?**
      *(en attendant : non — la photo se voit sur la fiche de la commande.)*
+
+### Ajout d'un produit par le manager (30/11/2026)
+
+123. **Si la liste des tailles standard de gâteau est vidée, que doit faire l'ajout d'un gâteau
+     à tailles fixes ?** *(en attendant : toute taille est refusée, avec la consigne de choisir
+     une taille standard — mieux vaut refuser que créer un gâteau dans une taille que le
+     magasin ne fait pas.)*

@@ -176,6 +176,8 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_PRIX_INVALIDE: {},
   ERR_PRODUIT_DEJA_AU_TARIF: { nom: 'Brioche nature', archive: false },
   ERR_TAILLE_EN_DOUBLE: { parts: 6 },
+  ERR_TAILLE_AJOUT_NON_STANDARD: { parts: 7, inferieure: 6, superieure: 8 },
+  ERR_TAILLE_FIXE_TROP_GRANDE: { parts: 10, maximum: 8 },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },

@@ -126,8 +126,9 @@ test('gâteau : nom vide → ERR_CHAMP_OBLIGATOIRE, champ nom', () => {
 test('taille 7 → ERR_TAILLE_NON_STANDARD, propose 6 et 8', () => {
   const r = validerGateauAjoute(gateau({ tailles: [{ parts: 7, prixCentimes: PRIX_TEST }] }), contexte());
   refus(r);
-  assert.equal(r.code, 'ERR_TAILLE_NON_STANDARD');
+  assert.equal(r.code, 'ERR_TAILLE_AJOUT_NON_STANDARD');
   assert.match(r.message, /6 ou 8/);
+  assert.doesNotMatch(r.message, /manager|accord/i);
   assert.equal(r.valeurProposee, 8);
 });
 
@@ -135,8 +136,17 @@ test('taille 0, négative ou décimale → ERR_TAILLE_NON_STANDARD', () => {
   for (const parts of [0, -4, 6.5]) {
     const r = validerGateauAjoute(gateau({ tailles: [{ parts, prixCentimes: PRIX_TEST }] }), contexte());
     refus(r);
-    assert.equal(r.code, 'ERR_TAILLE_NON_STANDARD');
+    assert.equal(r.code, 'ERR_TAILLE_AJOUT_NON_STANDARD');
   }
+});
+
+test('liste de tailles standard vide → toute taille refusée, message qui dit quoi faire', () => {
+  const r = validerGateauAjoute(gateau(), contexte({ taillesStandard: [] }));
+  refus(r);
+  assert.equal(r.code, 'ERR_TAILLE_AJOUT_NON_STANDARD');
+  assert.match(r.message, /Choisissez une taille de la liste/);
+  assert.doesNotMatch(r.message, /manager|accord/i);
+  assert.equal(r.valeurProposee, undefined);
 });
 
 test('deux fois 6P → ERR_TAILLE_EN_DOUBLE', () => {
@@ -149,7 +159,7 @@ test('deux fois 6P → ERR_TAILLE_EN_DOUBLE', () => {
   assert.equal(r.valeurProposee, 6);
 });
 
-test('taille 10 seule → acceptée ; taille 10 avec par personne → ERR_TAILLE_NON_STANDARD', () => {
+test('taille 10 seule → acceptée ; taille 10 avec par personne → ERR_TAILLE_FIXE_TROP_GRANDE', () => {
   assert.equal(TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE, 8);
   const seule = validerGateauAjoute(gateau({ tailles: [{ parts: 10, prixCentimes: PRIX_TEST }] }), contexte());
   assert.equal(seule.ok, true);
@@ -161,9 +171,11 @@ test('taille 10 seule → acceptée ; taille 10 avec par personne → ERR_TAILLE
     contexte(),
   );
   refus(avec);
-  assert.equal(avec.code, 'ERR_TAILLE_NON_STANDARD');
+  assert.equal(avec.code, 'ERR_TAILLE_FIXE_TROP_GRANDE');
   assert.equal(avec.champ, 'tailles');
-  assert.equal(avec.valeurProposee, 8);
+  assert.equal(avec.valeurProposee, 10);
+  assert.match(avec.message, /Au-delà de 8 parts.*prix par personne.*10 parts/);
+  assert.doesNotMatch(avec.message, /manager|accord/i);
 });
 
 test('taille 8 avec par personne → acceptée (limite incluse)', () => {
