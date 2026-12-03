@@ -116,3 +116,19 @@ test('lien WhatsApp : numéro belge normalisé, texte encodé, numéro inutilisa
   assert.equal(lienWhatsApp('12', 'x'), null);
   assert.equal(lienWhatsApp('', 'x'), null);
 });
+
+test('goût dit au client : « Bavarois (Vanille) » ; jamais répété quand le nom le dit déjà (03/12/2026)', () => {
+  const m = messagePaiement({
+    ...base,
+    lignes: [
+      { quantite: 10, libelle: 'Bavarois', basePrix: 'personne', gouts: ['Vanille'] },
+      { quantite: 15, libelle: 'Matadi chocolat', basePrix: 'personne', gouts: [] },
+      { quantite: 1, libelle: 'Matadi chocolat 6P', gouts: ['Matadi chocolat'] },
+      { quantite: 40, libelle: 'Pièce montée 2 étages', basePrix: 'personne', gouts: ['Vanille', 'Chocolat'] },
+    ],
+  });
+  assert.match(m, /\* Bavarois \(Vanille\) pour 10 personnes/);
+  assert.match(m, /\* Matadi chocolat pour 15 personnes/);
+  assert.match(m, /\* 1 Matadi chocolat 6P\n/);
+  assert.match(m, /\* Pièce montée 2 étages \(Vanille, Chocolat\) pour 40 personnes/);
+});

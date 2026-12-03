@@ -81,6 +81,8 @@ import { formaterEuros } from '@/domaine/argent';
 import type { Deverrouillage } from '@/domaine/types';
 import { chargerContexte, correspondancesServeur, priseBruxelles, resoudreServeur } from './contexteServeur';
 import { GOUTS_SUR_COMMANDE } from '@/catalogue/goutsSurCommande';
+import { LIBELLES_SELON_GOUT } from '@/catalogue/libellesSelonGout';
+import { libelleSelonGout } from '@/domaine/libelles';
 import { getPhotoModele } from '@/catalogue/serveur';
 import type { PhotoModele } from '@/catalogue/photosModeles';
 import { idsPhotosCites, lirePhotoDeLigne } from '@/components/commande/photosGestion';
@@ -684,7 +686,20 @@ export async function POST(request: Request) {
         totalCentimes: resultat.donnees.totalCentimes,
         dateRetrait: resultat.donnees.dateRetrait,
         heureRetrait: resultat.donnees.heureRetrait,
-        lignes: resultat.donnees.lignes.map((l) => ({ quantite: l.quantite, libelle: l.libelle, unite: l.unite, basePrix: l.basePrix })),
+        // Même nom que sur l'écran et le bon : un Bavarois au goût Matadi chocolat s'appelle
+        // « Matadi chocolat » (catalogue/libellesSelonGout), sinon le client lit « Bavarois ».
+        // Les autres goûts sont dits à la suite du nom : « Bavarois (Vanille) » (03/12/2026).
+        lignes: resultat.donnees.lignes.map((l, i) => {
+          const gouts = prep.saisie.lignes[i]?.gouts ?? [];
+          const nomSelonGout = libelleSelonGout(l.produitId, gouts, LIBELLES_SELON_GOUT);
+          return {
+            quantite: l.quantite,
+            libelle: nomSelonGout ?? l.libelle,
+            unite: l.unite,
+            basePrix: l.basePrix,
+            gouts: nomSelonGout ? [] : [...gouts],
+          };
+        }),
       });
     }
 

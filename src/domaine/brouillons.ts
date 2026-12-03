@@ -91,6 +91,11 @@ export type LigneMessage = {
   unite?: 'piece' | 'kg';
   /** « personne » : la quantité est un nombre de parts. */
   basePrix?: string | null;
+  /**
+   * Goûts à dire au client (propriétaire, 03/12/2026) : « Bavarois (Vanille) ». Absent ou vide
+   * quand le nom dit déjà le goût (« Matadi chocolat », catalogue/libellesSelonGout).
+   */
+  gouts?: readonly string[] | null;
 };
 
 export type EntreeMessage = {
@@ -153,10 +158,18 @@ function delaiEnTexte(minutes: number, langue: Langue): string {
   return langue === 'fr' ? `dans les ${minutes} minutes` : `within ${minutes} minutes`;
 }
 
+/** « Bavarois (Vanille) » ; un goût déjà écrit dans le nom n'est pas répété. */
+function nomAvecGouts(l: LigneMessage): string {
+  const nom = l.libelle.toLocaleLowerCase('fr');
+  const gouts = (l.gouts ?? []).map((g) => g.trim()).filter((g) => g !== '' && !nom.includes(g.toLocaleLowerCase('fr')));
+  return gouts.length > 0 ? `${l.libelle} (${gouts.join(', ')})` : l.libelle;
+}
+
 function ligneDuMessage(l: LigneMessage, langue: Langue): string {
-  if (l.unite === 'kg') return `${formaterQuantite('kg', l.quantite)} ${l.libelle}`;
-  if (l.basePrix === 'personne') return langue === 'fr' ? `${l.libelle} pour ${l.quantite} personnes` : `${l.libelle} for ${l.quantite} people`;
-  return `${l.quantite} ${l.libelle}`;
+  const nom = nomAvecGouts(l);
+  if (l.unite === 'kg') return `${formaterQuantite('kg', l.quantite)} ${nom}`;
+  if (l.basePrix === 'personne') return langue === 'fr' ? `${nom} pour ${l.quantite} personnes` : `${nom} for ${l.quantite} people`;
+  return `${l.quantite} ${nom}`;
 }
 
 /**
