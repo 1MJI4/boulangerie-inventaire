@@ -18,7 +18,12 @@ const SANS = 'Arial, Helvetica, sans-serif';
 
 /** Hauteur d'une ligne sans précision, et supplément quand une précision est imprimée dessous. */
 const HAUTEUR_LIGNE = 58;
-const HAUTEUR_PRECISION = 22; // par ligne de précision (une ou deux)
+const HAUTEUR_PRECISION = 26; // par ligne de précision (une à trois)
+/** Précision lisible à bout de bras (03/12/2026 : à 17 points, on ne la lisait pas). */
+const TAILLE_PRECISION = 20;
+const TAILLE_PRECISION_MIN = 17;
+/** « + 20 pièces » sous « 3 plateaux », aussi gros que lui. */
+const HAUTEUR_SUPPLEMENT = 42;
 const CASE = 30;
 const X_NOM = MARGE + CASE + 16;
 
@@ -48,7 +53,7 @@ function tenir(ctx: Contexte, s: string, largeur: number, taille: number, minimu
 /** La précision sur une ou deux lignes : on coupe entre deux morceaux (« · »), jamais au milieu. */
 function lignesDePrecision(ctx: Contexte, precision: string | null, largeur: number): string[] {
   if (!precision) return [];
-  ctx.font = `15px ${SANS}`;
+  ctx.font = `${TAILLE_PRECISION}px ${SANS}`;
   if (ctx.measureText(precision).width <= largeur) return [precision];
   const morceaux = precision.split(' · ');
   const lignes: string[] = [];
@@ -68,13 +73,14 @@ function lignesDePrecision(ctx: Contexte, precision: string | null, largeur: num
 
 function ligne(ctx: Contexte, l: LigneFeuille, y: number): number {
   const precisions = lignesDePrecision(ctx, l.precision, LARGEUR_FEUILLE - MARGE - X_NOM);
-  const haut = HAUTEUR_LIGNE + precisions.length * HAUTEUR_PRECISION;
+  const hautSupplement = l.supplement ? HAUTEUR_SUPPLEMENT : 0;
+  const haut = HAUTEUR_LIGNE + hautSupplement + precisions.length * HAUTEUR_PRECISION;
   const encre = l.inverse ? '#fff' : '#000';
   if (l.inverse) {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, y, LARGEUR_FEUILLE, haut);
   }
-  const milieuNom = precisions.length > 0 ? y + 28 : y + haut / 2;
+  const milieuNom = precisions.length > 0 || l.supplement ? y + 28 : y + haut / 2;
 
   // La case à cocher : assez grande pour un crayon, contour épais, du côté de la ligne.
   ctx.strokeStyle = encre;
@@ -88,9 +94,11 @@ function ligne(ctx: Contexte, l: LigneFeuille, y: number): number {
   const place = LARGEUR_FEUILLE - MARGE - largeurQuantite - 14 - X_NOM;
   const nom = tenir(ctx, l.nom, place, 28, 20, true);
   texte(ctx, nom.s, X_NOM, milieuNom, nom.taille, true, encre);
+  // Les pièces en plus des plateaux : même taille que « 3 plateaux », juste dessous.
+  if (l.supplement) texte(ctx, l.supplement, LARGEUR_FEUILLE - MARGE, y + 68, 36, true, encre, 'right');
   precisions.forEach((p, i) => {
-    const t = tenir(ctx, p, LARGEUR_FEUILLE - MARGE - X_NOM, 17, 13, false);
-    texte(ctx, t.s, X_NOM, y + 52 + i * HAUTEUR_PRECISION, t.taille, false, encre);
+    const t = tenir(ctx, p, LARGEUR_FEUILLE - MARGE - X_NOM, TAILLE_PRECISION, TAILLE_PRECISION_MIN, false);
+    texte(ctx, t.s, X_NOM, y + 56 + hautSupplement + i * HAUTEUR_PRECISION, t.taille, false, encre);
   });
   if (!l.inverse) {
     // Fin trait entre deux lignes blanches : la ligne se lit jusqu'au bout.

@@ -18,7 +18,7 @@ import { useProfil } from '@/components/ProfilAppareil';
 import { useMemoireLocale } from '@/lib/memoireLocale';
 import { DEFINITIONS } from '@/lib/profils';
 import { DESCRIPTION_POSTE, LIBELLE_POSTE, POSTES, estPoste, type Poste } from '@/lib/postes';
-import { enPlateaux, formaterPlateaux, sePlanifieEnPlateaux } from '@/domaine/plateaux';
+import { enPlateaux, sePlanifieEnPlateaux } from '@/domaine/plateaux';
 import { formaterDerives, preremplirCommandes, totalAProduire } from '@/domaine/commandesFournil';
 import { construireFeuille } from '@/domaine/feuillePrevisions';
 import { estObligatoire, previsionsManquantes } from '@/domaine/previsionsObligatoires';
@@ -49,22 +49,27 @@ function QuantiteEnPlateaux({
 }) {
   const base = Math.max(0, prevue);
   const { plateaux, reste } = enPlateaux(base, parPlateau);
+  // Tout ce qui sort en plus des plateaux entiers : aussi gros que les plateaux
+  // (propriétaire, 03/12/2026 — en petit dessous, on ne le voyait pas).
+  const enPlus = reste + commandee;
   return (
     <span className={`shrink-0 text-right ${fait ? 'text-ink-3' : 'text-ink'}`}>
       <span className="flex items-baseline justify-end gap-1.5 leading-none">
         <span className="chiffres text-3xl font-semibold tabular-nums">{plateaux}</span>
-        <span className="text-sm font-medium">plateau{plateaux > 1 ? 'x' : ''}</span>
+        <span className="text-lg font-semibold">plateau{plateaux > 1 ? 'x' : ''}</span>
       </span>
-      <span className="chiffres mt-0.5 block text-xs text-ink-3">
-        {reste > 0 ? `${formaterPlateaux(base, parPlateau)} · ` : ''}= {base} pièces
-      </span>
-      {commandee > 0 ? (
-        <span className="chiffres mt-0.5 block text-xs font-medium text-accent">
-          + {commandee} pièce{commandee > 1 ? 's' : ''} commandée{commandee > 1 ? 's' : ''}
+      {enPlus > 0 ? (
+        <span className="mt-1 flex items-baseline justify-end gap-1.5 leading-none">
+          <span className="chiffres text-3xl font-semibold tabular-nums">+ {enPlus}</span>
+          <span className="text-lg font-semibold">pièce{enPlus > 1 ? 's' : ''}</span>
         </span>
       ) : null}
+      <span className="chiffres mt-1 block text-sm text-ink-2">
+        = {base + commandee} pièces en tout
+        {commandee > 0 ? ` · dont ${commandee} commandée${commandee > 1 ? 's' : ''}` : ''}
+      </span>
       {derives !== '' ? (
-        <span className="mt-0.5 block text-xs font-medium text-accent">{derives}</span>
+        <span className="mt-1 block text-sm font-semibold text-accent">{derives}</span>
       ) : null}
     </span>
   );
@@ -522,13 +527,13 @@ export default function Fournil() {
                           {totalAProduire(ligne.quantitePrevue, ligne.plateauCommandes)}
                         </span>
                         {commandeTotale > 0 ? (
-                          <span className="chiffres mt-0.5 block text-xs font-medium text-accent">
+                          <span className="chiffres mt-1 block text-sm font-semibold text-accent">
                             dont {commandeTotale} commandé
                             {commandeTotale > 1 ? 's' : ''}
                           </span>
                         ) : null}
                         {derives !== '' ? (
-                          <span className="mt-0.5 block text-xs font-medium text-accent">{derives}</span>
+                          <span className="mt-1 block text-sm font-semibold text-accent">{derives}</span>
                         ) : null}
                       </span>
                       )}

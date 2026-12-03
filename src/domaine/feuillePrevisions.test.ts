@@ -41,16 +41,28 @@ test('sans commande : pas de précision', () => {
 test('plateaux : le gros chiffre est le nombre de plateaux, les pièces dessous (LOI 2)', () => {
   const q = quantiteDeLigne(ligne('Croissant', { quantitePrevue: 53, piecesParPlateau: 16 }));
   assert.equal(q.quantite, '3 plateaux');
-  assert.equal(q.precision, '3 plateaux + 5 pièces · = 53 pièces');
+  assert.equal(q.supplement, '+ 5 pièces');
+  assert.equal(q.precision, '= 53 pièces en tout');
   const un = quantiteDeLigne(ligne('Couque', { quantitePrevue: 16, piecesParPlateau: 16 }));
   assert.equal(un.quantite, '1 plateau');
+  assert.equal(un.supplement, null, 'plateaux entiers : rien en plus');
+});
+
+test('plateaux : « 3 plateaux + 20 pièces » — les pièces en plus sont à part, en gros (03/12/2026)', () => {
+  // Le manager a demandé 3 plateaux de 36 et « + 20 » : 128 pièces en base, dont 20 commandées.
+  const q = quantiteDeLigne(ligne('Croissant', { quantitePrevue: 128, quantiteCommande: 20, piecesParPlateau: 36 }));
+  assert.equal(q.quantite, '3 plateaux');
+  assert.equal(q.supplement, '+ 20 pièces');
+  assert.equal(q.precision, '= 128 pièces en tout · dont 20 commandées');
+  assert.equal(quantiteDeLigne(ligne('Croissant', { quantitePrevue: 37, quantiteCommande: 1, piecesParPlateau: 36 })).supplement, '+ 1 pièce');
 });
 
 test('plateaux : la part commandée reste en pièces, les dérivés sont dits', () => {
   const q = quantiteDeLigne(
     ligne('Croissant', { quantitePrevue: 48, quantiteCommande: 0, commandeAuto: 7, piecesParPlateau: 16, derives: 'dont 7 Croissant à la pâte d’amande' }),
   );
-  assert.equal(q.precision, '= 48 pièces · + 7 pièces commandées · dont 7 Croissant à la pâte d’amande');
+  assert.equal(q.supplement, '+ 7 pièces');
+  assert.equal(q.precision, '= 55 pièces en tout · dont 7 commandées · dont 7 Croissant à la pâte d’amande');
 });
 
 test('total et nombre de références comptés sur les lignes imprimées', () => {
