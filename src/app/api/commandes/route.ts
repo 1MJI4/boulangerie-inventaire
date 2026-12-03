@@ -90,6 +90,7 @@ import { ecrireUneFois, lireIdClient, lirePriseTablette, TOLERANCE_HORLOGE_MS } 
 import { journaliser } from '@/lib/journal';
 import { recalculerApresCommande } from '@/lib/serveur/partCommandee';
 import { notifierManager } from '@/lib/serveur/notifications';
+import { signalerFournil } from '@/lib/serveur/alerteFournil';
 import { notifCommandeCreee, notifCommandeModifiee } from '@/domaine/notifications';
 
 // Base de prix de chaque ligne (pièce / personne / kilo / forfait) : le bon imprime
@@ -759,6 +760,8 @@ export async function POST(request: Request) {
     await rattacherDepotsPhotos(corps.depotsPhotos, commande.id, route);
     // R72 : la commande augmente ce que le fournil doit sortir ce jour-là.
     if (!rejoue) await recalculerApresCommande([jourIso(commande.retraitLe)], route);
+    // R79 : après 13h, pour aujourd'hui ou demain, le manager est alerté en urgence (fournil à modifier).
+    if (!rejoue) void signalerFournil({ id: commande.id, numero: commande.numero }, null, commande, route);
     // Le manager est prévenu sur ses appareils (21/11/2026) ; sans attente, sans jamais gêner la vente.
     if (!rejoue) {
       void notifierManager(
@@ -1181,6 +1184,8 @@ export async function PATCH(request: Request) {
     // R72 : lignes, date de retrait ou annulation changent la part du fournil —
     // on recompte l'ancienne journée et la nouvelle.
     await recalculerApresCommande([jourIso(existante.retraitLe), jourIso(commande.retraitLe)], route);
+    // R79 : la différence pour le fournil (en plus ou en moins, annulation comprise) alerte le manager.
+    void signalerFournil({ id: commande.id, numero: commande.numero }, existante, commande, route);
     if (action === 'modification') {
       void notifierManager(
         notifCommandeModifiee(

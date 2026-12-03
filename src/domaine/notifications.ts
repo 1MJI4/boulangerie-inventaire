@@ -24,6 +24,7 @@ export type TypeNotification =
   | 'brouillon_non_paye'
   | 'inventaire_a_faire'
   | 'inventaire_incomplet'
+  | 'fournil_a_modifier'
   | 'test'
   | 'retrait_dans_1h'
   | 'retrait_maintenant'

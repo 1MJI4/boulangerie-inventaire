@@ -55,6 +55,11 @@ export type FeuillePrevisions = {
   totalPieces: number;
   /** Produits obligatoires que le manager n'a pas encore saisis (imprimés en tête du ticket) ; vide = rien à signaler. */
   manquants: string[];
+  /**
+   * R79 — commandes prises après 13h pas encore répercutées par le manager (« Commande n° … pour
+   * demain : + 30 Croissant. ») : imprimées en tête, encadrées. Vide = rien à signaler.
+   */
+  alertes: string[];
 };
 
 const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un);
@@ -101,6 +106,8 @@ export function construireFeuille(entree: {
   sections: readonly { titre: string; lignes: readonly LignePrevision[] }[];
   /** Obligatoires sans quantité (domaine/previsionsObligatoires) ; absent = aucun. */
   manquants?: readonly string[];
+  /** Alertes « Fournil à modifier » ouvertes pour cette journée (domaine/alerteFournil) ; absent = aucune. */
+  alertes?: readonly string[];
 }): FeuillePrevisions {
   let totalPieces = 0;
   let references = 0;
@@ -122,5 +129,6 @@ export function construireFeuille(entree: {
     references,
     totalPieces,
     manquants: [...(entree.manquants ?? [])],
+    alertes: [...(entree.alertes ?? [])],
   };
 }

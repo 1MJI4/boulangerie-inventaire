@@ -78,4 +78,15 @@ test('total et nombre de références comptés sur les lignes imprimées', () =>
   assert.equal(f.totalPieces, 10);
   assert.equal(f.sections.length, 1, 'un rayon sans ligne n’est pas imprimé');
   assert.equal(f.sousTitre, 'À produire pour le samedi 21 novembre 2026');
+  assert.deepEqual(f.alertes, [], 'sans alerte : rien en tête');
+});
+
+test('R79 : les alertes « Fournil à modifier » de la journée sont portées par la feuille', () => {
+  const f = construireFeuille({
+    titre: 'Feuille pâtissier',
+    dateLongue: 'vendredi 4 décembre 2026',
+    sections: [{ titre: 'Viennoiserie', lignes: [ligne('Croissant')] }],
+    alertes: ['Commande n° 2026-0412 pour demain : + 30 Croissant.'],
+  });
+  assert.deepEqual(f.alertes, ['Commande n° 2026-0412 pour demain : + 30 Croissant.']);
 });

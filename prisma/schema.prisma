@@ -899,3 +899,27 @@ model TailleGateauAjoute {
 
   @@unique([gateauId, parts])
 }
+
+// ============================================================================
+// R79 (propriétaire, 03/12/2026) — « Fournil à modifier » : une commande prise,
+// modifiée ou annulée après 13h, à retirer le jour même ou le lendemain, change
+// ce que le fournil doit sortir. Le manager est prévenu en urgence ; l'alerte
+// reste « à traiter » (traiteeLe NULL) jusqu'à « C'est corrigé ». Gardée 30 jours.
+// `ecarts` : [{ fournil, pieces }] — pièces en plus (positif) ou en moins.
+// Règles : src/domaine/alerteFournil.ts.
+// ============================================================================
+model AlerteFournil {
+  id         Int       @id @default(autoincrement())
+  /// Jour du retrait = journée du fournil.
+  journee    DateTime  @db.Date
+  commandeId Int
+  numero     String
+  ecarts     Json
+  creeLe     DateTime  @default(now())
+  /// Relance envoyée à 20h le jour même, une seule fois (null : pas relancée).
+  relanceLe  DateTime?
+  traiteeLe  DateTime?
+  traiteePar String?
+
+  @@index([traiteeLe, journee])
+}

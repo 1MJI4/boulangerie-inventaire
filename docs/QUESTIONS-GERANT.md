@@ -729,3 +729,13 @@ l'avez pas confirmé ici.
      produit ? » est reposée, rien n'est coché, même si la ligne porte un goût ; sans
      réponse, la modification est refusée. Tant qu'elle n'est pas modifiée, ses papiers
      suivent la règle d'avant : gâteau → pâtissier, sinon atelier.)*
+
+135. **« Fournil à modifier » : l'alerte doit-elle s'éteindre toute seule quand le manager
+     change les prévisions ?** *(en attendant : non — le bandeau rouge reste jusqu'au toucher
+     de « C'est corrigé ». L'application ne peut pas savoir si le chiffre changé répond bien
+     à cette commande-là ; dans le doute, elle continue d'alerter.)*
+
+136. **« Fournil à modifier » : une commande prise à 12h50 sur une tablette sans réseau et
+     arrivée à 13h10 doit-elle alerter ?** *(en attendant : oui — l'heure retenue est celle
+     où la commande arrive au serveur, puisque c'est à ce moment-là que le manager peut
+     l'apprendre.)*

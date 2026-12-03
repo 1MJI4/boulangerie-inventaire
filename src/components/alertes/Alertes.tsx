@@ -5,11 +5,20 @@
 import { useProfil } from '@/components/ProfilAppareil';
 import { AlarmeSalle } from './AlarmeSalle';
 import { NotificationsManager } from './NotificationsManager';
+import { BandeauFournil } from './BandeauFournil';
 
 export function Alertes() {
   const { profil, prete } = useProfil();
   if (!prete) return null;
   if (profil === 'vendeur') return <AlarmeSalle />;
-  if (profil === 'manager') return <NotificationsManager />;
+  if (profil === 'manager') {
+    return (
+      <>
+        <NotificationsManager />
+        {/* R79 : « Fournil à modifier », au premier plan tant que ce n'est pas corrigé. */}
+        <BandeauFournil />
+      </>
+    );
+  }
   return null;
 }

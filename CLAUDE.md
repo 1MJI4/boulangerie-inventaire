@@ -88,6 +88,15 @@ commande »). Rien n'est plus ajouté tout seul en base
 « N commandés pas encore dans la prévision » tant que le manager n'a pas ouvert les prévisions. Règles :
 `src/domaine/commandesFournil.ts` (`preremplirCommandes`).
 
+**« Fournil à modifier »** (décision du propriétaire, 03/12/2026, R79) : une commande prise,
+modifiée ou annulée **après 13h**, à retirer **le jour même ou le lendemain**, qui change un
+produit relié au fournil (tous ceux de `basesFournil.ts`), alerte le manager **en urgence**
+(« + 30 Croissant », « − 12 » pour une baisse ou une annulation). **Aucune tolérance pour
+l'alerte** : même 1 pièce (la tolérance de 9 ne vaut que pour le préremplissage). Bandeau rouge
+au premier plan jusqu'à « C'est corrigé », mention sur l'écran et la feuille du fournil,
+**une relance à 20h**. Rien n'est bloqué. Table `AlerteFournil` ; règles :
+`src/domaine/alerteFournil.ts` ; envoi : `src/lib/serveur/alerteFournil.ts`.
+
 ## LOI N°3 — Le jour de fermeture
 
 ```

@@ -108,6 +108,41 @@ function ligne(ctx: Contexte, l: LigneFeuille, y: number): number {
   return haut;
 }
 
+/** Coupe un texte en lignes qui tiennent dans `largeur` (police déjà choisie par l'appelant). */
+function couper(ctx: Contexte, s: string, largeur: number): string[] {
+  const lignes: string[] = [];
+  let courante = '';
+  for (const mot of s.split(' ')) {
+    const essai = courante ? `${courante} ${mot}` : mot;
+    if (courante && ctx.measureText(essai).width > largeur) {
+      lignes.push(courante);
+      courante = mot;
+    } else {
+      courante = essai;
+    }
+  }
+  if (courante) lignes.push(courante);
+  return lignes;
+}
+
+/**
+ * R79 — commandes prises après 13h pas encore répercutées par le manager : un cadre épais
+ * en tête du ticket, pour que la personne au four ne produise pas trop peu.
+ */
+function cadreAlertes(ctx: Contexte, alertes: readonly string[], y: number): number {
+  if (alertes.length === 0) return 0;
+  const interieur = LARGEUR_FEUILLE - 2 * MARGE - 24;
+  ctx.font = `700 22px ${SANS}`;
+  const lignes = alertes.flatMap((a) => couper(ctx, a, interieur));
+  const haut = 46 + lignes.length * 28 + 10;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(MARGE + 2, y + 2, LARGEUR_FEUILLE - 2 * MARGE - 4, haut - 4);
+  texte(ctx, 'ATTENTION — COMMANDES EN PLUS', LARGEUR_FEUILLE / 2, y + 26, 24, true, '#000', 'center');
+  lignes.forEach((l, i) => texte(ctx, l, MARGE + 12, y + 60 + i * 28, 22, true, '#000'));
+  return haut + 10;
+}
+
 /** Dessine toute la feuille sur `ctx` et renvoie la hauteur utilisée (sert aux deux passes). */
 export function tracerFeuille(ctx: Contexte, f: FeuillePrevisions, imprimeA: string): number {
   let y = MARGE;
@@ -122,6 +157,7 @@ export function tracerFeuille(ctx: Contexte, f: FeuillePrevisions, imprimeA: str
   ctx.fillStyle = '#000';
   ctx.fillRect(MARGE, y, LARGEUR_FEUILLE - 2 * MARGE, 3);
   y += 3 + 8;
+  y += cadreAlertes(ctx, f.alertes, y);
 
   for (const section of f.sections) {
     texte(ctx, section.titre, MARGE, y + 18, 24, true, '#000');

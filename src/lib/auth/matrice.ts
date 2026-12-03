@@ -123,6 +123,12 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
   'src/app/api/notifications/evenement/route.ts': {
     POST: { role: 'tablette', action: 'prévenir le manager' },
   },
+  // R79 (03/12/2026) — « Fournil à modifier » : le manager et le fournil lisent les alertes ;
+  // « C'est corrigé » sans code gérant, comme les autres écrans du manager.
+  'src/app/api/alertes-fournil/route.ts': {
+    GET: { role: 'tablette', action: 'consulter les alertes du fournil' },
+    PATCH: { role: 'tablette', action: 'marquer le fournil comme corrigé' },
+  },
   // Brouillons de commande WhatsApp (21/11/2026) : écran du profil Manager ; pas de code gérant à chaque
   // action (décision du propriétaire) — la protection est celle des autres écrans du manager.
   'src/app/api/brouillons/route.ts': {

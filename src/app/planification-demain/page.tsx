@@ -119,6 +119,8 @@ export default function Fournil() {
   const [actualiseA, setActualiseA] = useState<Date | null>(null);
   const [nouveautes, setNouveautes] = useState<Set<number>>(new Set());
   const [manquants, setManquants] = useState<string[]>([]);
+  // R79 — commandes prises après 13h que le manager n'a pas encore répercutées ici.
+  const [alertesFournil, setAlertesFournil] = useState<string[]>([]);
 
   // R72 — détail des commandes clients par produit et phrase du plateau en plus.
   const [part, setPart] = useState<PartCommandeeJournee | null>(null);
@@ -137,6 +139,13 @@ export default function Fournil() {
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
         if (partLue) setPart(partLue);
+        // Lecture facultative : si elle échoue, la feuille s'affiche quand même.
+        void fetch(`/api/alertes-fournil?journee=${date}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { alertes?: { phrase: string }[] } | null) => {
+            if (d && Array.isArray(d.alertes)) setAlertesFournil(d.alertes.map((a) => a.phrase));
+          })
+          .catch(() => {});
         // Produits obligatoires que le manager n'a pas encore saisis (« 0 » compte comme saisi).
         // Lecture facultative : si elle échoue, la feuille s'affiche quand même.
         void Promise.all([
@@ -194,6 +203,7 @@ export default function Fournil() {
     dejaVus.current = null;
     setNouveautes(new Set());
     setPart(null);
+    setAlertesFournil([]);
     void charger();
   }, [charger]);
 
@@ -269,6 +279,7 @@ export default function Fournil() {
       titre: `Feuille ${LIBELLE_POSTE[poste].toLowerCase()}`,
       dateLongue: formatDateLong(date),
       manquants,
+      alertes: alertesFournil,
       sections: parCategorie.map(([categorie, liste]) => ({
         titre: categorie,
         lignes: liste.map((l) => ({
@@ -372,6 +383,20 @@ export default function Fournil() {
         <p className="mb-4 text-sm text-attention text-pretty">
           <span className="font-semibold">Pas encore saisi par le manager :</span> {manquants.join(', ')}
         </p>
+      ) : null}
+
+      {alertesFournil.length > 0 ? (
+        // Imprimé aussi sur la feuille papier : la personne au four doit le voir.
+        <div className="mb-4">
+          <Alerte>
+            <span className="font-semibold">Commandes en plus, pas encore dans la feuille — le manager est prévenu :</span>
+            {alertesFournil.map((a) => (
+              <span key={a} className="chiffres block font-semibold">
+                {a}
+              </span>
+            ))}
+          </Alerte>
+        </div>
       ) : null}
 
       {nouveautes.size > 0 ? (
