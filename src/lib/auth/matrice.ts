@@ -129,6 +129,13 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     GET: { role: 'tablette', action: 'consulter les alertes du fournil' },
     PATCH: { role: 'tablette', action: 'marquer le fournil comme corrigé' },
   },
+  // R80 (04/12/2026) — « Fermez le garage » : le manager demande, les vendeurs répondent
+  // « J'ai appuyé ». Le profil « manager » est le filtre d'écran, comme pour ses autres écrans.
+  'src/app/api/garage/route.ts': {
+    GET: { role: 'tablette', action: 'consulter l’alerte du garage' },
+    POST: { role: 'tablette', action: 'demander de fermer le garage' },
+    PATCH: { role: 'tablette', action: 'répondre à l’alerte du garage' },
+  },
   // Brouillons de commande WhatsApp (21/11/2026) : écran du profil Manager ; pas de code gérant à chaque
   // action (décision du propriétaire) — la protection est celle des autres écrans du manager.
   'src/app/api/brouillons/route.ts': {

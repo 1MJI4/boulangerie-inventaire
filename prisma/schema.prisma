@@ -923,3 +923,16 @@ model AlerteFournil {
 
   @@index([traiteeLe, journee])
 }
+
+// ============================================================================
+// R80 (propriétaire, 04/12/2026) — « Fermez le garage » : demande lancée par le
+// manager d'un toucher. Les tablettes des vendeurs la disent à voix haute et
+// l'affichent jusqu'à « J'ai appuyé » (vuLe). Sans réponse, elle s'éteint seule
+// (durée : src/domaine/garage.ts). Gardée 30 jours.
+// ============================================================================
+model AlerteGarage {
+  id     Int       @id @default(autoincrement())
+  creeLe DateTime  @default(now())
+  /// Un vendeur a touché « J'ai appuyé » (null : pas encore).
+  vuLe   DateTime?
+}

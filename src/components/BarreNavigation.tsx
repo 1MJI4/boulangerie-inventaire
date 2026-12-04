@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useProfil } from './ProfilAppareil';
 import { DEFINITIONS } from '@/lib/profils';
+import { BoutonGarage } from './alertes/BoutonGarage';
 
 export function BarreNavigation() {
   const { profil, ouvrirSelecteur } = useProfil();
@@ -31,12 +32,14 @@ export function BarreNavigation() {
           </span>
         </Link>
 
+        {/* R80 : le manager prévient les vendeurs d'un toucher, depuis tous ses écrans. */}
+        {profil === 'manager' ? <BoutonGarage /> : null}
         {profil ? (
           <button
             type="button"
             onClick={ouvrirSelecteur}
             title="Changer de profil sur cet appareil"
-            className="ml-auto flex min-h-9 shrink-0 items-center rounded-full bg-segment-fond px-3 text-xs font-medium text-ink-2 hover:text-ink"
+            className={`${profil === 'manager' ? '' : 'ml-auto '}flex min-h-9 shrink-0 items-center rounded-full bg-segment-fond px-3 text-xs font-medium text-ink-2 hover:text-ink`}
           >
             {DEFINITIONS[profil].libelle}
           </button>

@@ -97,6 +97,13 @@ au premier plan jusqu'à « C'est corrigé », mention sur l'écran et la feuill
 **une relance à 20h**. Rien n'est bloqué. Table `AlerteFournil` ; règles :
 `src/domaine/alerteFournil.ts` ; envoi : `src/lib/serveur/alerteFournil.ts`.
 
+**« Fermez le garage »** (décision du propriétaire, 04/12/2026, R80) : le **manager** touche le bouton
+« Garage » (barre du haut, tous ses écrans) ; les tablettes des **vendeurs** sonnent, **disent à voix
+haute** « Fermez le garage, s'il vous plaît » et affichent une alerte rouge avec **un seul bouton,
+« J'ai appuyé »**. Voix répétée chaque minute, extinction seule après 30 min. **Pas de capteur**
+pour l'instant (conception du 03/12/2026 mise de côté). Rien n'est bloqué. Table `AlerteGarage` ;
+règles et phrases : `src/domaine/garage.ts` ; voix : `direPhrase` (`src/components/alertes/sirene.ts`).
+
 ## LOI N°3 — Le jour de fermeture
 
 ```
