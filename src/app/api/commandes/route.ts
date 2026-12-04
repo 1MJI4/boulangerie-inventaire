@@ -699,6 +699,8 @@ export async function POST(request: Request) {
             unite: l.unite,
             basePrix: l.basePrix,
             gouts: nomSelonGout ? [] : [...gouts],
+            // Écriture demandée sur ce gâteau : reprise dans le message au client (04/12/2026).
+            ecriture: l.nbGateaux > 0 && l.sansEcriture !== true ? (l.texteGateau ?? null) : null,
           };
         }),
       });

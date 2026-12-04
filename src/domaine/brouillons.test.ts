@@ -132,3 +132,17 @@ test('goût dit au client : « Bavarois (Vanille) » ; jamais répété quand le
   assert.match(m, /\* 1 Matadi chocolat 6P\n/);
   assert.match(m, /\* Pièce montée 2 étages \(Vanille, Chocolat\) pour 40 personnes/);
 });
+
+test('écriture sur le gâteau : reprise telle quelle dans le message, en français et en anglais (04/12/2026)', () => {
+  const lignes = [
+    { quantite: 10, libelle: 'Bavarois', basePrix: 'personne', gouts: ['Vanille'], ecriture: '  Joyeux anniversaire  Lina ' },
+    { quantite: 1, libelle: 'Matadi chocolat 6P', ecriture: null },
+    { quantite: 15, libelle: 'Piccolo — blanc', ecriture: '   ' },
+  ];
+  const fr = messagePaiement({ ...base, lignes });
+  assert.match(fr, /\* Bavarois \(Vanille\) pour 10 personnes — écriture : « Joyeux anniversaire Lina »\n/);
+  assert.match(fr, /\* 1 Matadi chocolat 6P\n/);
+  assert.match(fr, /\* 15 Piccolo — blanc\n/);
+  const en = messagePaiement({ ...base, langue: 'en', lignes });
+  assert.match(en, /\* Bavarois \(Vanille\) for 10 people — writing on the cake: “Joyeux anniversaire Lina”\n/);
+});
