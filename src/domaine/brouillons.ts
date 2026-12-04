@@ -96,6 +96,8 @@ export type LigneMessage = {
    * quand le nom dit déjà le goût (« Matadi chocolat », catalogue/libellesSelonGout).
    */
   gouts?: readonly string[] | null;
+  /** Écriture demandée sur CE gâteau, reprise telle quelle dans le message (propriétaire, 04/12/2026). */
+  ecriture?: string | null;
 };
 
 export type EntreeMessage = {
@@ -165,11 +167,19 @@ function nomAvecGouts(l: LigneMessage): string {
   return gouts.length > 0 ? `${l.libelle} (${gouts.join(', ')})` : l.libelle;
 }
 
+/** « — écriture : « Joyeux anniversaire » » ; vide sans écriture. Le texte du client n'est jamais traduit. */
+function ecritureDuMessage(l: LigneMessage, langue: Langue): string {
+  const texte = (l.ecriture ?? '').replace(/\s+/g, ' ').trim();
+  if (texte === '') return '';
+  return langue === 'fr' ? ` — écriture : « ${texte} »` : ` — writing on the cake: “${texte}”`;
+}
+
 function ligneDuMessage(l: LigneMessage, langue: Langue): string {
   const nom = nomAvecGouts(l);
-  if (l.unite === 'kg') return `${formaterQuantite('kg', l.quantite)} ${nom}`;
-  if (l.basePrix === 'personne') return langue === 'fr' ? `${nom} pour ${l.quantite} personnes` : `${nom} for ${l.quantite} people`;
-  return `${l.quantite} ${nom}`;
+  const ecriture = ecritureDuMessage(l, langue);
+  if (l.unite === 'kg') return `${formaterQuantite('kg', l.quantite)} ${nom}${ecriture}`;
+  if (l.basePrix === 'personne') return (langue === 'fr' ? `${nom} pour ${l.quantite} personnes` : `${nom} for ${l.quantite} people`) + ecriture;
+  return `${l.quantite} ${nom}${ecriture}`;
 }
 
 /**
