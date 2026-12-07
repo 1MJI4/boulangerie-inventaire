@@ -88,6 +88,8 @@ import {
   SUPPLEMENT_ECRITURE as SUPPLEMENT_ECRITURE_DOMAINE,
   TAILLES_INTERDITES,
 } from '@/domaine/constantes';
+import { tailleGrisee } from '@/domaine/taillesInterdites';
+import { goutDeLaLigne } from '@/domaine/prixComptoir';
 import { ajoutesAuTarif, correspondancesAvecAjoutes, raccourcisAvecAjoutes } from '@/catalogue/produitsAjoutes';
 import type { RaccourciGateau } from '@/catalogue/raccourcisGateaux';
 import type { CorrespondanceComptoir } from '@/catalogue/correspondancesComptoir';
@@ -960,7 +962,13 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         const parts = tailleChoisie(ligne, correspondances) ?? ligne.quantite;
         return setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, parts, catalogue, correspondances) : l)));
       }
-      if ((champ === 'quantite') && typeof v === 'number') return majLigne(i, { quantite: v });
+      if ((champ === 'quantite') && typeof v === 'number') {
+        // La taille proposée existe au comptoir (R60) : la ligne le devient en un seul geste.
+        if (ficheComptoirPourTaille(gateauDeLaLigne(ligne), v, catalogue, correspondances, ligne.gouts)) {
+          return setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, v, catalogue, correspondances) : l)));
+        }
+        return majLigne(i, { quantite: v });
+      }
       if (s.code === 'ERR_SOUS_PLANCHER' && typeof v === 'number') return majLigne(i, { prixUnitaireCentimes: v, deverrouillage: null });
       if (s.code === 'ERR_NB_SYMBOLES_MANQUANT') return setActif(`${ligne.cle}.symboles`);
       if (s.code === 'ERR_MONTANT_NUL') return setActif(`${ligne.cle}.${ligne.produitId ? 'quantite' : 'prix'}`);
@@ -1674,6 +1682,9 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
                     tailleCourante={tailleChoisie(ligne, correspondances)}
                     prixTaille={(t) =>
                       ficheComptoirPourTaille(gateauDeLaLigne(ligne), t, catalogue, correspondances, ligne.gouts)?.prix.prixCentimes ?? null
+                    }
+                    tailleImpossible={(t) =>
+                      tailleGrisee(gateauDeLaLigne(ligne), t, goutDeLaLigne(ligne.gouts), TAILLES_INTERDITES, correspondances)
                     }
                     onTaille={(t) =>
                       setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, t, catalogue, correspondances) : l)))
@@ -3316,6 +3327,7 @@ function LigneDuBon({
   ficheGateau,
   tailleCourante,
   prixTaille,
+  tailleImpossible,
   onTaille,
   resultat,
   unite,
@@ -3343,6 +3355,8 @@ function LigneDuBon({
   tailleCourante: number | null;
   /** Prix du gâteau du comptoir à cette taille (catalogue), null s'il n'y en a pas. */
   prixTaille: (parts: number) => number | null;
+  /** Taille qui ne se fait pas : case grisée. */
+  tailleImpossible: (parts: number) => boolean;
   onTaille: (parts: number) => void;
   resultat: Resultat<LigneControlee> | null;
   unite: string;
@@ -3580,22 +3594,27 @@ function LigneDuBon({
           <div role="group" aria-label="Taille du gâteau (parts)" className="grid grid-cols-5 gap-1">
             {taillesTriees.map((t) => {
               // R60 : taille qui existe au comptoir → prix du comptoir affiché (catalogue).
-              const prixComptoir = prixTaille(t);
+              const impossible = tailleImpossible(t);
+              const prixComptoir = impossible ? null : prixTaille(t);
               return (
                 <button
                   key={t}
                   type="button"
                   aria-pressed={tailleCourante === t}
-                  aria-label={prixComptoir === null ? `${t} parts` : `${t} parts · ${formaterEuros(prixComptoir)}`}
+                  disabled={impossible}
+                  aria-label={
+                    impossible ? `${t} parts : ne se fait pas` : prixComptoir === null ? `${t} parts` : `${t} parts · ${formaterEuros(prixComptoir)}`
+                  }
                   onClick={() => {
                     onTaille(t);
                     setActif(null);
                   }}
-                  className={`chiffres min-h-11 rounded-xl border-2 text-base font-semibold leading-tight ${
+                  className={`chiffres min-h-11 rounded-xl border-2 text-base font-semibold leading-tight disabled:cursor-not-allowed disabled:opacity-40 ${
                     tailleCourante === t ? 'border-transparent bg-accent-doux text-accent' : 'border-transparent bg-segment-fond text-ink'
                   }`}
                 >
                   {t}
+                  {impossible ? <span className="block text-xs font-medium">non</span> : null}
                   {prixComptoir === null ? null : (
                     <span className="block text-xs font-medium">{formaterEuros(prixComptoir)}</span>
                   )}

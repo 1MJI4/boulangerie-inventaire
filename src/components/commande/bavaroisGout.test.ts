@@ -129,14 +129,14 @@ test('taille × goût : goût choisi AVANT la taille → bon produit du comptoir
   }
 });
 
-test('domaine : chaque ligne obtenue est acceptée au prix du comptoir (sauf Matadi 4P, R65)', () => {
+test('domaine : chaque ligne obtenue est acceptée au prix du comptoir (sauf Matadi 4P et Fraisier 4P, R65)', () => {
   for (const a of ATTENDU) {
     const l = choisirTaille(bavarois(a.gout ?? 'Au choix du pâtissier'), a.parts, catalogue, T);
     // Sans goût : le domaine l'exige (R62) ; « Au choix du pâtissier » est un goût sans comptoir.
     if (a.gout === null) assert.equal(l.produitId, 'gateaux-et-tartes/bavarois/6p');
     const r = controler(l);
     const cas = `${a.parts} parts, goût ${a.gout ?? 'au choix'}`;
-    if (a.produit === 'gateaux-et-tartes/matadi-chocolat/4p') {
+    if (a.produit === 'gateaux-et-tartes/matadi-chocolat/4p' || a.produit === 'gateaux-et-tartes/fraisier/4p') {
       assert.equal(r.ok, false, cas);
       if (!r.ok) assert.equal(r.code, 'ERR_TAILLE_INTERDITE');
       continue;

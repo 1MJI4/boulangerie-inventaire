@@ -15,6 +15,8 @@ import { libelleRemplacement, signaler } from './messages.ts';
 import type { TailleInterdite } from './constantes.ts';
 import type { FicheTarifee, SortieRemplacement } from './types.ts';
 import { libelleProduitFiche } from './libelles.ts';
+import { validerQuantiteMin } from './minimums.ts';
+import { produitComptoirPourTaille, type CorrespondanceComptoir } from './prixComptoir.ts';
 
 /** L'entrée de la liste qui interdit ce produit, ou null. */
 export function tailleInterditePour(
@@ -23,6 +25,23 @@ export function tailleInterditePour(
 ): TailleInterdite | null {
   if (!produitId) return null;
   return table.find((t) => t.produit === produitId) ?? null;
+}
+
+/**
+ * La case de cette taille est-elle grisée ? `gateau` : gâteau commandé ; la taille
+ * peut désigner un gâteau du comptoir selon le goût (R60), jugé sur son identifiant.
+ */
+export function tailleGrisee(
+  gateau: string | null | undefined,
+  parts: number,
+  gout: string | null,
+  table: readonly TailleInterdite[],
+  correspondances: readonly CorrespondanceComptoir[],
+): boolean {
+  const propre = tailleInterditePour(gateau, table);
+  if (propre?.grisee && propre.partsMin !== undefined && parts < propre.partsMin) return true;
+  const comptoir = tailleInterditePour(produitComptoirPourTaille(gateau, parts, correspondances, gout), table);
+  return comptoir?.grisee === true;
 }
 
 /**
@@ -48,6 +67,11 @@ export function validerTailleAutorisee(
 ): Resultat<string> {
   const interdite = tailleInterditePour(fiche.produit.id, table);
   if (!interdite) return succes(fiche.produit.id);
+  if (interdite.partsMin !== undefined) {
+    // Même refus et même sortie qu'un minimum de parts (LOI 7).
+    const min = validerQuantiteMin({ ...fiche, prix: { ...fiche.prix, minQuantite: interdite.partsMin } }, quantite);
+    return min.ok ? succes(fiche.produit.id) : min;
+  }
   const remplacements: SortieRemplacement[] = [];
   const pourMessage: { libelle: string; action: 'passer' | 'prendre' }[] = [];
   for (const r of interdite.remplacements) {
