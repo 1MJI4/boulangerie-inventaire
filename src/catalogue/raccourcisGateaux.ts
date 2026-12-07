@@ -15,7 +15,6 @@
 //     regroupe ses tailles du comptoir, rien au-dessus.
 // Libellés : ceux du tarif, à la lettre (LOI 5) — « Croûte » + « framboises ».
 //
-// EN ATTENTE (QUESTIONS-GERANT) : prix de la Croûte en 10 parts.
 // Contrôlée par src/components/commande/raccourcisGateaux.test.ts sur le vrai
 // catalogue.
 
@@ -56,6 +55,7 @@ export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
     tailles: [
       { parts: 6, comptoir: 'gateaux-et-tartes/croute/fraises-6p' },
       { parts: 8, comptoir: 'gateaux-et-tartes/croute/fraises-8p' },
+      { parts: 10, comptoir: 'gateaux-et-tartes/croute/fraises-10p' },
     ],
   },
   {
@@ -65,6 +65,7 @@ export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
     tailles: [
       { parts: 6, comptoir: 'gateaux-et-tartes/croute/framboises-6p' },
       { parts: 8, comptoir: 'gateaux-et-tartes/croute/framboises-8p' },
+      { parts: 10, comptoir: 'gateaux-et-tartes/croute/framboises-10p' },
     ],
   },
   {
@@ -74,6 +75,7 @@ export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
     tailles: [
       { parts: 6, comptoir: 'gateaux-et-tartes/croute/fruits-6p' },
       { parts: 8, comptoir: 'gateaux-et-tartes/croute/fruits-8p' },
+      { parts: 10, comptoir: 'gateaux-et-tartes/croute/fruits-10p' },
     ],
   },
   // Autres gâteaux du rayon « Gâteaux et tartes » qui n'ont qu'UNE taille au

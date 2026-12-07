@@ -37,7 +37,7 @@ import {
   type TuileRaccourci,
 } from './modele.ts';
 
-const DATE = '2026-11-20';
+const DATE = '2026-12-07';
 const T = CORRESPONDANCES_COMPTOIR;
 const BAV = 'gateaux-sur-commande/bavarois';
 const api = creerApiCatalogue(chargerCatalogueDepuisDossier().catalogue);
@@ -214,6 +214,7 @@ test('croûte : une taille par produit du comptoir, prix lu au catalogue ; touch
   assert.deepEqual(t.tailles.map((x) => [x.parts, x.fiche.produit.id]), [
     [6, 'gateaux-et-tartes/croute/fraises-6p'],
     [8, 'gateaux-et-tartes/croute/fraises-8p'],
+    [10, 'gateaux-et-tartes/croute/fraises-10p'],
   ]);
   assert.equal(toucherRaccourci([], t), null, 'la taille se touche sur la tuile');
   // Le chemin existant du gâteau du comptoir : un toucher = un gâteau, à son prix.
@@ -226,8 +227,8 @@ test('croûte : une taille par produit du comptoir, prix lu au catalogue ; touch
 
 test('produit sans prix à la date : taille non proposée ; plus aucune taille → tuile absente', () => {
   const une = tuile('Croûte Fraises', [], sans('gateaux-et-tartes/croute/fraises-8p'));
-  assert.deepEqual(une.tailles.map((x) => x.parts), [6]);
-  const aucune = tuiles([], sans('gateaux-et-tartes/croute/fraises-6p', 'gateaux-et-tartes/croute/fraises-8p'));
+  assert.deepEqual(une.tailles.map((x) => x.parts), [6, 10]);
+  const aucune = tuiles([], sans('gateaux-et-tartes/croute/fraises-6p', 'gateaux-et-tartes/croute/fraises-8p', 'gateaux-et-tartes/croute/fraises-10p'));
   assert.equal(aucune.some((t) => t.raccourci.libelle === 'Croûte Fraises'), false);
   // Gâteau sur commande absent : ses sept tuiles disparaissent (et avec elles le
   // rayon qui les porte) ; les croûtes restent trouvables par la recherche.
@@ -302,7 +303,7 @@ test('tartes, entremets 8P, Trompe l’oeil XXL : tailles du comptoir seulement,
   assert.deepEqual(entremet.tailles.map((x) => x.libelle), ['Noisette chocolat', 'Framboise', 'Passion', 'Vanille']);
   const trompe = tuile("Trompe l'oeil XXL 4P");
   assert.deepEqual(trompe.tailles.map((x) => x.libelle), ['4P']);
-  assert.deepEqual(tuile('Croûte Fraises').tailles.map((x) => x.libelle), ['6P', '8P']);
+  assert.deepEqual(tuile('Croûte Fraises').tailles.map((x) => x.libelle), ['6P', '8P', '10P']);
   for (const t of [tarte, entremet, trompe]) {
     assert.equal(toucherRaccourci([], t), null, 'le choix se touche sur la tuile');
     for (const x of t.tailles) {
