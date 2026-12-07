@@ -553,9 +553,8 @@ l'avez pas confirmé ici.
 
 ### Gâteaux du comptoir en accès direct (19/11/2026)
 
-101. **Croûte (fraises, framboises, fruits) en 10 parts : à quel prix ?** Vous avez le moule,
-     mais le tarif ne donne que le 6P et le 8P. *(en attendant, l'application fait : la
-     tuile « Croûte » ne propose que 6P et 8P, au prix du comptoir ; rien au-dessus.)*
+101. ~~Croûte (fraises, framboises, fruits) en 10 parts : à quel prix ?~~ **Répondu le
+     07/12/2026 : 40 €** (les trois). La tuile « Croûte » propose 6P, 8P et 10P.
 
 102. **Les tartes (riz, fromage, pommes…) doivent-elles avoir leur tuile en accès direct ?**
      Elles n'existent qu'en 6P. *(en attendant, l'application fait : elles restent dans le
