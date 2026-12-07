@@ -139,7 +139,8 @@ test('R63 : 4 à 8 parts → carré OU rond acceptés (8 inclus)', () => {
       assert.equal(accepte(ligne(ID.entremet, parts, { forme })).forme, forme, `${parts} parts ${forme}`);
     }
   }
-  assert.equal(accepte(ligne(ID.creme, 4, { forme: 'rond' })).forme, 'rond');
+  // Crème fraîche : plus de 4 parts depuis le 07/12/2026 (R65).
+  assert.equal(refus(ligne(ID.creme, 4, { forme: 'rond' })).code, 'ERR_QUANTITE_MIN');
   assert.equal(accepte(ligne(ID.cake, 4, { forme: 'carre' })).forme, 'carre');
 });
 

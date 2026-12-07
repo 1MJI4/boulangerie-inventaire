@@ -245,6 +245,10 @@ export const SUPPLEMENTS_PAR_PERSONNE: Readonly<Record<string, RegleSupplementPa
 export type TailleInterdite = {
   produit: string;
   remplacements: readonly { produitId: string; action: 'passer' | 'prendre' }[];
+  /** Gâteau par personne : seules les parts SOUS ce nombre sont refusées (ERR_QUANTITE_MIN). */
+  partsMin?: number;
+  /** La case de taille correspondante est grisée à l'écran. */
+  grisee?: boolean;
 };
 
 // Décision du propriétaire (26/10/2026) : « en gâteau chocolat y'a mousse
@@ -258,6 +262,13 @@ export const TAILLES_INTERDITES: readonly TailleInterdite[] = [
       { produitId: 'gateaux-et-tartes/mousse-chocolat/4p', action: 'prendre' },
     ],
   },
+  // Décision du propriétaire (07/12/2026) : ni Fraisier ni Crème fraîche en 4 parts.
+  {
+    produit: 'gateaux-et-tartes/fraisier/4p',
+    remplacements: [{ produitId: 'gateaux-et-tartes/fraisier/6p', action: 'passer' }],
+    grisee: true,
+  },
+  { produit: 'gateaux-sur-commande/creme-fraiche', remplacements: [], partsMin: 6, grisee: true },
 ];
 
 // Règlement intérieur, point 9 : « L'inventaire doit être réalisé à 20h00 et jamais avant ».
