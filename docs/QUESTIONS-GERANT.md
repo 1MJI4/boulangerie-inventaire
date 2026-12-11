@@ -738,3 +738,9 @@ l'avez pas confirmé ici.
      arrivée à 13h10 doit-elle alerter ?** *(en attendant : oui — l'heure retenue est celle
      où la commande arrive au serveur, puisque c'est à ce moment-là que le manager peut
      l'apprendre.)*
+
+137. **Sur votre iPhone ou votre Mac reconnu comme « appareil manager », faut-il aussi
+     supprimer le code pour annuler une commande ?** Aujourd'hui, **non** : le code est
+     redemandé à chaque annulation, même sur votre appareil. Une réponse en une phrase
+     suffit : « Oui, plus de code pour annuler » ou « Non, gardez le code ». *(en attendant :
+     code à chaque fois — c'est le comportement le plus sûr, décidé le 11/11/2026.)*
