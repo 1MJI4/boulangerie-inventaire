@@ -85,8 +85,9 @@ const SANS_LIGNE_AU_TARIF = ['Bavarois fraise', 'Bavarois chocolat au lait prali
 const sc = (r: RaccourciGateau) => (r.type === 'surCommande' ? r : null);
 
 test('donnée : chaque raccourci pointe vers des produits du catalogue, libellés à la lettre (LOI 5, LOI 6)', () => {
-  assert.equal(RACCOURCIS_GATEAUX.length, 16);
-  assert.equal(new Set(RACCOURCIS_GATEAUX.map((r) => r.cle)).size, 16, 'clés uniques');
+  // 16 gâteaux du comptoir + 11 bûches (12/12/2026).
+  assert.equal(RACCOURCIS_GATEAUX.length, 27);
+  assert.equal(new Set(RACCOURCIS_GATEAUX.map((r) => r.cle)).size, 27, 'clés uniques');
   const choix = GOUTS_SUR_COMMANDE[BAV];
   const enTete = choix.liste === 'parfum' ? (choix.goutsEnTete ?? []) : [];
   for (const r of RACCOURCIS_GATEAUX) {
@@ -112,6 +113,8 @@ test('donnée : chaque raccourci pointe vers des produits du catalogue, libellé
         assert.equal(f.produit.regimePrix, 'A', t.comptoir);
         assert.equal(f.prix.basePrix, 'piece', t.comptoir);
         assert.ok(FAMILLES_GATEAU.includes(f.produit.famille), t.comptoir);
+        // Tuile à goût (bûches) : libellé du propriétaire, le goût est contrôlé plus bas.
+        if (r.gout !== undefined) continue;
         // Libellé du tarif, à la lettre : la tuile et son bouton reprennent ses mots.
         const tarif: string = `${f.produit.produit} ${f.produit.sousCategorie ?? ''}`.trim();
         const attendu: string = t.libelle ? (tarif.endsWith(`${t.parts}P`) ? `${r.libelle.replace(/ \d+P$/, '')} ${t.libelle} ${t.parts}P` : `${r.libelle} ${t.libelle}`) : (tarif === r.libelle ? r.libelle : `${r.libelle} ${t.parts}P`);
@@ -122,7 +125,9 @@ test('donnée : chaque raccourci pointe vers des produits du catalogue, libellé
 });
 
 test('tuilesRaccourcis : visibles dans la famille Gâteau, absentes ailleurs et sans filtre', () => {
-  assert.deepEqual(tuiles().map((t) => t.raccourci.libelle), RACCOURCIS_GATEAUX.map((r) => r.libelle));
+  // Les bûches ont leur propre rayon (tuiles à goût).
+  const duRayonGateau = RACCOURCIS_GATEAUX.filter((r) => r.type === 'surCommande' || r.gout === undefined);
+  assert.deepEqual(tuiles().map((t) => t.raccourci.libelle), duRayonGateau.map((r) => r.libelle));
   assert.deepEqual(tuilesRaccourcis(catalogue, [], '', null), []);
   assert.deepEqual(tuilesRaccourcis(catalogue, [], '', 'Viennoiserie'), []);
 });
@@ -315,4 +320,53 @@ test('tartes, entremets 8P, Trompe l’oeil XXL : tailles du comptoir seulement,
     }
   }
   assert.deepEqual(tuilesRaccourcis(catalogue, [], 'tarte', null).map((t) => t.raccourci.libelle), ['Tarte 6P']);
+});
+
+// ---------------------------------------------------------------------------
+// Bûches de fin d'année (propriétaire, 12/12/2026) : une tuile par bûche, avec
+// l'individuelle et les tailles du tarif ; le goût de la tuile est celui proposé.
+// ---------------------------------------------------------------------------
+const BUCHES = RACCOURCIS_GATEAUX.filter((r) => r.type === 'comptoir' && r.gout !== undefined);
+const RAYON_BUCHES = fiche('special-fin-dannee/buches-6p').produit.categorie;
+
+test('bûches : 11 tuiles, chacune avec l’individuelle et les 4 tailles, au prix du tarif', () => {
+  assert.equal(BUCHES.length, 11);
+  const tuiles = tuilesRaccourcis(catalogue, [], '', RAYON_BUCHES);
+  assert.deepEqual(tuiles.map((t) => t.raccourci.cle), BUCHES.map((r) => r.cle));
+  for (const t of tuiles) {
+    assert.deepEqual(t.tailles.map((x) => x.libelle), ['Indiv.', '4P', '6P', '8P', '10P'], t.raccourci.cle);
+    for (const x of t.tailles) assert.equal(x.fiche.prix.prixCentimes, fiche(x.fiche.produit.id).prix.prixCentimes);
+  }
+});
+
+test('bûches : absentes de la famille « Gâteau », trouvées par la recherche', () => {
+  assert.equal(tuilesRaccourcis(catalogue, [], '', RAYON_GATEAU).some((t) => BUCHES.includes(t.raccourci)), false);
+  assert.deepEqual(tuilesRaccourcis(catalogue, [], 'buche pistache', null).map((t) => t.raccourci.cle), ['buche-pistache']);
+});
+
+test('bûches : le goût de chaque tuile est proposé en premier pour chaque taille, individuelle comprise', () => {
+  for (const r of BUCHES) {
+    if (r.type !== 'comptoir' || r.gout === undefined) continue;
+    for (const t of r.tailles) {
+      const choix = GOUTS_SUR_COMMANDE[t.comptoir];
+      assert.ok(choix && choix.liste === 'propre', t.comptoir);
+      assert.ok(choix.goutsAjoutes?.includes(r.gout), `${r.gout} absent de ${t.comptoir}`);
+    }
+  }
+});
+
+test('bûches : deux bûchettes de goûts différents font deux lignes, comptées chacune sur sa tuile', () => {
+  const buchette = fiche('special-fin-dannee/buchette');
+  const poser = (lignes: LigneEcran[], gout: string) => {
+    const t = toucherProduit(lignes, buchette);
+    return t.lignes.map((l) => (l.cle === t.cle ? { ...l, gouts: [gout] } : l));
+  };
+  const lignes = poser(poser([], 'Pistache'), 'Citron');
+  assert.equal(lignes.length, 2);
+  assert.deepEqual(lignes.map((l) => l.gouts[0]), ['Pistache', 'Citron']);
+  const tuiles = tuilesRaccourcis(catalogue, lignes, '', RAYON_BUCHES);
+  const auBon = (cle: string) => tuiles.find((t) => t.raccourci.cle === cle)?.auBon;
+  assert.equal(auBon('buche-pistache'), 1);
+  assert.equal(auBon('buche-citron'), 1);
+  assert.equal(auBon('buche-framboise'), 0);
 });

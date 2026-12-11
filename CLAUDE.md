@@ -173,6 +173,16 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
   tête de la famille « Gâteau » (Fraisier, Matadi chocolat, Mousse chocolat, Forêt noire,
   Bavarois framboise / fruits de la passion / mangue, croûtes). Ce sont des **raccourcis**
   (`src/catalogue/raccourcisGateaux.ts`), pas des produits : même prix, mêmes règles.
+→ Bûches de fin d'année (R83, propriétaire 12/12/2026) : dans le rayon « Special fin d'année »,
+  **11 tuiles** passent avant les autres produits (passion exotique, framboise, beurre moka,
+  beurre choco, mousse chocolat, crème fruitée, spéculos, pistache, citron, Matadi chocolat,
+  3 chocolats), chacune avec l'**individuelle** (Bûchette) et les tailles 4P · 6P · 8P · 10P, au
+  **prix du tarif**. Toucher une taille ajoute la bûche avec son goût déjà choisi. « Passion
+  exotique », « Crème fruitée » et « 3 chocolats » ne sont pas écrits sur le tarif : ajoutés par le
+  propriétaire (`goutsAjoutes`, jamais comparés au tarif par l'import). Les anciens goûts
+  (Noisette, crème fraîche…) restent possibles par « Bûches 6P » puis le goût. Données :
+  `GOUTS_BUCHES_EN_TETE` (`src/catalogue/goutsSurCommande.ts`), tuiles `gout` de
+  `src/catalogue/raccourcisGateaux.ts`.
 → Chaque produit porte un `regime_prix` explicite. **Le régime ne se déduit jamais du nom.**
 → Goût obligatoire (R62, propriétaire 22/10/2026) : tout gâteau sur commande porte **un goût**
   (Entremet : **une recette**, Saint-Michel, Javanais… ; pièce montée : **un goût par étage**),
