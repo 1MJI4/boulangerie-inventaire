@@ -9,7 +9,7 @@
 // Le proxy ne connaît pas les rôles : c'est `exigerRole`, dans chaque route,
 // qui décide qui peut faire quoi. Ici : « tablette installée ou non », refus
 // des écritures venues d'un autre site, et prolongation à l'usage des cookies
-// tablette (180 jours) et gérant (30 minutes).
+// tablette (180 jours), gérant (30 minutes) et appareil manager (30 jours).
 // Propriétaire : agent `securite`.
 
 import { NextResponse, type NextRequest } from 'next/server';
@@ -18,7 +18,7 @@ import type { Echec } from '@/domaine/resultat';
 import { corpsClient } from '@/lib/erreurBase';
 import { origineEtrangere } from '@/lib/auth/origine';
 import { CHEMIN_CONNEXION, estCheminApi, estCheminPublic } from '@/lib/auth/chemins';
-import { NOM_COOKIE_GERANT, NOM_COOKIE_TABLETTE, lireConfiguration, optionsCookie } from '@/lib/auth/config';
+import { NOM_COOKIE_GERANT, NOM_COOKIE_MANAGER, NOM_COOKIE_TABLETTE, lireConfiguration, optionsCookie } from '@/lib/auth/config';
 import { doitRafraichir, dureeCookieSecondes, prolonger, signerJeton, verifierJeton } from '@/lib/auth/session';
 
 function refusApi(echec: Echec, statut: number): NextResponse {
@@ -74,6 +74,23 @@ function origineRefusee(requete: NextRequest): boolean {
   );
 }
 
+function prolongerSiUtilise(
+  requete: NextRequest,
+  reponse: NextResponse,
+  appareil: string,
+  type: 'gerant' | 'manager',
+  nomCookie: string,
+  maintenant: number
+): void {
+  const conf = lireConfiguration(type);
+  if (!conf.ok) return;
+  const jeton = verifierJeton(requete.cookies.get(nomCookie)?.value, conf.cle, type, maintenant);
+  if (jeton && jeton.appareil === appareil && doitRafraichir(jeton, maintenant)) {
+    const prolonge = prolonger(jeton, maintenant);
+    reponse.cookies.set(nomCookie, signerJeton(prolonge, conf.cle), optionsCookie(dureeCookieSecondes(prolonge, maintenant)));
+  }
+}
+
 export function proxy(requete: NextRequest) {
   const chemin = requete.nextUrl.pathname;
   if (estCheminPublic(chemin)) return NextResponse.next();
@@ -109,19 +126,10 @@ export function proxy(requete: NextRequest) {
     );
   }
 
-  // Gérant qui travaille → accès gérant prolongé (dans la limite de sa durée maximale).
-  const confGerant = lireConfiguration('gerant');
-  if (confGerant.ok) {
-    const gerant = verifierJeton(requete.cookies.get(NOM_COOKIE_GERANT)?.value, confGerant.cle, 'gerant', maintenant);
-    if (gerant && gerant.appareil === tablette.appareil && doitRafraichir(gerant, maintenant)) {
-      const prolonge = prolonger(gerant, maintenant);
-      reponse.cookies.set(
-        NOM_COOKIE_GERANT,
-        signerJeton(prolonge, confGerant.cle),
-        optionsCookie(dureeCookieSecondes(prolonge, maintenant))
-      );
-    }
-  }
+  // Gérant (30 minutes) et appareil manager (30 jours) qui travaillent → prolongés
+  // (dans la limite de leur durée maximale), chacun avec sa configuration.
+  prolongerSiUtilise(requete, reponse, tablette.appareil, 'gerant', NOM_COOKIE_GERANT, maintenant);
+  prolongerSiUtilise(requete, reponse, tablette.appareil, 'manager', NOM_COOKIE_MANAGER, maintenant);
 
   return reponse;
 }

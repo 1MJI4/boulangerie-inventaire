@@ -14,6 +14,7 @@ import { cheminDeRetour, CHEMIN_CONNEXION } from '@/lib/auth/chemins';
 import { LIMITEURS_TABLETTE, verifierCode } from '@/lib/auth/codes';
 import {
   NOM_COOKIE_GERANT,
+  NOM_COOKIE_MANAGER,
   NOM_COOKIE_TABLETTE,
   adresseClient,
   lireConfiguration,
@@ -38,6 +39,7 @@ export async function installerTablette(_etat: EtatConnexion, donnees: FormData)
   const pot = await cookies();
   pot.set(NOM_COOKIE_TABLETTE, signerJeton(jeton, conf.cle), optionsCookie(dureeCookieSecondes(jeton, maintenant)));
   pot.delete(NOM_COOKIE_GERANT);
+  pot.delete(NOM_COOKIE_MANAGER);
 
   redirect(cheminDeRetour(donnees.get('suite')));
 }
@@ -47,5 +49,6 @@ export async function retirerTablette(): Promise<void> {
   const pot = await cookies();
   pot.delete(NOM_COOKIE_TABLETTE);
   pot.delete(NOM_COOKIE_GERANT);
+  pot.delete(NOM_COOKIE_MANAGER);
   redirect(CHEMIN_CONNEXION);
 }

@@ -111,6 +111,7 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
   // cookie gérant ; il ne peut donc pas lui-même exiger le rôle gérant.
   // DELETE referme l'accès gérant de la tablette.
   'src/app/api/gestion/route.ts': {
+    GET: { role: 'tablette', action: "voir l'accès manager" },
     POST: { role: 'tablette', action: 'ouvrir le profil manager' },
     DELETE: { role: 'tablette', action: 'fermer le profil manager' },
   },

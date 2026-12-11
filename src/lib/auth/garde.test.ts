@@ -102,3 +102,14 @@ test('appareil manager expiré (30 jours) : retombe sur le refus habituel', () =
   assert.equal(exigerRole(r, 'gerant', 'modifier un tarif', t0 + 29 * JOUR).ok, true);
   assertRefus403(exigerRole(r, 'gerant', 'modifier un tarif', t0 + 30 * JOUR));
 });
+
+test('pp_manager et pp_gerant valides ensemble : la source est « appareil-manager »', () => {
+  const t = Date.now();
+  const tablette = creerJeton('tablette', APPAREIL, t);
+  const les2 = requete({
+    [NOM_COOKIE_TABLETTE]: cookieTablette(t),
+    [NOM_COOKIE_GERANT]: jeton('gerant', APPAREIL, t, CLE_G),
+    [NOM_COOKIE_MANAGER]: jeton('manager', APPAREIL, t, CLE_M),
+  });
+  assert.equal(sourceAccesGerant(les2, tablette, t), 'appareil-manager');
+});

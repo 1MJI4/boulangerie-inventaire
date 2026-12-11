@@ -3,7 +3,7 @@
 // Ouverture de l'accès gérant sur une tablette déjà installée.
 // Propriétaire : agent `securite`.
 //
-// POST { code } : vérifie CODE_GESTION (durée constante, limite de tentatives
+// POST { code, appareilManager? } : vérifie CODE_GESTION (durée constante, limite de tentatives
 // par adresse, par tablette et globale) puis pose le cookie gérant signé, de
 // courte durée, lié à cette tablette. Les routes réservées au gérant
 // (tarifs, produits, gâteaux, réorganisation) ne lisent plus aucun code dans
@@ -13,13 +13,18 @@
 //   succès → 200 { valide: true }
 //   échec  → 403/429/503 { ok:false, niveau, code, message, error, valide:false, erreur }
 //
-// DELETE : referme l'accès gérant de cette tablette.
+// Si `appareilManager` vaut true, pose en plus le cookie « manager » (30 jours,
+// lié à la tablette) : le gérant n'a plus à ressaisir le code sur cet appareil.
+//
+// GET : dit si cette tablette a l'accès gérant et s'il vient de l'appareil manager.
+// DELETE : referme l'accès gérant ET l'appareil manager de cette tablette.
 
 import { NextResponse } from 'next/server';
 import { signaler } from '@/domaine/messages';
 import { LIMITEURS_GERANT, verifierCode } from '@/lib/auth/codes';
-import { NOM_COOKIE_GERANT, adresseClient, lireConfiguration, optionsCookie } from '@/lib/auth/config';
-import { exigerRole, reponseEchec } from '@/lib/auth/garde';
+import { NOM_COOKIE_GERANT, NOM_COOKIE_MANAGER, adresseClient, lireConfiguration, optionsCookie } from '@/lib/auth/config';
+import { appareilManagerActif, exigerRole, gerantActif, reponseEchec } from '@/lib/auth/garde';
+import { lireDemandeGestion } from '@/lib/auth/demandeGestion';
 import { creerJeton, dureeCookieSecondes, signerJeton } from '@/lib/auth/session';
 
 export async function POST(request: Request) {
@@ -32,13 +37,13 @@ export async function POST(request: Request) {
     return reponseEchec(echec, 503, { valide: false, erreur: echec.message });
   }
 
-  let code: unknown = null;
+  let demande = lireDemandeGestion(null);
   try {
-    const corps: unknown = await request.json();
-    if (corps && typeof corps === 'object') code = (corps as Record<string, unknown>).code;
+    demande = lireDemandeGestion(await request.json());
   } catch {
     // Corps illisible : traité comme un code incorrect (et compté).
   }
+  const { code } = demande;
 
   const maintenant = Date.now();
   const verdict = verifierCode(
@@ -54,9 +59,37 @@ export async function POST(request: Request) {
   }
 
   const jeton = creerJeton('gerant', garde.acces.appareil, maintenant);
-  const reponse = NextResponse.json({ valide: true }, { headers: { 'Cache-Control': 'no-store' } });
+  // Appareil manager : si sa configuration manque, l'accès par code reste accordé
+  // comme avant et on répond appareilManager:false (le gérant n'est jamais bloqué).
+  const confManager = demande.appareilManager ? lireConfiguration('manager') : null;
+  const retenu = confManager?.ok === true;
+  const reponse = NextResponse.json(
+    { valide: true, appareilManager: retenu },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
   reponse.cookies.set(NOM_COOKIE_GERANT, signerJeton(jeton, conf.cle), optionsCookie(dureeCookieSecondes(jeton, maintenant)));
+  if (confManager?.ok) {
+    const jetonManager = creerJeton('manager', garde.acces.appareil, maintenant);
+    reponse.cookies.set(
+      NOM_COOKIE_MANAGER,
+      signerJeton(jetonManager, confManager.cle),
+      optionsCookie(dureeCookieSecondes(jetonManager, maintenant))
+    );
+  }
   return reponse;
+}
+
+export async function GET(request: Request) {
+  const garde = exigerRole(request, 'tablette', "voir l'accès manager");
+  if (!garde.ok) return garde.reponse;
+  const maintenant = Date.now();
+  return NextResponse.json(
+    {
+      gerant: gerantActif(request, garde.tablette, maintenant),
+      appareilManager: appareilManagerActif(request, garde.tablette, maintenant),
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }
 
 export async function DELETE(request: Request) {
@@ -64,6 +97,7 @@ export async function DELETE(request: Request) {
   if (!garde.ok) return garde.reponse;
   const reponse = NextResponse.json({ valide: false }, { headers: { 'Cache-Control': 'no-store' } });
   reponse.cookies.set(NOM_COOKIE_GERANT, '', optionsCookie(0));
+  reponse.cookies.set(NOM_COOKIE_MANAGER, '', optionsCookie(0));
   return reponse;
 }
 
