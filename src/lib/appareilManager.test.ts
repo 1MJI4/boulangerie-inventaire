@@ -10,7 +10,9 @@ import {
   affichageAccesGerant,
   codeRequisPourProfil,
   doitRedemanderCode,
+  etatApresCodeRetenu,
   etatApresReponse,
+  interrogerPourAccord,
   signatureAccord,
 } from './appareilManager.ts';
 import { nomDeclare } from './auth/identite.ts';
@@ -59,24 +61,62 @@ test('etatApresReponse : un serveur injoignable ne fait pas oublier « non »', 
   assert.equal(etatApresReponse('oui', 'non'), 'non');
 });
 
-test('affichageAccesGerant : appareil reconnu avec prénom, accord direct', () => {
-  assert.equal(affichageAccesGerant('oui', 'Karim', false), 'accord-direct');
-  assert.equal(affichageAccesGerant('oui', 'Karim', true), 'accord-direct');
+test('codeRequisPourProfil : fermeture à refaire ⇒ code exigé, même si le serveur dit « oui »', () => {
+  // Quitter Manager sur wifi faible : le cookie a pu survivre, on ne le croit pas.
+  assert.equal(codeRequisPourProfil('manager', 'vendeur', 'oui', true), true);
+  assert.equal(codeRequisPourProfil('manager', null, 'oui', true), true);
+  assert.equal(codeRequisPourProfil('manager', 'vendeur', 'inconnu', true), true);
+  // Rien ne change pour les profils libres ni pour le profil déjà actif.
+  assert.equal(codeRequisPourProfil('vendeur', 'manager', 'oui', true), false);
+  assert.equal(codeRequisPourProfil('manager', 'manager', 'oui', true), false);
+  // Sans drapeau : comportement d'avant.
+  assert.equal(codeRequisPourProfil('manager', 'vendeur', 'oui', false), false);
 });
 
-test('affichageAccesGerant : appareil reconnu sans prénom (mémoire effacée), prénom seul', () => {
-  assert.equal(affichageAccesGerant('oui', '', false), 'prenom-seul');
-  assert.equal(affichageAccesGerant('oui', '   ', true), 'prenom-seul');
-  assert.equal(affichageAccesGerant('oui', '!!', true), 'prenom-seul');
+test('etatApresCodeRetenu : code juste et appareil retenu, seul un « non » du serveur l’emporte', () => {
+  // GET de confirmation sans réponse : la fenêtre « plus reconnu » se ferme quand même.
+  assert.equal(etatApresCodeRetenu('inconnu'), 'oui');
+  assert.equal(etatApresCodeRetenu('oui'), 'oui');
+  // Cookie refusé par le navigateur : l'appareil n'est pas retenu.
+  assert.equal(etatApresCodeRetenu('non'), 'non');
 });
 
-test('affichageAccesGerant : vérification 3 s au plus, puis formulaire habituel', () => {
-  assert.equal(affichageAccesGerant('inconnu', '', false), 'verification');
-  assert.equal(affichageAccesGerant('inconnu', 'Karim', false), 'verification');
-  assert.equal(affichageAccesGerant('inconnu', '', true), 'formulaire');
+test('interrogerPourAccord : tablette de vendeur (« non »), aucun appel au serveur', () => {
+  assert.equal(interrogerPourAccord('non'), false);
+  assert.equal(interrogerPourAccord('oui'), true);
+  assert.equal(interrogerPourAccord('inconnu'), true);
+});
+
+test('affichageAccesGerant : réponse fraîche « oui » avec prénom, accord direct', () => {
+  assert.equal(affichageAccesGerant('oui', 'oui', 'Karim', false), 'accord-direct');
+  assert.equal(affichageAccesGerant('oui', 'oui', 'Karim', true), 'accord-direct');
+  assert.equal(affichageAccesGerant('inconnu', 'oui', 'Karim', false), 'accord-direct');
+});
+
+test('affichageAccesGerant : réponse fraîche « oui » sans prénom (mémoire effacée), prénom seul', () => {
+  assert.equal(affichageAccesGerant('oui', 'oui', '', false), 'prenom-seul');
+  assert.equal(affichageAccesGerant('oui', 'oui', '   ', true), 'prenom-seul');
+  assert.equal(affichageAccesGerant('oui', 'oui', '!!', true), 'prenom-seul');
+});
+
+test('affichageAccesGerant : un « oui » en cache ne suffit jamais, il faut la réponse fraîche', () => {
+  // Pas encore de réponse : « Vérification… » 3 s au plus, puis le formulaire.
+  assert.equal(affichageAccesGerant('oui', null, 'Karim', false), 'verification');
+  assert.equal(affichageAccesGerant('oui', null, 'Karim', true), 'formulaire');
+  // Le serveur n'est plus d'accord (Manager fermé ailleurs, code changé) : formulaire.
+  assert.equal(affichageAccesGerant('oui', 'non', 'Karim', false), 'formulaire');
+  assert.equal(affichageAccesGerant('oui', 'inconnu', 'Karim', false), 'formulaire');
+  assert.equal(affichageAccesGerant('oui', 'non', '', true), 'formulaire');
+});
+
+test('affichageAccesGerant : état inconnu, vérification 3 s au plus, puis formulaire habituel', () => {
+  assert.equal(affichageAccesGerant('inconnu', null, '', false), 'verification');
+  assert.equal(affichageAccesGerant('inconnu', null, 'Karim', false), 'verification');
+  assert.equal(affichageAccesGerant('inconnu', null, '', true), 'formulaire');
+  assert.equal(affichageAccesGerant('inconnu', 'inconnu', 'Karim', false), 'formulaire');
 });
 
 test('affichageAccesGerant : tablette de vendeur, formulaire tout de suite', () => {
-  assert.equal(affichageAccesGerant('non', '', false), 'formulaire');
-  assert.equal(affichageAccesGerant('non', 'Karim', false), 'formulaire');
+  assert.equal(affichageAccesGerant('non', null, '', false), 'formulaire');
+  assert.equal(affichageAccesGerant('non', null, 'Karim', false), 'formulaire');
 });

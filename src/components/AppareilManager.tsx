@@ -18,6 +18,8 @@ import type { Profil } from '@/lib/profils';
 
 /** Au-delà, la réponse du serveur est tenue pour inconnue. */
 const DELAI_MAX_MS = 5000;
+/** Fermeture en quittant le profil Manager : au-delà, on n'attend plus (la requête continue). */
+const DELAI_FERMETURE_MS = 2000;
 
 type ContexteAppareilManager = {
   etat: EtatAppareilManager;
@@ -27,6 +29,14 @@ type ContexteAppareilManager = {
   marquerRetenu: (retenu: boolean) => void;
   /** Interroge le serveur, quel que soit l'état local, et renvoie la réponse fraîche. */
   rafraichir: () => Promise<EtatAppareilManager>;
+  /** Le POST du code vient de répondre : on retient l'état qui en découle. */
+  noterEtat: (etat: EtatAppareilManager) => void;
+  /** Le profil Manager a été quitté sans confirmation du serveur : code exigé pour y revenir. */
+  fermetureARefaire: boolean;
+  /** Referme l'accès gérant et l'appareil manager ; n'attend pas plus de 2 s. */
+  fermerAppareilManager: () => Promise<void>;
+  /** Code juste ressaisi : le serveur vient de poser l'état voulu, plus rien à refermer. */
+  oublierFermeture: () => void;
 };
 
 const Contexte = createContext<ContexteAppareilManager>({
@@ -36,6 +46,10 @@ const Contexte = createContext<ContexteAppareilManager>({
   retenuIci: false,
   marquerRetenu: () => {},
   rafraichir: async () => 'inconnu',
+  noterEtat: () => {},
+  fermetureARefaire: false,
+  fermerAppareilManager: async () => {},
+  oublierFermeture: () => {},
 });
 
 export const useAppareilManager = () => useContext(Contexte);
@@ -84,6 +98,63 @@ export function FournisseurAppareilManager({
     return frais;
   }, []);
 
+  const noterEtat = useCallback((suivant: EtatAppareilManager) => {
+    // Une réponse GET plus ancienne, encore en route, ne doit pas l'écraser.
+    derniere.current++;
+    setEtatServeur(suivant);
+  }, []);
+
+  // Fermeture à refaire : tant qu'aucune réponse 2xx du DELETE n'a été vue, le
+  // cookie manager a pu survivre (wifi faible). Retenu par l'appareil, retenté
+  // au chargement, au retour du réseau et au retour au premier plan.
+  const [fermetureARefaire, marquerFermetureARefaire, fermeturePrete] = useMemoireLocale<boolean>(
+    'boulangerie:fermeture-manager-a-refaire',
+    false
+  );
+
+  const envoyerFermeture = useCallback(async () => {
+    try {
+      // Pas d'abandon : la requête va au bout même si l'écran n'attend plus.
+      const reponse = await fetch('/api/gestion', { method: 'DELETE', keepalive: true, cache: 'no-store' });
+      if (reponse.ok) marquerFermetureARefaire(false);
+    } catch {
+      /* hors réseau : retentée plus tard */
+    }
+  }, [marquerFermetureARefaire]);
+
+  const fermerAppareilManager = useCallback(async () => {
+    marquerFermetureARefaire(true);
+    marquerRetenu(false);
+    noterEtat('non');
+    // On attend la fermeture 2 s au plus, sans l'annuler : le geste n'est jamais bloqué.
+    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    const delai = new Promise<void>((resoudre) => {
+      minuterie = setTimeout(resoudre, DELAI_FERMETURE_MS);
+    });
+    await Promise.race([envoyerFermeture(), delai]);
+    clearTimeout(minuterie);
+  }, [marquerFermetureARefaire, marquerRetenu, noterEtat, envoyerFermeture]);
+
+  const oublierFermeture = useCallback(() => marquerFermetureARefaire(false), [marquerFermetureARefaire]);
+
+  const refermerEnAttente = fermeturePrete && fermetureARefaire;
+
+  useEffect(() => {
+    if (!refermerEnAttente) return;
+    const premier = setTimeout(() => void envoyerFermeture(), 0);
+    const auRetourReseau = () => void envoyerFermeture();
+    const auReveil = () => {
+      if (document.visibilityState === 'visible') void envoyerFermeture();
+    };
+    window.addEventListener('online', auRetourReseau);
+    document.addEventListener('visibilitychange', auReveil);
+    return () => {
+      clearTimeout(premier);
+      window.removeEventListener('online', auRetourReseau);
+      document.removeEventListener('visibilitychange', auReveil);
+    };
+  }, [refermerEnAttente, envoyerFermeture]);
+
   // Seuls l'appareil du manager (ou celui qui l'a été) interroge le serveur.
   const concerne = profil === 'manager' || retenuIci;
 
@@ -93,18 +164,44 @@ export function FournisseurAppareilManager({
     const auReveil = () => {
       if (document.visibilityState === 'visible') void rafraichir();
     };
+    // Un GET raté laisse « inconnu » : le retour du réseau relance la question.
+    const auRetourReseau = () => void rafraichir();
     document.addEventListener('visibilitychange', auReveil);
+    window.addEventListener('online', auRetourReseau);
     return () => {
       clearTimeout(premier);
       document.removeEventListener('visibilitychange', auReveil);
+      window.removeEventListener('online', auRetourReseau);
     };
   }, [concerne, rafraichir]);
 
   const etat: EtatAppareilManager = concerne ? etatServeur : 'non';
 
   const valeur = useMemo(
-    () => ({ etat, prenom, definirPrenom, retenuIci, marquerRetenu, rafraichir }),
-    [etat, prenom, definirPrenom, retenuIci, marquerRetenu, rafraichir]
+    () => ({
+      etat,
+      prenom,
+      definirPrenom,
+      retenuIci,
+      marquerRetenu,
+      rafraichir,
+      noterEtat,
+      fermetureARefaire,
+      fermerAppareilManager,
+      oublierFermeture,
+    }),
+    [
+      etat,
+      prenom,
+      definirPrenom,
+      retenuIci,
+      marquerRetenu,
+      rafraichir,
+      noterEtat,
+      fermetureARefaire,
+      fermerAppareilManager,
+      oublierFermeture,
+    ]
   );
 
   return <Contexte.Provider value={valeur}>{children}</Contexte.Provider>;

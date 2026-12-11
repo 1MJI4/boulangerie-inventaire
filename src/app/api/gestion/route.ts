@@ -15,6 +15,7 @@
 //
 // Si `appareilManager` vaut true, pose en plus le cookie « manager » (30 jours,
 // lié à la tablette) : le gérant n'a plus à ressaisir le code sur cet appareil.
+// S'il vaut explicitement false, efface le cookie « manager » ; absent, n'y touche pas.
 //
 // GET : dit si cette tablette a l'accès gérant et s'il vient de l'appareil manager.
 // DELETE : referme l'accès gérant ET l'appareil manager de cette tablette.
@@ -75,6 +76,9 @@ export async function POST(request: Request) {
       signerJeton(jetonManager, confManager.cle),
       optionsCookie(dureeCookieSecondes(jetonManager, maintenant))
     );
+  } else if (demande.oublierAppareilManager) {
+    // « Non, une tablette du magasin » : l'appareil n'est plus celui du manager.
+    reponse.cookies.set(NOM_COOKIE_MANAGER, '', optionsCookie(0));
   }
   return reponse;
 }

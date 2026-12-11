@@ -1,16 +1,13 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useMemoireLocale } from '@/lib/memoireLocale';
 import { usePathname } from 'next/navigation';
 import { DEFINITIONS, PROFILS, estProfil, type Profil } from '@/lib/profils';
 import { estPageCliente } from '@/lib/auth/chemins';
 import { nomDeclare } from '@/lib/auth/identite';
-import { codeRequisPourProfil, doitRedemanderCode } from '@/lib/appareilManager';
+import { codeRequisPourProfil, doitRedemanderCode, etatApresCodeRetenu } from '@/lib/appareilManager';
 import { FournisseurAppareilManager, useAppareilManager } from './AppareilManager';
-
-/** Fermeture de l'appareil manager en quittant le profil : au-delà, on change de profil sans attendre. */
-const DELAI_FERMETURE_MS = 2000;
 
 type ContexteProfil = {
   profil: Profil | null;
@@ -114,13 +111,26 @@ function SelecteurProfil({
   /** L'appareil était retenu comme celui du manager et ne l'est plus : code redemandé. */
   plusReconnu?: boolean;
 }) {
-  const { etat, prenom, definirPrenom, marquerRetenu, rafraichir } = useAppareilManager();
+  const {
+    etat,
+    prenom,
+    definirPrenom,
+    marquerRetenu,
+    rafraichir,
+    noterEtat,
+    fermetureARefaire,
+    fermerAppareilManager,
+    oublierFermeture,
+  } = useAppareilManager();
   const [codeDemande, setCodeDemande] = useState<Profil | null>(plusReconnu ? 'manager' : null);
   const [code, setCode] = useState('');
   const [erreur, setErreur] = useState<string | null>(null);
   const [verification, setVerification] = useState(false);
-  // Profil touché pendant qu'on demande au serveur si cet appareil est reconnu.
+  // Profil quitté pendant la fermeture de l'appareil manager (2 s au plus).
   const [enCours, setEnCours] = useState<Profil | null>(null);
+  // Écran du code ouvert : numéro de la demande. « Valider » ou « Retour » le
+  // change, et une réponse « oui » arrivée trop tard n'a plus d'effet.
+  const demandeCode = useRef(0);
   // « Cet appareil est-il votre iPhone ou votre Mac ? » — « Non » par défaut.
   const [appareilPerso, setAppareilPerso] = useState(plusReconnu);
   const [prenomSaisi, setPrenomSaisi] = useState(prenom);
@@ -134,19 +144,11 @@ function SelecteurProfil({
     // Quitter le profil Manager referme l'accès gérant et l'appareil manager.
     // Hors réseau, on change quand même de profil : le cookie expirera.
     if (profilActuel === 'manager' && profil !== 'manager') {
-      // On attend la fin de la fermeture (2 s au plus) : un GET juste après ne doit pas la croiser.
+      // Fermeture attendue 2 s au plus, jamais annulée : sans réponse du serveur,
+      // elle est retentée et le code sera exigé pour revenir au profil Manager.
       setEnCours(profil);
-      const abandon = new AbortController();
-      const minuterie = setTimeout(() => abandon.abort(), DELAI_FERMETURE_MS);
-      try {
-        await fetch('/api/gestion', { method: 'DELETE', keepalive: true, signal: abandon.signal });
-      } catch {
-        /* hors réseau ou trop lent : le cookie expirera */
-      } finally {
-        clearTimeout(minuterie);
-      }
+      await fermerAppareilManager();
       setEnCours(null);
-      marquerRetenu(false);
       onChoisir(profil);
       return;
     }
@@ -156,22 +158,33 @@ function SelecteurProfil({
       onChoisir(profil);
       return;
     }
-    // Le serveur reconnaît peut-être cet appareil (mémoire locale effacée par Safari).
-    // Hors réseau : état inconnu, le code est demandé comme avant.
-    setEnCours(profil);
-    const frais = await rafraichir();
-    setEnCours(null);
-    if (!codeRequisPourProfil(profil, profilAcquis, frais)) {
-      marquerRetenu(true);
-      onChoisir(profil);
-      return;
-    }
+    // L'écran du code s'affiche tout de suite (aucune attente sur une tablette).
+    const numero = ++demandeCode.current;
     setCodeDemande(profil);
     setCode('');
+    // Fermeture pas encore confirmée : le code est exigé, inutile de demander.
+    if (fermetureARefaire) return;
+    // Le serveur reconnaît peut-être cet appareil (mémoire locale effacée par Safari) :
+    // si sa réponse fraîche « oui » arrive avant « Valider », on entre sans code.
+    const frais = await rafraichir();
+    if (numero !== demandeCode.current) return;
+    if (!codeRequisPourProfil(profil, profilAcquis, frais, fermetureARefaire)) {
+      demandeCode.current++;
+      marquerRetenu(true);
+      setCodeDemande(null);
+      onChoisir(profil);
+    }
+  };
+
+  const retour = () => {
+    demandeCode.current++;
+    setCodeDemande(null);
   };
 
   const verifier = async () => {
     if (!codeDemande || !code.trim() || prenomManquant || verification) return;
+    // L'utilisateur a validé : une réponse « oui » arrivée après n'a plus d'effet.
+    demandeCode.current++;
     setVerification(true);
     setErreur(null);
     try {
@@ -185,13 +198,18 @@ function SelecteurProfil({
         setErreur(donnees.erreur ?? 'Code incorrect.');
         return;
       }
+      // Le POST vient de poser (ou d'effacer) le cookie manager : plus rien à refermer.
+      oublierFermeture();
       // La réponse fait foi : le serveur peut refuser de retenir l'appareil.
       let retenu = donnees.appareilManager === true;
       if (retenu) {
         definirPrenom(nomDeclare(prenomSaisi));
-        // Cookie refusé par le navigateur : on ne le croit pas retenu (sinon la
-        // fenêtre « plus reconnu » reviendrait aussitôt).
-        if ((await rafraichir()) === 'non') retenu = false;
+        // Cookie refusé par le navigateur (« non ») : on ne le croit pas retenu,
+        // sinon la fenêtre « plus reconnu » reviendrait aussitôt. GET sans réponse :
+        // on se fie au POST, la fenêtre se ferme (le toucher a un effet visible).
+        const etatFinal = etatApresCodeRetenu(await rafraichir());
+        noterEtat(etatFinal);
+        retenu = etatFinal === 'oui';
       }
       marquerRetenu(retenu);
       onChoisir(codeDemande);
@@ -289,7 +307,7 @@ function SelecteurProfil({
               </button>
               <button
                 type="button"
-                onClick={() => setCodeDemande(null)}
+                onClick={retour}
                 className="inline-flex min-h-11 items-center rounded-xl border border-transparent bg-segment-fond px-4 text-sm text-ink hover:bg-surface-2"
               >
                 Retour
@@ -338,7 +356,7 @@ function SelecteurProfil({
                       </span>
                       {verifie ? (
                         <span className="shrink-0 text-xs text-ink-2">Vérification…</span>
-                      ) : codeRequisPourProfil(p, profilAcquis, etat) ? (
+                      ) : codeRequisPourProfil(p, profilAcquis, etat, fermetureARefaire) ? (
                         <span className="shrink-0 text-xs text-ink-3">code requis</span>
                       ) : null}
                     </button>

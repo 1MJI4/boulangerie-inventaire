@@ -13,7 +13,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAppareilManager } from '@/components/AppareilManager';
-import { affichageAccesGerant, prenomNettoye, signatureAccord } from '@/lib/appareilManager';
+import {
+  affichageAccesGerant,
+  interrogerPourAccord,
+  prenomNettoye,
+  signatureAccord,
+  type EtatAppareilManager,
+} from '@/lib/appareilManager';
 import { Signalement } from '@/components/signalement';
 import type { Echec } from '@/domaine/resultat';
 import { echecReseau, lireReponse } from './modele';
@@ -49,13 +55,32 @@ export function AccesGerant({
 
   // Appareil manager sans code (11/12/2026) : sur l'iPhone ou le Mac du manager,
   // le serveur reconnaît déjà l'appareil, l'accord est donné sans rien demander.
-  const { etat, prenom, definirPrenom } = useAppareilManager();
-  const signature = etat === 'oui' ? signatureAccord(prenom) : '';
+  // Seulement sur une réponse FRAÎCHE du serveur, demandée à l'ouverture : un
+  // « oui » gardé en mémoire peut être périmé (Manager fermé ailleurs, code changé).
+  const { etat, prenom, definirPrenom, rafraichir } = useAppareilManager();
+  // Décidé une fois, à l'ouverture : tablette de vendeur (« non »), aucun appel.
+  const [interroger] = useState(() => interrogerPourAccord(etat));
+  const [frais, setFrais] = useState<EtatAppareilManager | null>(null);
+  const signature = frais === 'oui' ? signatureAccord(prenom) : '';
   const dejaAccorde = useRef(false);
   const [delaiPasse, setDelaiPasse] = useState(false);
-  const affichage = affichageAccesGerant(etat, prenom, delaiPasse);
+  const affichage = affichageAccesGerant(interroger ? etat : 'non', frais, prenom, delaiPasse);
   // Appareil reconnu mais prénom effacé : on le redemande une fois, sans code.
   const prenomPropre = prenomNettoye(nom);
+
+  // Un GET par ouverture de la fenêtre d'accord.
+  useEffect(() => {
+    if (!interroger) return;
+    let actif = true;
+    void rafraichir().then((reponse) => {
+      if (actif) setFrais(reponse);
+    });
+    const minuterie = setTimeout(() => setDelaiPasse(true), ATTENTE_RECONNAISSANCE_MS);
+    return () => {
+      actif = false;
+      clearTimeout(minuterie);
+    };
+  }, [interroger, rafraichir]);
 
   useEffect(() => {
     if (!signature || dejaAccorde.current) return;
@@ -63,13 +88,8 @@ export function AccesGerant({
     onAccorde(signature);
   }, [signature, onAccorde]);
 
-  useEffect(() => {
-    if (etat !== 'inconnu') return;
-    const minuterie = setTimeout(() => setDelaiPasse(true), ATTENTE_RECONNAISSANCE_MS);
-    return () => clearTimeout(minuterie);
-  }, [etat]);
-
   const valider = async () => {
+    if (dejaAccorde.current) return;
     setEnvoi(true);
     setRefus(null);
     try {
@@ -85,6 +105,9 @@ export function AccesGerant({
         setCode('');
         return;
       }
+      // L'accord sans code a pu passer pendant l'envoi : un seul accord par ouverture.
+      if (dejaAccorde.current) return;
+      dejaAccorde.current = true;
       onAccorde(nom.trim() || 'Gérant');
     } catch {
       const e = echecReseau();
