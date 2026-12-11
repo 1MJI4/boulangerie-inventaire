@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAppareilManager } from '@/components/AppareilManager';
-import { signatureAccord } from '@/lib/appareilManager';
+import { affichageAccesGerant, prenomNettoye, signatureAccord } from '@/lib/appareilManager';
 import { Signalement } from '@/components/signalement';
 import type { Echec } from '@/domaine/resultat';
 import { echecReseau, lireReponse } from './modele';
@@ -49,10 +49,13 @@ export function AccesGerant({
 
   // Appareil manager sans code (11/12/2026) : sur l'iPhone ou le Mac du manager,
   // le serveur reconnaît déjà l'appareil, l'accord est donné sans rien demander.
-  const { etat, prenom } = useAppareilManager();
+  const { etat, prenom, definirPrenom } = useAppareilManager();
   const signature = etat === 'oui' ? signatureAccord(prenom) : '';
   const dejaAccorde = useRef(false);
   const [delaiPasse, setDelaiPasse] = useState(false);
+  const affichage = affichageAccesGerant(etat, prenom, delaiPasse);
+  // Appareil reconnu mais prénom effacé : on le redemande une fois, sans code.
+  const prenomPropre = prenomNettoye(nom);
 
   useEffect(() => {
     if (!signature || dejaAccorde.current) return;
@@ -93,12 +96,65 @@ export function AccesGerant({
 
   const sortie = refus ? sortieDe(refus) : null;
 
-  if (signature) return null;
-  if (etat === 'inconnu' && !delaiPasse) {
+  const boutonAnnuler = sansAnnuler ? null : (
+    <button
+      type="button"
+      onClick={onAnnuler}
+      className="min-h-12 rounded-2xl border border-transparent bg-segment-fond px-5 text-base text-ink-2"
+    >
+      Annuler
+    </button>
+  );
+
+  // Une seule fois par ouverture : le prénom retenu ne relance pas un second accord.
+  const autoriserPrenom = () => {
+    if (!prenomPropre || dejaAccorde.current) return;
+    dejaAccorde.current = true;
+    definirPrenom(prenomPropre);
+    onAccorde(signatureAccord(prenomPropre));
+  };
+
+  if (affichage === 'accord-direct') return null;
+  if (affichage === 'verification') {
     return (
-      <p className="rounded-2xl bg-accent-doux/40 p-4 text-base text-ink-2" role="status">
-        Vérification…
-      </p>
+      <div className="rounded-2xl bg-accent-doux/40 p-4">
+        <p className="text-base text-ink-2" role="status">
+          Vérification…
+        </p>
+        {boutonAnnuler ? <div className="mt-3 flex flex-wrap gap-2">{boutonAnnuler}</div> : null}
+      </div>
+    );
+  }
+  if (affichage === 'prenom-seul') {
+    return (
+      <div className="rounded-2xl border-2 border-transparent bg-accent-doux/40 p-4" role="group" aria-label="Accord du manager">
+        <p className="text-base font-semibold text-ink">Accord du manager</p>
+        <p className="mb-1 text-sm text-ink-2">{raison}</p>
+        <p className="mb-3 text-sm text-ink-2">Cet appareil est reconnu. Écrivez votre prénom une fois, il sera retenu.</p>
+        <label className="block">
+          <span className="mb-1 block text-sm text-ink-2">Qui autorise ?</span>
+          <input
+            value={nom}
+            onChange={(e) => setNom(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && autoriserPrenom()}
+            placeholder="Votre prénom"
+            autoComplete="off"
+            className={CHAMP}
+          />
+        </label>
+        {prenomPropre ? null : <p className="mt-2 text-sm text-ink-2">Écrivez votre prénom.</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!prenomPropre}
+            onClick={autoriserPrenom}
+            className="min-h-12 rounded-2xl bg-accent px-5 text-base font-semibold text-white disabled:opacity-60"
+          >
+            Autoriser
+          </button>
+          {boutonAnnuler}
+        </div>
+      </div>
     );
   }
 
@@ -156,15 +212,7 @@ export function AccesGerant({
         >
           {envoi ? 'Vérification…' : 'Autoriser'}
         </button>
-        {sansAnnuler ? null : (
-          <button
-            type="button"
-            onClick={onAnnuler}
-            className="min-h-12 rounded-2xl border border-transparent bg-segment-fond px-5 text-base text-ink-2"
-          >
-            Annuler
-          </button>
-        )}
+        {boutonAnnuler}
       </div>
     </div>
   );

@@ -6,7 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { codeRequisPourProfil, doitRedemanderCode, etatApresReponse, signatureAccord } from './appareilManager.ts';
+import {
+  affichageAccesGerant,
+  codeRequisPourProfil,
+  doitRedemanderCode,
+  etatApresReponse,
+  signatureAccord,
+} from './appareilManager.ts';
 import { nomDeclare } from './auth/identite.ts';
 
 test('codeRequisPourProfil : le code reste demandé tant que l’appareil n’est pas reconnu', () => {
@@ -51,4 +57,26 @@ test('etatApresReponse : un serveur injoignable ne fait pas oublier « non »', 
   assert.equal(etatApresReponse('inconnu', 'inconnu'), 'inconnu');
   assert.equal(etatApresReponse('non', 'oui'), 'oui');
   assert.equal(etatApresReponse('oui', 'non'), 'non');
+});
+
+test('affichageAccesGerant : appareil reconnu avec prénom, accord direct', () => {
+  assert.equal(affichageAccesGerant('oui', 'Karim', false), 'accord-direct');
+  assert.equal(affichageAccesGerant('oui', 'Karim', true), 'accord-direct');
+});
+
+test('affichageAccesGerant : appareil reconnu sans prénom (mémoire effacée), prénom seul', () => {
+  assert.equal(affichageAccesGerant('oui', '', false), 'prenom-seul');
+  assert.equal(affichageAccesGerant('oui', '   ', true), 'prenom-seul');
+  assert.equal(affichageAccesGerant('oui', '!!', true), 'prenom-seul');
+});
+
+test('affichageAccesGerant : vérification 3 s au plus, puis formulaire habituel', () => {
+  assert.equal(affichageAccesGerant('inconnu', '', false), 'verification');
+  assert.equal(affichageAccesGerant('inconnu', 'Karim', false), 'verification');
+  assert.equal(affichageAccesGerant('inconnu', '', true), 'formulaire');
+});
+
+test('affichageAccesGerant : tablette de vendeur, formulaire tout de suite', () => {
+  assert.equal(affichageAccesGerant('non', '', false), 'formulaire');
+  assert.equal(affichageAccesGerant('non', 'Karim', false), 'formulaire');
 });

@@ -33,9 +33,14 @@ export function codeRequisPourProfil(
   return true;
 }
 
+/** Prénom tel qu'il sera retenu : nettoyé, 20 caractères au plus ; '' s'il ne reste rien. */
+export function prenomNettoye(prenom: string): string {
+  return nomDeclare(prenom, LONGUEUR_MAX_PRENOM);
+}
+
 /** « Karim - appareil manager » ; '' sans prénom. Survit intacte à `nomDeclare`. */
 export function signatureAccord(prenom: string): string {
-  const propre = nomDeclare(prenom, LONGUEUR_MAX_PRENOM);
+  const propre = prenomNettoye(prenom);
   return propre ? `${propre}${SUFFIXE_SIGNATURE}` : '';
 }
 
@@ -63,4 +68,23 @@ export function etatApresReponse(
 ): EtatAppareilManager {
   if (frais === 'inconnu' && precedent === 'non') return 'non';
   return frais;
+}
+
+/** Ce que montre la fenêtre d'accord du manager. */
+export type AffichageAccesGerant = 'accord-direct' | 'prenom-seul' | 'verification' | 'formulaire';
+
+/**
+ * Quelle fenêtre d'accord afficher. Appareil reconnu : accord direct si le prénom
+ * est retenu, sinon le prénom seul (Safari a pu effacer la mémoire locale). Le
+ * serveur n'a pas encore répondu : « Vérification… » 3 s au plus (`delaiPasse`),
+ * puis le formulaire habituel (hors réseau). Autrement, le formulaire tout de suite.
+ */
+export function affichageAccesGerant(
+  etat: EtatAppareilManager,
+  prenom: string,
+  delaiPasse: boolean
+): AffichageAccesGerant {
+  if (etat === 'oui') return signatureAccord(prenom) ? 'accord-direct' : 'prenom-seul';
+  if (etat === 'inconnu' && !delaiPasse) return 'verification';
+  return 'formulaire';
 }
