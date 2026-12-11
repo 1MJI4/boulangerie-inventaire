@@ -4,12 +4,15 @@
 // Propriétaire : agent `securite`. Fonctions pures : la clé et l'heure sont
 // passées en paramètre, rien n'est lu dans l'environnement ici.
 //
-// Deux jetons, deux cookies :
+// Trois jetons, trois cookies :
 //   - `tablette` : posé UNE fois, à l'installation de la tablette (code de
 //     tablette). Longue durée, prolongé à l'usage : une tablette qui sert tous
 //     les jours ne redemande jamais rien.
 //   - `gerant`   : posé quand le gérant tape son code. Courte durée, prolongé
 //     tant qu'il travaille, lié à la tablette qui l'a obtenu.
+//   - `manager`  : posé sur l'appareil personnel du manager, une fois le code
+//     gérant tapé. Longue durée (30 jours sans servir), jamais de maximum ;
+//     signé avec CODE_GESTION, donc changer ce code le ferme partout.
 //
 // Format : base64url(JSON du jeton) + "." + base64url(HMAC du premier bloc)
 //
@@ -19,7 +22,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-export type TypeJeton = 'tablette' | 'gerant';
+export type TypeJeton = 'tablette' | 'gerant' | 'manager';
 
 /** Longueur minimale de SESSION_SECRET : en dessous, on refuse de signer. */
 export const LONGUEUR_MIN_SECRET = 32;
@@ -57,6 +60,13 @@ export const DUREES: Record<
     maxMs: 8 * 60 * 60 * 1000,
     rafraichissementMs: 60 * 1000,
   },
+  // Appareil personnel du manager : 30 jours sans servir → le code est redemandé.
+  // Aucune durée maximale : un appareil utilisé ne se déconnecte pas de lui-même.
+  manager: {
+    inactiviteMs: 30 * JOUR_MS,
+    maxMs: Number.POSITIVE_INFINITY,
+    rafraichissementMs: JOUR_MS,
+  },
 };
 
 /** Tolérance d'horloge entre instances serveur. */
@@ -83,7 +93,7 @@ export function cleDeSignature(
   code: string | null | undefined
 ): Buffer | null {
   if (typeof secret !== 'string' || secret.length < LONGUEUR_MIN_SECRET) return null;
-  const minimum = type === 'gerant' ? LONGUEUR_MIN_CODE_GESTION : LONGUEUR_MIN_CODE;
+  const minimum = type === 'tablette' ? LONGUEUR_MIN_CODE : LONGUEUR_MIN_CODE_GESTION;
   if (typeof code !== 'string' || code.length < minimum) return null;
   return createHmac('sha256', secret).update(`pp-${type}-v2\u0000${code}`, 'utf8').digest();
 }

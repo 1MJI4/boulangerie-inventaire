@@ -6,7 +6,8 @@
 //
 //   SESSION_SECRET  ≥ 32 caractères — clé de signature des cookies
 //   CODE_TABLETTE   ≥ 8 caractères  — tapé une fois à l'installation d'une tablette
-//   CODE_GESTION    ≥ 6 caractères  — demandé pour changer prix, produits, gâteaux
+//   CODE_GESTION    ≥ 6 caractères  — demandé pour changer prix, produits, gâteaux ;
+//                     signe aussi le jeton « manager » (appareil du manager)
 //
 // Un réglage absent ou trop court ne fait jamais « ouvrir par défaut » : l'accès
 // concerné est refusé avec ERR_CONFIGURATION_SERVEUR et une référence courte.
@@ -15,12 +16,14 @@ import { cleDeSignature, LONGUEUR_MIN_CODE, LONGUEUR_MIN_CODE_GESTION, LONGUEUR_
 
 export const NOM_COOKIE_TABLETTE = 'pp_tablette';
 export const NOM_COOKIE_GERANT = 'pp_gerant';
+export const NOM_COOKIE_MANAGER = 'pp_manager';
 
 /** Références citées à l'écran (« prévenez le gérant en citant … »). */
 export const REFERENCES_CONFIGURATION = {
   secret: 'CONF-SESSION',
   tablette: 'CONF-TABLETTE',
   gerant: 'CONF-GESTION',
+  manager: 'CONF-GESTION',
 } as const;
 
 export type Configuration =
@@ -30,6 +33,7 @@ export type Configuration =
 const VARIABLE_CODE: Record<TypeJeton, string> = {
   tablette: 'CODE_TABLETTE',
   gerant: 'CODE_GESTION',
+  manager: 'CODE_GESTION',
 };
 
 /** Clé de signature et code attendu pour un type d'accès, ou la référence du réglage fautif. */
@@ -39,7 +43,7 @@ export function lireConfiguration(type: TypeJeton): Configuration {
     return { ok: false, reference: REFERENCES_CONFIGURATION.secret };
   }
   const code = process.env[VARIABLE_CODE[type]];
-  const minimum = type === 'gerant' ? LONGUEUR_MIN_CODE_GESTION : LONGUEUR_MIN_CODE;
+  const minimum = type === 'tablette' ? LONGUEUR_MIN_CODE : LONGUEUR_MIN_CODE_GESTION;
   if (typeof code !== 'string' || code.length < minimum) {
     return { ok: false, reference: REFERENCES_CONFIGURATION[type] };
   }
