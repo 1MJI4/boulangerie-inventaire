@@ -155,6 +155,12 @@ test('jeton manager : pas de durée maximale tant qu’il sert', () => {
   assert.ok(verifierJeton(signerJeton(prolonge, cle), cle, 'manager', t0 + 401 * JOUR));
 });
 
+test('jeton manager : le cookie prolongé dure 30 jours', () => {
+  const t = 1_800_000_000_000 + 400 * JOUR;
+  const prolonge = prolonger(creerJeton('manager', 'appareil-test-01', 1_800_000_000_000), t);
+  assert.equal(dureeCookieSecondes(prolonge, t), 30 * 86400);
+});
+
 test('jeton manager : changer le code gérant l’invalide', () => {
   const avant = cleDeSignature('manager', SECRET, CODE_G)!;
   const apres = cleDeSignature('manager', SECRET, 'nouveau-code-99')!;

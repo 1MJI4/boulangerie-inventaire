@@ -14,7 +14,7 @@
 import type { Echec } from '../../domaine/resultat.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { corpsClient } from '../erreurBase.ts';
-import { NOM_COOKIE_GERANT, NOM_COOKIE_TABLETTE, lireConfiguration } from './config.ts';
+import { NOM_COOKIE_GERANT, NOM_COOKIE_MANAGER, NOM_COOKIE_TABLETTE, lireConfiguration } from './config.ts';
 import { LIBELLE_ROLE, type Role } from './roles.ts';
 import { verifierJeton, type Jeton } from './session.ts';
 
@@ -57,19 +57,46 @@ function refus(statut: 401 | 403 | 503, echec: Echec): Garde {
   return { ok: false, statut, echec, reponse: reponseEchec(echec, statut) };
 }
 
-/** Jeton gérant valide ET obtenu sur cette même tablette. */
-export function gerantActif(requete: Request, tablette: Jeton, maintenant = Date.now()): boolean {
+export type SourceAccesGerant = 'code' | 'appareil-manager';
+
+/**
+ * D'où vient l'accès gérant : cookie `pp_manager` (appareil du manager) vérifié
+ * d'abord, puis `pp_gerant` (code saisi). Chacun doit avoir été obtenu sur cette
+ * même tablette. `null` si aucun n'est valide.
+ */
+export function sourceAccesGerant(
+  requete: Request,
+  tablette: Jeton,
+  maintenant = Date.now()
+): SourceAccesGerant | null {
+  const confManager = lireConfiguration('manager');
+  if (confManager.ok) {
+    const m = verifierJeton(lireCookie(requete, NOM_COOKIE_MANAGER), confManager.cle, 'manager', maintenant);
+    if (m !== null && m.appareil === tablette.appareil) return 'appareil-manager';
+  }
   const conf = lireConfiguration('gerant');
-  if (!conf.ok) return false;
-  const jeton = verifierJeton(lireCookie(requete, NOM_COOKIE_GERANT), conf.cle, 'gerant', maintenant);
-  return jeton !== null && jeton.appareil === tablette.appareil;
+  if (conf.ok) {
+    const g = verifierJeton(lireCookie(requete, NOM_COOKIE_GERANT), conf.cle, 'gerant', maintenant);
+    if (g !== null && g.appareil === tablette.appareil) return 'code';
+  }
+  return null;
+}
+
+/** Cette tablette est l'appareil du manager (jeton valide, même tablette). */
+export function appareilManagerActif(requete: Request, tablette: Jeton, maintenant = Date.now()): boolean {
+  return sourceAccesGerant(requete, tablette, maintenant) === 'appareil-manager';
+}
+
+/** Accès gérant valide, par le code ou par l'appareil manager. */
+export function gerantActif(requete: Request, tablette: Jeton, maintenant = Date.now()): boolean {
+  return sourceAccesGerant(requete, tablette, maintenant) !== null;
 }
 
 /**
  * Exige une tablette installée et, pour `gerant`, un accès gérant ouvert.
  * - réglage serveur absent ou trop court → 503 ERR_CONFIGURATION_SERVEUR
  * - tablette non installée / cookie expiré  → 401 ERR_SESSION_EXPIREE
- * - code gérant pas saisi (ou expiré)       → 403 ERR_DROIT_INSUFFISANT
+ * - code gérant pas saisi (ou expiré), ni appareil manager → 403 ERR_DROIT_INSUFFISANT
  */
 export function exigerRole(
   requete: Request,

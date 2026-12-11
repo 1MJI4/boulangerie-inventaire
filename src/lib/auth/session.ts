@@ -169,7 +169,7 @@ export function doitRafraichir(jeton: Jeton, maintenant: number): boolean {
   return maintenant - jeton.activeA >= DUREES[jeton.t].rafraichissementMs;
 }
 
-/** Le même jeton, prolongé. La durée maximale, elle, ne bouge pas. */
+/** Le même jeton, prolongé. La durée maximale, elle, ne bouge pas (le jeton manager n'en a pas). */
 export function prolonger(jeton: Jeton, maintenant: number): Jeton {
   return { ...jeton, activeA: maintenant };
 }
