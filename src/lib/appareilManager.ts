@@ -51,3 +51,16 @@ export function doitRedemanderCode(
 ): boolean {
   return profil === 'manager' && retenuIci && etat === 'non';
 }
+
+/**
+ * Nouvel état retenu après une réponse du serveur. Une fois l'appareil dit
+ * « non » (fenêtre « plus reconnu » ouverte), un serveur injoignable ne remet
+ * pas « inconnu » : on garde le dernier état connu, la fenêtre reste affichée.
+ */
+export function etatApresReponse(
+  precedent: EtatAppareilManager,
+  frais: EtatAppareilManager
+): EtatAppareilManager {
+  if (frais === 'inconnu' && precedent === 'non') return 'non';
+  return frais;
+}

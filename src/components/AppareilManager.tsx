@@ -12,7 +12,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useMemoireLocale } from '@/lib/memoireLocale';
-import type { EtatAppareilManager } from '@/lib/appareilManager';
+import { etatApresReponse, type EtatAppareilManager } from '@/lib/appareilManager';
+import { nomDeclare } from '@/lib/auth/identite';
 import type { Profil } from '@/lib/profils';
 
 /** Au-delà, la réponse du serveur est tenue pour inconnue. */
@@ -38,6 +39,16 @@ const Contexte = createContext<ContexteAppareilManager>({
 });
 
 export const useAppareilManager = () => useContext(Contexte);
+
+/**
+ * Prénom à présélectionner (toujours modifiable d'un toucher) : celui du manager,
+ * seulement sur son appareil reconnu. Ailleurs '' : sur une tablette partagée, un
+ * prénom n'est jamais présélectionné (décision du propriétaire, 14/11/2026).
+ */
+export function usePrenomPreselectionne(): string {
+  const { etat, prenom } = useAppareilManager();
+  return etat === 'oui' ? nomDeclare(prenom) : '';
+}
 
 export function FournisseurAppareilManager({
   profil,
@@ -69,7 +80,7 @@ export function FournisseurAppareilManager({
     } finally {
       clearTimeout(minuterie);
     }
-    if (numero === derniere.current) setEtatServeur(frais);
+    if (numero === derniere.current) setEtatServeur((avant) => etatApresReponse(avant, frais));
     return frais;
   }, []);
 

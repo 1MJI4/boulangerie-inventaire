@@ -41,6 +41,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { Bouton, Carte, Chargement, Entete } from '@/components/ui';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { useEquipe } from '@/lib/vendeurs';
 import { NOM_CLIENT_WHATSAPP, surLesGateaux, type Commande, type ModePaiement, type Origine } from '@/lib/commandes';
 import type { OptionsGateau } from '@/lib/gateaux';
@@ -303,7 +304,11 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const router = useRouter();
   // Propriétaire, 14/11/2026 : le prénom se choisit à CHAQUE commande, au-dessus
   // de « Valider », jamais présélectionné ni retenu (voir src/lib/vendeurs.ts).
-  const { vendeur, prete, equipe, definirVendeur, ajouter } = useEquipe();
+  const { vendeur: vendeurChoisi, prete, equipe, definirVendeur, ajouter } = useEquipe();
+  // Exception (11/12/2026) : pour un BROUILLON WhatsApp pris sur l'appareil du manager, son prénom
+  // est présélectionné (modifiable d'un toucher). Commande ordinaire : jamais.
+  const prenomManager = usePrenomPreselectionne();
+  const vendeur = vendeurChoisi ?? (brouillon && prenomManager ? prenomManager : null);
   const blocVendeur = useRef<HTMLDivElement>(null);
   const modification = commande !== undefined;
 

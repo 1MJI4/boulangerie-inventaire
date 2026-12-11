@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { codeRequisPourProfil, doitRedemanderCode, signatureAccord } from './appareilManager.ts';
+import { codeRequisPourProfil, doitRedemanderCode, etatApresReponse, signatureAccord } from './appareilManager.ts';
 import { nomDeclare } from './auth/identite.ts';
 
 test('codeRequisPourProfil : le code reste demandé tant que l’appareil n’est pas reconnu', () => {
@@ -43,4 +43,12 @@ test('doitRedemanderCode : seulement un manager retenu ici que le serveur ne rec
   assert.equal(doitRedemanderCode('manager', false, 'non'), false);
   assert.equal(doitRedemanderCode('vendeur', true, 'non'), false);
   assert.equal(doitRedemanderCode(null, true, 'non'), false);
+});
+
+test('etatApresReponse : un serveur injoignable ne fait pas oublier « non »', () => {
+  assert.equal(etatApresReponse('non', 'inconnu'), 'non');
+  assert.equal(etatApresReponse('oui', 'inconnu'), 'inconnu');
+  assert.equal(etatApresReponse('inconnu', 'inconnu'), 'inconnu');
+  assert.equal(etatApresReponse('non', 'oui'), 'oui');
+  assert.equal(etatApresReponse('oui', 'non'), 'non');
 });

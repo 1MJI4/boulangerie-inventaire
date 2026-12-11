@@ -9,6 +9,9 @@ import { nomDeclare } from '@/lib/auth/identite';
 import { codeRequisPourProfil, doitRedemanderCode } from '@/lib/appareilManager';
 import { FournisseurAppareilManager, useAppareilManager } from './AppareilManager';
 
+/** Fermeture de l'appareil manager en quittant le profil : au-delà, on change de profil sans attendre. */
+const DELAI_FERMETURE_MS = 2000;
+
 type ContexteProfil = {
   profil: Profil | null;
   prete: boolean;
@@ -131,7 +134,18 @@ function SelecteurProfil({
     // Quitter le profil Manager referme l'accès gérant et l'appareil manager.
     // Hors réseau, on change quand même de profil : le cookie expirera.
     if (profilActuel === 'manager' && profil !== 'manager') {
-      void fetch('/api/gestion', { method: 'DELETE', keepalive: true }).catch(() => {});
+      // On attend la fin de la fermeture (2 s au plus) : un GET juste après ne doit pas la croiser.
+      setEnCours(profil);
+      const abandon = new AbortController();
+      const minuterie = setTimeout(() => abandon.abort(), DELAI_FERMETURE_MS);
+      try {
+        await fetch('/api/gestion', { method: 'DELETE', keepalive: true, signal: abandon.signal });
+      } catch {
+        /* hors réseau ou trop lent : le cookie expirera */
+      } finally {
+        clearTimeout(minuterie);
+      }
+      setEnCours(null);
       marquerRetenu(false);
       onChoisir(profil);
       return;

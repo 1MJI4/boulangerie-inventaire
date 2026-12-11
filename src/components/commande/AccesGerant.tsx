@@ -11,11 +11,16 @@
 // Le nom saisi est une identité DÉCLARÉE (pas de compte individuel, décision
 // du 15/10/2026), tracée avec l'heure du serveur.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAppareilManager } from '@/components/AppareilManager';
+import { signatureAccord } from '@/lib/appareilManager';
 import { Signalement } from '@/components/signalement';
 import type { Echec } from '@/domaine/resultat';
 import { echecReseau, lireReponse } from './modele';
 import { sortieDe } from './sorties';
+
+/** Réponse du serveur attendue au plus ce temps, puis le formulaire habituel (hors réseau). */
+const ATTENTE_RECONNAISSANCE_MS = 3000;
 
 const CHAMP =
   'min-h-12 w-full rounded-2xl border-2 border-transparent bg-segment-fond px-3 text-lg text-ink placeholder:text-ink-3';
@@ -41,6 +46,25 @@ export function AccesGerant({
   const [code, setCode] = useState('');
   const [refus, setRefus] = useState<Echec | null>(null);
   const [envoi, setEnvoi] = useState(false);
+
+  // Appareil manager sans code (11/12/2026) : sur l'iPhone ou le Mac du manager,
+  // le serveur reconnaît déjà l'appareil, l'accord est donné sans rien demander.
+  const { etat, prenom } = useAppareilManager();
+  const signature = etat === 'oui' ? signatureAccord(prenom) : '';
+  const dejaAccorde = useRef(false);
+  const [delaiPasse, setDelaiPasse] = useState(false);
+
+  useEffect(() => {
+    if (!signature || dejaAccorde.current) return;
+    dejaAccorde.current = true;
+    onAccorde(signature);
+  }, [signature, onAccorde]);
+
+  useEffect(() => {
+    if (etat !== 'inconnu') return;
+    const minuterie = setTimeout(() => setDelaiPasse(true), ATTENTE_RECONNAISSANCE_MS);
+    return () => clearTimeout(minuterie);
+  }, [etat]);
 
   const valider = async () => {
     setEnvoi(true);
@@ -68,6 +92,15 @@ export function AccesGerant({
   };
 
   const sortie = refus ? sortieDe(refus) : null;
+
+  if (signature) return null;
+  if (etat === 'inconnu' && !delaiPasse) {
+    return (
+      <p className="rounded-2xl bg-accent-doux/40 p-4 text-base text-ink-2" role="status">
+        Vérification…
+      </p>
+    );
+  }
 
   return (
     <div className="rounded-2xl border-2 border-transparent bg-accent-doux/40 p-4" role="group" aria-label="Accord du manager">

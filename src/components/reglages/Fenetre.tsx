@@ -155,7 +155,8 @@ export function ChoixOuiNon({ libelle, valeur, onChange }: { libelle: string; va
 
 /**
  * Le prénom du manager qui enregistre : demandé à CHAQUE enregistrement, jamais
- * présélectionné ni retenu (la tablette est partagée). Même champ que « Qui autorise ? ».
+ * présélectionné ni retenu (la tablette est partagée) — sauf sur l'appareil manager
+ * reconnu, où l'écran appelant le présélectionne (modifiable). Même champ que « Qui autorise ? ».
  */
 export function ChampPar({ valeur, onChange, enErreur = false }: { valeur: string; onChange: (v: string) => void; enErreur?: boolean }) {
   return (
