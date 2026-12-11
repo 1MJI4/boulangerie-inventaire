@@ -324,6 +324,15 @@ L'application **ne se modifie jamais seule** : le rapport propose, le manager ou
 
 Chaque étape est livrable et utile seule.
 
+**Chantier à part, demandé par le propriétaire (12/12/2026) : perfectionner les écrans.**
+Analyser les écrans avec le skill `impeccable`, puis les perfectionner **sans modifier
+l'agencement** (mêmes blocs, mêmes emplacements) : libellés, consignes, hiérarchie, états,
+retours au geste. Premier écran, cité par le propriétaire : sur les brouillons, « Paiement
+reçu » (passer d'un brouillon à une vraie commande) — **on ne comprend pas qu'il faut écrire
+son prénom**. Ce chantier n'est pas une étape de l'assistant : il se mène indépendamment, écran
+par écran, en commençant par les brouillons. Aucune règle métier ne change ; les textes exacts
+du gérant (LOI 5) et les messages imposés par `CLAUDE.md` restent à la lettre.
+
 ## 10. Contraintes du projet à respecter
 
 - LOI 1 (prix du catalogue, centimes, versions), LOI 5 (libellés), LOI 6/7 (régimes, minimums
