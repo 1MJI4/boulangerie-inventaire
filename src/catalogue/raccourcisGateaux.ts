@@ -24,11 +24,24 @@ export type RaccourciGateau =
       cle: string;
       libelle: string;
       type: 'comptoir';
+      /**
+       * Goût posé sur le gâteau quand on touche une taille (bûches, 12/12/2026).
+       * Avec un goût, la tuile s'affiche dans le rayon de SES produits.
+       */
+      gout?: string;
       /** `libelle` : texte du bouton (le parfum) quand la taille ne suffit pas à choisir ; absent → « 6P ». */
       tailles: readonly { parts: number; comptoir: string; libelle?: string }[];
     };
 
 const BAVAROIS = 'gateaux-sur-commande/bavarois';
+
+const TAILLES_BUCHE = [
+  { parts: 1, comptoir: 'special-fin-dannee/buchette', libelle: 'Indiv.' },
+  { parts: 4, comptoir: 'special-fin-dannee/buches-4p' },
+  { parts: 6, comptoir: 'special-fin-dannee/buches-6p' },
+  { parts: 8, comptoir: 'special-fin-dannee/buches-8p' },
+  { parts: 10, comptoir: 'special-fin-dannee/buches-10p' },
+] as const;
 
 export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
   { cle: 'fraisier', libelle: 'Fraisier', type: 'surCommande', surCommande: BAVAROIS, gout: 'Fraisier' },
@@ -111,4 +124,18 @@ export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
     type: 'comptoir',
     tailles: [{ parts: 4, comptoir: 'gateaux-et-tartes/trompe-loeil-xxl-4p' }],
   },
+  // Bûches de fin d'année (propriétaire, 12/12/2026) : une tuile par bûche, avec
+  // l'individuelle (Bûchette) et les tailles du tarif. Libellés de tuile : ceux du
+  // propriétaire ; `gout` : le mot de goutsSurCommande.ts (GOUTS_BUCHES_EN_TETE).
+  { cle: 'buche-passion-exotique', libelle: 'Bûche passion exotique', type: 'comptoir', gout: 'Passion exotique', tailles: TAILLES_BUCHE },
+  { cle: 'buche-framboise', libelle: 'Bûche framboise', type: 'comptoir', gout: 'Framboise', tailles: TAILLES_BUCHE },
+  { cle: 'buche-beurre-moka', libelle: 'Bûche beurre moka', type: 'comptoir', gout: 'Crème au beurre moka', tailles: TAILLES_BUCHE },
+  { cle: 'buche-beurre-choco', libelle: 'Bûche beurre choco', type: 'comptoir', gout: 'Crème au beurre chocolat', tailles: TAILLES_BUCHE },
+  { cle: 'buche-mousse-chocolat', libelle: 'Bûche mousse chocolat', type: 'comptoir', gout: 'Mousse au chocolat', tailles: TAILLES_BUCHE },
+  { cle: 'buche-creme-fruitee', libelle: 'Bûche crème fruitée', type: 'comptoir', gout: 'Crème fruitée', tailles: TAILLES_BUCHE },
+  { cle: 'buche-speculos', libelle: 'Bûche spéculos', type: 'comptoir', gout: 'Chocolat blanc spéculos', tailles: TAILLES_BUCHE },
+  { cle: 'buche-pistache', libelle: 'Bûche pistache', type: 'comptoir', gout: 'Pistache', tailles: TAILLES_BUCHE },
+  { cle: 'buche-citron', libelle: 'Bûche citron', type: 'comptoir', gout: 'Citron', tailles: TAILLES_BUCHE },
+  { cle: 'buche-matadi-chocolat', libelle: 'Bûche Matadi chocolat', type: 'comptoir', gout: 'Matadi', tailles: TAILLES_BUCHE },
+  { cle: 'buche-3-chocolats', libelle: 'Bûche 3 chocolats', type: 'comptoir', gout: '3 chocolats', tailles: TAILLES_BUCHE },
 ];

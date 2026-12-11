@@ -755,13 +755,15 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
    * Avec une photo de modèle (galerie, ou photo en attente) : même ajout, la
    * ligne retient l'identifiant de la photo (src/components/commande/galerie.ts).
    */
-  const toucher = (f: FicheCatalogue, photoChoisie?: PhotoModele) => {
+  const toucher = (f: FicheCatalogue, photoChoisie?: PhotoModele, gout?: string) => {
     // Photo en attente : posée sur le prochain produit touché, jamais sur un supplément.
     const photo = photoChoisie ?? (photoEnAttente && !estSupplement(f) ? photoEnAttente : undefined);
     if (photo && photo === photoEnAttente) setPhotoEnAttente(null);
     const t = photo
       ? ajouterAvecPhoto(lignes, f, photo, catalogue, famillesGateau, SUPPLEMENTS_PAR_PERSONNE, correspondances)
       : toucherProduit(lignes, f, famillesGateau);
+    // Tuile à goût (bûches, 12/12/2026) : le goût de la tuile est posé sur le gâteau ajouté.
+    if (gout !== undefined) t.lignes = t.lignes.map((l) => (l.cle === t.cle ? { ...l, gouts: [gout] } : l));
     setLignes(t.lignes);
     setActif(`${t.cle}.${t.champ}`);
     setEclair((e) => ({ cle: t.cle, produitId: f.produit.id, n: (e?.n ?? 0) + 1 }));
@@ -1973,7 +1975,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         onRayonsOuverts={setRayonsOuverts}
         eclair={eclair}
         sansGateau={sansGateau}
-        onToucher={(f) => toucher(f)}
+        onToucher={(f, gout) => toucher(f, undefined, gout)}
         onRaccourci={toucherTuile}
         onAutreDemande={ajouterLigneLibre}
         onPhotos={() => setGalerieOuverte(true)}
@@ -3883,7 +3885,7 @@ function GrilleProduits({
   onRayonsOuverts: (o: boolean) => void;
   eclair: Eclair | null;
   sansGateau: boolean;
-  onToucher: (f: FicheCatalogue) => void;
+  onToucher: (f: FicheCatalogue, gout?: string) => void;
   /** Toucher d'une tuile « gâteau du comptoir » sur commande (goût déjà choisi, taille à choisir). */
   onRaccourci: (t: TuileRaccourci) => void;
   onAutreDemande: () => void;
@@ -4012,7 +4014,9 @@ function GrilleProduits({
       >
         {tuiles.map((t) => {
           const r = t.raccourci;
-          const eclaire = eclair?.produitId === r.cle || t.tailles.some((x) => eclair?.produitId === x.fiche.produit.id);
+          // Tuiles à goût (bûches) : elles partagent leurs produits, seule la pastille dit laquelle a servi.
+          const aGout = r.type === 'comptoir' && r.gout !== undefined;
+          const eclaire = eclair?.produitId === r.cle || (!aGout && t.tailles.some((x) => eclair?.produitId === x.fiche.produit.id));
           const cadre = eclaire
             ? 'border-transparent bg-accent-doux ring-4 ring-accent/40'
             : t.auBon > 0
@@ -4050,7 +4054,7 @@ function GrilleProduits({
                     <button
                       key={x.fiche.produit.id}
                       type="button"
-                      onClick={() => onToucher(x.fiche)}
+                      onClick={() => onToucher(x.fiche, r.type === 'comptoir' ? r.gout : undefined)}
                       aria-label={`${libelleProduit(x.fiche)}, ${formaterEuros(x.fiche.prix.prixCentimes)}`}
                       className={`chiffres min-h-11 flex-1 rounded-xl border-2 border-transparent bg-segment-fond px-1.5 py-0.5 text-sm leading-tight text-ink hover:bg-surface-2 active:scale-[0.97] ${t.tailles.length > 2 ? 'min-w-16' : ''}`}
                     >

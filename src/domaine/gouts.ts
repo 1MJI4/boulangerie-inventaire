@@ -46,6 +46,12 @@ export type ChoixGout =
       parEtage: false;
       gouts: readonly string[];
       /**
+       * Goûts décidés par le propriétaire pour ce produit, EN PLUS de ceux du
+       * tarif, et montrés en premier (bûches, 12/12/2026). Jamais comparés au
+       * tarif par l'import, qui ne lit que `gouts`.
+       */
+      goutsAjoutes?: readonly string[];
+      /**
        * R73 (propriétaire, 19/11/2026) : la liste est celle des VIANDES d'un
        * burger. Liste réellement fermée : sans viande, hors liste ou « Au choix
        * du pâtissier » → refus (`ERR_VIANDE_MANQUANTE`), sortie = les viandes.
@@ -179,15 +185,15 @@ export function validerGoutReserve(
 
 /**
  * Goûts à proposer pour ce produit, dans l'ordre d'affichage :
- *  - liste `propre` : les goûts du produit, dans l'ordre du tarif — jamais la
- *    liste du manager ;
+ *  - liste `propre` : d'abord les `goutsAjoutes` du produit, puis ses goûts dans
+ *    l'ordre du tarif — jamais la liste du manager ;
  *  - `entremet` : les recettes d'entremet ; `parfum` : les goûts du manager —
  *    dans les deux cas précédés des `goutsEnTete` du gâteau.
  * Sans doublon ni entrée vide ; liste absente → vide. « Au choix du pâtissier »
  * n'en fait pas partie : c'est une sortie, proposée à part.
  */
 export function goutsProposes(choix: ChoixGout, listes: ListesGouts | null | undefined): string[] {
-  if (choix.liste === 'propre') return ordonnerGouts(undefined, choix.gouts);
+  if (choix.liste === 'propre') return ordonnerGouts(choix.goutsAjoutes, choix.gouts);
   const liste = (choix.liste === 'entremet' ? listes?.entremets : listes?.parfums) ?? [];
   return ordonnerGouts(choix.goutsEnTete, liste);
 }

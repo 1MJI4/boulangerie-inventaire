@@ -1344,6 +1344,9 @@ export function tuilesRaccourcis(
     if (mots.length > 0) {
       const texte = normaliserRecherche(r.libelle);
       if (!mots.every((m) => texte.includes(m))) continue;
+    } else if (r.type === 'comptoir' && r.gout !== undefined) {
+      // Tuile à goût (bûches) : dans le rayon de ses propres produits.
+      if (rayon === null || !r.tailles.some((t) => fiche(t.comptoir)?.produit.categorie === rayon)) continue;
     } else if (rayon === null || !rayonsGateau.has(rayon)) {
       continue;
     }
@@ -1360,7 +1363,10 @@ export function tuilesRaccourcis(
       }
       if (tailles.length === 0) continue;
       const ids = tailles.map((t) => t.fiche.produit.id);
-      const auBon = lignes.filter((l) => l.produitId !== null && ids.includes(l.produitId)).length;
+      const gout = r.gout;
+      const auBon = lignes.filter(
+        (l) => l.produitId !== null && ids.includes(l.produitId) && (gout === undefined || goutEgal(goutDeLaLigne(l.gouts), gout)),
+      ).length;
       sortie.push({ raccourci: r, fiche: null, tailles, auBon });
     }
   }

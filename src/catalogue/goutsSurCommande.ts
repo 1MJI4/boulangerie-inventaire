@@ -29,6 +29,16 @@ const GOUTS_BUCHETTE = [
   'Noisette', 'Exotique coco', 'Mousse au chocolat', 'Pistache', 'Framboise', 'Passion', 'Citron',
   'Chocolat blanc spéculos', 'Crème au beurre moka', 'Crème au beurre chocolat',
 ] as const;
+// Bûches de fin d'année (propriétaire, 12/12/2026) : ces 11 bûches passent AVANT
+// les autres goûts, pour les grandes comme pour l'individuelle (Bûchette, Matadi
+// compris). « Passion exotique », « Crème fruitée » et « 3 chocolats » ne sont pas
+// écrits sur le tarif : ajoutés par le propriétaire, au prix de la bûche. Les
+// autres reprennent le goût du tarif, à la lettre (LOI 5). Les tuiles de
+// raccourcisGateaux.ts renvoient à ces mêmes mots.
+export const GOUTS_BUCHES_EN_TETE = [
+  'Passion exotique', 'Framboise', 'Crème au beurre moka', 'Crème au beurre chocolat', 'Mousse au chocolat',
+  'Crème fruitée', 'Chocolat blanc spéculos', 'Pistache', 'Citron', 'Matadi', '3 chocolats',
+] as const;
 // Ligne 275 (Petit Cœurs) : 9 goûts.
 const GOUTS_PETIT_COEURS = [
   'Noisette', 'Exotique coco', 'Mousse au chocolat', 'Pistache', 'Framboise', 'Passion', 'Mangue', 'Fraise',
@@ -90,11 +100,11 @@ export const GOUTS_SUR_COMMANDE: Readonly<Record<string, ChoixGout>> = {
   'gateaux-sur-commande/entremet': { liste: 'entremet', parEtage: false },
 
   // --- Special fin d'année (tarif comptoir, régime A) : liste propre au produit.
-  'special-fin-dannee/buches-4p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES },
-  'special-fin-dannee/buches-6p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES },
-  'special-fin-dannee/buches-8p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES },
-  'special-fin-dannee/buches-10p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES },
-  'special-fin-dannee/buchette': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHETTE },
+  'special-fin-dannee/buches-4p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES, goutsAjoutes: GOUTS_BUCHES_EN_TETE },
+  'special-fin-dannee/buches-6p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES, goutsAjoutes: GOUTS_BUCHES_EN_TETE },
+  'special-fin-dannee/buches-8p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES, goutsAjoutes: GOUTS_BUCHES_EN_TETE },
+  'special-fin-dannee/buches-10p': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHES, goutsAjoutes: GOUTS_BUCHES_EN_TETE },
+  'special-fin-dannee/buchette': { liste: 'propre', parEtage: false, gouts: GOUTS_BUCHETTE, goutsAjoutes: GOUTS_BUCHES_EN_TETE },
   'special-fin-dannee/petit-coeurs': { liste: 'propre', parEtage: false, gouts: GOUTS_PETIT_COEURS },
   'special-fin-dannee/coeurs-5p': { liste: 'propre', parEtage: false, gouts: GOUTS_COEURS },
   'special-fin-dannee/coeurs-7p': { liste: 'propre', parEtage: false, gouts: GOUTS_COEURS },
