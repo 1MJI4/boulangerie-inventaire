@@ -332,6 +332,11 @@ reçu » (passer d'un brouillon à une vraie commande) — **on ne comprend pas 
 son prénom**. Ce chantier n'est pas une étape de l'assistant : il se mène indépendamment, écran
 par écran, en commençant par les brouillons. Aucune règle métier ne change ; les textes exacts
 du gérant (LOI 5) et les messages imposés par `CLAUDE.md` restent à la lettre.
+Deuxième exemple cité par le propriétaire (12/12/2026) : **l'impression du ticket / du bon**.
+Aujourd'hui il faut toucher deux fois — une fois sur un écran, puis encore une fois sur le
+suivant (souvenir du propriétaire, parcours exact à relever sur l'écran avant de proposer).
+Trouver une meilleure façon de faire, en moins de gestes, **sans abîmer le reste** : mêmes
+papiers, mêmes exemplaires, mêmes postes (R74), réimpression possible, rien d'autre ne change.
 
 ## 10. Contraintes du projet à respecter
 
