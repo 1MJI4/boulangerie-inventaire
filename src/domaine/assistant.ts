@@ -57,6 +57,8 @@ export const TOURS_MAX_ASSISTANT = 6;
 export const DELAI_TOTAL_ASSISTANT_MS = 90_000;
 /** Marge laissée à l'écran du manager avant d'abandonner, en millisecondes (réponse du serveur en route). */
 export const MARGE_ECRAN_ASSISTANT_MS = 10_000;
+/** Délai accordé à une revérification de la fiche (sans IA) avant que l'écran rende la main, en ms. */
+export const DELAI_CONTROLE_ASSISTANT_MS = 20_000;
 /** Demandes par appareil et par jour de Bruxelles. */
 export const PLAFOND_DEMANDES_PAR_JOUR = 60;
 /** Conservation des lignes `DemandeAssistant`, en mois. */
@@ -359,6 +361,11 @@ export type LigneFiche = {
   quantite: number | null;
   /** « 12 parts », « 30 pièces », « 1,500 kg », « 8 personnes »… ; null si la quantité manque. */
   quantiteAffichee: string | null;
+  /**
+   * Mot de la quantité pour la corriger sur la fiche : « kg » (grammes), « personnes », « pièces »,
+   * ou l'unité choisie d'une ligne libre ('' sans unité). Toujours rempli par `controlerProposition`.
+   */
+  uniteQuantite?: string;
   /** Prix lu au catalogue pour une ligne catalogue ; null pour une ligne libre. */
   prixUnitaireCentimes: number | null;
   prixDicteCentimes: number | null;
@@ -507,6 +514,18 @@ function quantiteAffichee(l: LigneProposee, p: Preparee, ctx: ContextePropositio
   return quantiteAvecUnite(l.quantite, 'pièces');
 }
 
+/** Mot de la quantité à corriger : l'unité du produit (kg, personnes, pièces), ou celle d'une ligne libre. */
+function uniteQuantite(l: LigneProposee, p: Preparee, ctx: ContexteProposition): string {
+  if (l.type === 'libre') return l.unite?.valeur ?? '';
+  if (p.partsOrigine !== null) return 'personnes';
+  const r = p.produitId ? ctx.resoudre(p.produitId, ctx.aujourdhui) : null;
+  if (r?.ok) {
+    if (r.donnees.produit.unite === 'kg') return 'kg';
+    if (r.donnees.prix.basePrix === 'personne') return 'personnes';
+  }
+  return 'pièces';
+}
+
 /** Numéro de ligne visé par un refus (« lignes[2].quantite » → 2), null pour la commande. */
 function indexDeLigne(champ: string | undefined): number | null {
   const m = /^lignes\[(\d+)\]\./.exec(champ ?? '');
@@ -591,6 +610,7 @@ export function controlerProposition(p: PropositionBrouillon, ctx: ContextePropo
       demande,
       quantite: prep.quantite,
       quantiteAffichee: quantiteAffichee(l, prep, ctx),
+      uniteQuantite: uniteQuantite(l, prep, ctx),
       prixUnitaireCentimes: l.type === 'catalogue' && fiche?.ok ? fiche.donnees.prix.prixCentimes : null,
       prixDicteCentimes: l.type === 'libre' ? l.prixDicteCentimes : null,
       gouts: l.type === 'libre' ? (l.gout ? [l.gout] : []) : [...l.gouts],

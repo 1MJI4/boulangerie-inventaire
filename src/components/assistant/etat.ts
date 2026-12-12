@@ -72,6 +72,18 @@ export function apresReponse(
   };
 }
 
+/**
+ * Fiche revérifiée par le serveur après une modification sur la fiche : nouvelles fiches et
+ * proposition (la suivante partira en `precedente` d'une correction par phrase). Le reste est gardé :
+ * texte, confirmations (les lignes gardent leur numéro), réponses, demande.
+ */
+export function apresControle(
+  etat: EtatAssistant,
+  r: { fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+): EtatAssistant {
+  return { ...etat, fiches: r.fiches, proposition: r.proposition };
+}
+
 /** Réponses à envoyer avec une nouvelle réponse : les précédentes, puis la nouvelle. */
 export function reponsesAEnvoyer(etat: EtatAssistant, nouvelle: string): string[] {
   return [...etat.reponses, nouvelle];

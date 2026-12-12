@@ -36,6 +36,9 @@ const TYPES_IMAGE: readonly TypeImage[] = ['image/jpeg', 'image/png', 'image/web
 
 export type CorpsDemande = EntreeDemande & { demandePrecedente: number | null };
 
+/** Revérification de la fiche éditée à l'écran : aucune IA, aucune ligne en base. */
+export type CorpsControle = { proposition: PropositionBrouillon; demandePrecedente: number };
+
 export type CorpsIssue = {
   id: number;
   issue: Exclude<IssueDemande, 'remplacee' | 'hors_portee'>;
@@ -141,15 +144,42 @@ export function lireCorpsDemande(brut: unknown): Resultat<CorpsDemande> {
   return succes({ texte, images: images.donnees, consigne, precedente, demandePrecedente });
 }
 
+/** Vrai pour un corps de POST en mode « contrôle » : { controle: true, proposition, demandePrecedente }. */
+export function estCorpsControle(brut: unknown): boolean {
+  return estObjet(brut) && brut.controle === true;
+}
+
+/**
+ * Corps du POST en mode contrôle (fiche modifiée à l'écran, revérifiée sans appeler l'IA) :
+ * { controle: true, proposition, demandePrecedente }. La proposition est relue par
+ * `lireProposition` comme celle de l'IA ; sa forme fausse, ou une `demandePrecedente`
+ * qui n'est pas un entier > 0, → ERR_SAISIE_INVALIDE (champ `proposition` ou `demandePrecedente`).
+ * Le texte, les images et la consigne n'ont pas leur place ici : refusés.
+ */
+export function lireCorpsControle(brut: unknown): Resultat<CorpsControle> {
+  if (!estObjet(brut)) return invalide('corps');
+  for (const k of Object.keys(brut)) {
+    if (k !== 'controle' && k !== 'proposition' && k !== 'demandePrecedente') return invalide(k);
+  }
+  const lue = lireProposition(brut.proposition);
+  if (!lue.ok) return invalide('proposition');
+  if (!estEntierPositif(brut.demandePrecedente)) return invalide('demandePrecedente');
+  return succes({ proposition: lue.proposition, demandePrecedente: brut.demandePrecedente });
+}
+
 /**
  * Clés de la `precedente` relues contre le catalogue du jour : une ligne
  * catalogue dont la clé n'est pas dans la lecture → même refus qu'une
  * `precedente` mal formée (ERR_SAISIE_INVALIDE), rien ne part à l'IA.
  */
-export function verifierClesPrecedente(precedente: PropositionBrouillon | null, lecture: LectureCatalogue): Echec | null {
+export function verifierClesPrecedente(
+  precedente: PropositionBrouillon | null,
+  lecture: LectureCatalogue,
+  champ = 'precedente',
+): Echec | null {
   if (precedente === null) return null;
   const inconnue = precedente.lignes.some((l) => l.type === 'catalogue' && produitDeLaLecture(lecture, l.produitId) === null);
-  return inconnue ? invalide('precedente') : null;
+  return inconnue ? invalide(champ) : null;
 }
 
 /** Corps du PATCH : { id, issue, champsCorriges? } ; champs inconnus filtrés. ERR_SAISIE_INVALIDE sinon. */

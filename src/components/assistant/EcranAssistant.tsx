@@ -23,6 +23,7 @@ import { Alerte, Bouton, Chargement, Entete, LienBouton } from '@/components/ui'
 import { useProfil } from '@/components/ProfilAppareil';
 import { echecReseau, lireReponse } from '@/components/commande/modele';
 import {
+  DELAI_CONTROLE_ASSISTANT_MS,
   DELAI_TOTAL_ASSISTANT_MS,
   LIMITE_IMAGES_ASSISTANT,
   LIMITE_TEXTE_ASSISTANT,
@@ -38,6 +39,7 @@ import {
   CLE_SESSION_ASSISTANT,
   ETAT_VIDE,
   SEUIL_COMPTEUR_TEXTE,
+  apresControle,
   apresReponse,
   consigneAvecReponses,
   reponsesAEnvoyer,
@@ -47,6 +49,7 @@ import {
   type EtatAssistant,
 } from './etat';
 import { preremplir } from './preremplissage';
+import { appliquerModification, type ModificationFiche } from './modification';
 import { reduireCapture, type CaptureReduite } from './reduireCapture';
 import { FicheBrouillonVue } from './FicheBrouillonVue';
 import { FicheQuestionVue } from './FicheQuestionVue';
@@ -199,6 +202,45 @@ export function EcranAssistant() {
     },
     [envoi, etat, captures],
   );
+
+  /**
+   * Un champ rempli ou changé sur la fiche : la proposition modifiée est revérifiée par le serveur
+   * (mode contrôle de POST /api/assistant : mêmes règles, SANS IA, sans demande comptée). Rend null
+   * si la fiche a été remplacée par la fiche revérifiée, sinon le refus à montrer à côté du champ
+   * (la fiche et la valeur saisie restent là, l'ancienne proposition aussi).
+   */
+  const modifier = async (m: ModificationFiche): Promise<Echec | null> => {
+    if (etat.proposition === null || etat.demandeId === null) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    const abandon = new AbortController();
+    const minuteur = setTimeout(() => abandon.abort(), DELAI_CONTROLE_ASSISTANT_MS);
+    try {
+      const r = await lireReponse<ReponseOk>(
+        await fetch('/api/assistant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            controle: true,
+            proposition: appliquerModification(etat.proposition, m),
+            demandePrecedente: etat.demandeId,
+          }),
+          signal: abandon.signal,
+        }),
+      );
+      if (r.ok) {
+        // Le préremplissage du formulaire est refait à l'ouverture, à partir de la fiche à jour.
+        setEtat((e) => apresControle(e, r.donnees));
+        return null;
+      }
+      if (r.code === 'ERR_ASSISTANT_RESERVE_MANAGER') oublierDisponibilite();
+      return r;
+    } catch {
+      if (abandon.signal.aborted) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+      const e = echecReseau();
+      return e.ok ? null : e;
+    } finally {
+      clearTimeout(minuteur);
+    }
+  };
 
   const ajouterCaptures = async (fichiers: FileList | null) => {
     if (!fichiers || fichiers.length === 0) return;
@@ -361,9 +403,11 @@ export function EcranAssistant() {
                 <FicheBrouillonVue
                   key={`${etat.demandeId}-${i}`}
                   fiche={f.fiche}
+                  proposition={etat.proposition}
                   confirmes={etat.confirmes}
                   occupe={envoi}
                   onConfirmer={(cle) => setEtat((e) => basculerConfirmation(e, cle))}
+                  onModifier={modifier}
                   onOuvrir={() => ouvrirBrouillon(f.fiche)}
                   onCorriger={(phrase) => void envoyer(phrase)}
                   onEcarter={ecarter}

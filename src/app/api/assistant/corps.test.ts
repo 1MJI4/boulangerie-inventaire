@@ -3,7 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { LIMITE_IMAGES_ASSISTANT, LIMITE_TEXTE_ASSISTANT } from '../../../domaine/assistant.ts';
-import { TAILLE_MAX_IMAGE_OCTETS, lireCorpsDemande, lireCorpsIssue, verifierClesPrecedente } from './corps.ts';
+import {
+  TAILLE_MAX_IMAGE_OCTETS,
+  estCorpsControle,
+  lireCorpsControle,
+  lireCorpsDemande,
+  lireCorpsIssue,
+  verifierClesPrecedente,
+} from './corps.ts';
 
 /** Base64 qui décode en `octets` octets (contenu sans importance). */
 function base64De(octets: number): string {
@@ -174,4 +181,71 @@ test('verifierClesPrecedente : clé de ligne catalogue absente du catalogue du j
   const refus = verifierClesPrecedente(lire([ligne('viennoiserie-croissant'), ligne('produit-invente')]), lecture);
   assert.equal(refus?.code, 'ERR_SAISIE_INVALIDE');
   assert.equal(refus?.champ, 'precedente');
+});
+
+// ---------------------------------------------------------------------------
+// Mode contrôle : fiche modifiée à l'écran, revérifiée sans IA
+// ---------------------------------------------------------------------------
+
+const LIGNE_CROISSANT = {
+  type: 'catalogue', produitId: 'viennoiserie-croissant', demande: 'croissants', quantite: 30, gouts: [], formes: null, ecriture: null, note: null, decorations: [],
+};
+
+test('estCorpsControle : seulement { controle: true }', () => {
+  assert.equal(estCorpsControle({ controle: true, proposition: PROPOSITION_VALIDE }), true);
+  for (const brut of [undefined, null, 'x', [], {}, { controle: false }, { controle: 'true' }, { texte: 'x' }]) {
+    assert.equal(estCorpsControle(brut), false, JSON.stringify(brut));
+  }
+});
+
+test('lireCorpsControle : proposition valide et demandePrecedente → acceptés', () => {
+  const r = lireCorpsControle({ controle: true, proposition: { ...PROPOSITION_VALIDE, client: ' Sarah ', lignes: [LIGNE_CROISSANT] }, demandePrecedente: 7 });
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.donnees.proposition.client, 'Sarah', 'relue par lireProposition : espaces de bord retirés');
+    assert.equal(r.donnees.proposition.lignes.length, 1);
+    assert.equal(r.donnees.demandePrecedente, 7);
+  }
+});
+
+test('lireCorpsControle : proposition invalide → ERR_SAISIE_INVALIDE sur « proposition »', () => {
+  const invalides: unknown[] = [
+    undefined,
+    null,
+    'x',
+    { ...PROPOSITION_VALIDE, dateRetrait: '2026-02-31' },
+    { ...PROPOSITION_VALIDE, heureRetrait: '25:00' },
+    { ...PROPOSITION_VALIDE, inconnu: 1 },
+    { ...PROPOSITION_VALIDE, lignes: [{ ...LIGNE_CROISSANT, quantite: -3 }] },
+  ];
+  for (const proposition of invalides) {
+    const r = lireCorpsControle({ controle: true, proposition, demandePrecedente: 7 });
+    assert.equal(r.ok, false, JSON.stringify(proposition));
+    if (!r.ok) {
+      assert.equal(r.code, 'ERR_SAISIE_INVALIDE');
+      assert.equal(r.champ, 'proposition');
+    }
+  }
+});
+
+test('lireCorpsControle : demandePrecedente absente ou fausse, ou champ en trop → ERR_SAISIE_INVALIDE', () => {
+  for (const extra of [{}, { demandePrecedente: null }, { demandePrecedente: 0 }, { demandePrecedente: 1.5 }, { demandePrecedente: '7' }, { demandePrecedente: 7, texte: 'x' }, { demandePrecedente: 7, consigne: 'y' }]) {
+    const r = lireCorpsControle({ controle: true, proposition: PROPOSITION_VALIDE, ...extra });
+    assert.equal(r.ok, false, JSON.stringify(extra));
+    if (!r.ok) assert.equal(r.code, 'ERR_SAISIE_INVALIDE');
+  }
+  assert.equal(lireCorpsControle(null).ok, false);
+});
+
+test('verifierClesPrecedente en mode contrôle : clé inconnue → ERR_SAISIE_INVALIDE sur « proposition »', () => {
+  const lecture = { date: '2026-12-12', produits: [{ cle: 'viennoiserie-croissant' } as never] };
+  const lue = (produitId: string) => {
+    const r = lireCorpsControle({ controle: true, proposition: { ...PROPOSITION_VALIDE, lignes: [{ ...LIGNE_CROISSANT, produitId }] }, demandePrecedente: 7 });
+    assert.equal(r.ok, true);
+    return r.ok ? r.donnees.proposition : null;
+  };
+  assert.equal(verifierClesPrecedente(lue('viennoiserie-croissant'), lecture, 'proposition'), null);
+  const refus = verifierClesPrecedente(lue('produit-invente'), lecture, 'proposition');
+  assert.equal(refus?.code, 'ERR_SAISIE_INVALIDE');
+  assert.equal(refus?.champ, 'proposition');
 });

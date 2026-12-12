@@ -16,6 +16,9 @@
 //         200 { ok, demandeId, fiches, proposition } ; échec du harnais : 503
 //         ERR_ASSISTANT_INDISPONIBLE avec demandeId. Toute exception : 503
 //         ERR_ASSISTANT_INDISPONIBLE, jamais une trace.
+//         Mode contrôle { controle: true, proposition, demandePrecedente } : la fiche
+//         modifiée à l'écran est revérifiée (mêmes règles, même forme de réponse) SANS
+//         IA, sans ligne en base, sans plafond.
 // PATCH : la suite donnée à une demande (issue, champs corrigés) → { ok: true }.
 //
 // Aucune donnée client (texte collé, images, nom, téléphone…) n'est journalisée
@@ -30,6 +33,7 @@ import { statutHttp } from '@/lib/erreurBase';
 import {
   assistantDisponible,
   configurationAssistant,
+  controlerDemande,
   executerDemande,
   journaliserEchec,
   journaliserException,
@@ -37,7 +41,7 @@ import {
   observerFournisseur,
   purgerAnciennesDemandes,
 } from '@/lib/serveur/assistant';
-import { lireCorpsDemande, lireCorpsIssue } from './corps';
+import { estCorpsControle, lireCorpsControle, lireCorpsDemande, lireCorpsIssue } from './corps';
 import { refuserSiPasManager } from './gardeManager';
 
 const SANS_CACHE = { 'Cache-Control': 'no-store' };
@@ -73,12 +77,32 @@ export async function POST(request: Request) {
   const route = 'POST /api/assistant';
   const reserve = refuserSiPasManager(request, garde.tablette);
   if (reserve) return reserve;
-  const config = configurationAssistant();
-  if (config === null) return indisponible();
   const appareil = garde.acces.appareil;
 
+  // Mode « contrôle » : la fiche modifiée à l'écran est revérifiée par le domaine, SANS appeler
+  // l'IA, sans compter une demande, sans rien enregistrer (ni nom, ni téléphone, ni journal).
+  const brut = await lireJson(request);
+  if (estCorpsControle(brut)) {
+    try {
+      const controle = lireCorpsControle(brut);
+      if (!controle.ok) return refus(controle);
+      const issue = await controlerDemande({ corps: controle.donnees, maintenant: new Date(), route: `${route} (contrôle)` });
+      if (issue.type === 'refus') return refus(issue.echec);
+      return NextResponse.json(
+        { ok: true, demandeId: issue.demandeId, fiches: issue.fiches, proposition: issue.proposition },
+        { headers: SANS_CACHE },
+      );
+    } catch (e) {
+      journaliserException(`${route} (contrôle)`, appareil, e);
+      return indisponible();
+    }
+  }
+
+  const config = configurationAssistant();
+  if (config === null) return indisponible();
+
   try {
-    const corps = lireCorpsDemande(await lireJson(request));
+    const corps = lireCorpsDemande(brut);
     if (!corps.ok) return refus(corps);
 
     const maintenant = new Date();

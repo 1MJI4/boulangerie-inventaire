@@ -27,7 +27,9 @@ import {
   CONSERVATION_DEMANDES_MOIS,
   PLAFOND_DEMANDES_PAR_JOUR,
   TOURS_MAX_ASSISTANT,
+  controlerProposition,
   resumerBrouillon,
+  type PropositionBrouillon,
   type ChampCorrigeable,
   type GenreDemande,
   type IssueDemande,
@@ -46,8 +48,8 @@ import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
-import { traiterDemande, type DependancesHarnais, type ReponseAssistant } from '../../assistant/harnais.ts';
-import { verifierClesPrecedente, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
+import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
+import { verifierClesPrecedente, type CorpsControle, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
 import { lireConfigurationAssistant, type ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { FUSEAU, dateDuJour } from '../dateProduction.ts';
 import { journaliser } from '../journal.ts';
@@ -292,6 +294,36 @@ export async function executerDemande(
   const reponse = await traiterDemande(entree, { ...deps, fournisseur: d.fournisseur });
   await completerDemande({ id: demandeId, appareil: d.appareil, reponse, remplace: demandePrecedente }, client);
   return { type: 'reponse', demandeId, reponse };
+}
+
+export type IssueControle =
+  | { type: 'refus'; echec: Echec }
+  | { type: 'reponse'; demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon };
+
+/**
+ * Revérification d'une fiche modifiée à l'écran (champ rempli ou changé à la main) :
+ * même chemin que la réponse de l'IA — catalogue du jour, clés de la proposition
+ * relues contre lui, `controlerProposition` — mais SANS fournisseur, SANS ligne
+ * `DemandeAssistant` (donc sans plafond), et sans rien garder de la proposition
+ * (nom, téléphone…). Aucun accès à la base en écriture : cette fonction n'en reçoit pas.
+ */
+export async function controlerDemande(
+  d: {
+    corps: CorpsControle;
+    maintenant: Date;
+    route: string;
+    chargerDependances?: (maintenant: Date, route: string) => Promise<Omit<DependancesHarnais, 'fournisseur'>>;
+  },
+): Promise<IssueControle> {
+  const deps = await (d.chargerDependances ?? dependancesServeur)(d.maintenant, d.route);
+  const cleInconnue = verifierClesPrecedente(d.corps.proposition, deps.lecture, 'proposition');
+  if (cleInconnue) return { type: 'refus', echec: cleInconnue };
+  return {
+    type: 'reponse',
+    demandeId: d.corps.demandePrecedente,
+    fiches: [{ type: 'brouillon', fiche: controlerProposition(d.corps.proposition, deps.contexte) }],
+    proposition: d.corps.proposition,
+  };
 }
 
 /** GET : disponible seulement pour l'appareil du manager, et si le serveur est configuré. */

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ETAT_VIDE,
+  apresControle,
   apresReponse,
   basculerConfirmation,
   consigneAvecReponses,
@@ -110,4 +111,26 @@ test('réponses : gardées à la sauvegarde et relues', () => {
   assert.deepEqual(lireEtat(JSON.stringify(e)).reponses, ['R1', 'R2']);
   assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: [1, 'R2'] })).reponses, ['R2']);
   assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: undefined })).reponses, []);
+});
+
+test('apresControle : fiches et proposition remplacées, tout le reste gardé (confirmations, demande, réponses, texte)', () => {
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [HORS_PORTEE], proposition: null, demandeId: 5, confirmes: ['0.unite'], reponses: ['Samedi'] };
+  const apres = apresControle(avant, { fiches: [QUESTION], proposition: PROPOSITION });
+  assert.deepEqual(apres.fiches, [QUESTION]);
+  assert.deepEqual(apres.proposition, PROPOSITION);
+  assert.equal(apres.demandeId, 5);
+  assert.deepEqual(apres.confirmes, ['0.unite']);
+  assert.deepEqual(apres.reponses, ['Samedi']);
+  assert.equal(apres.texte, 'bonjour');
+});
+
+test('mémoire de session : la proposition modifiée sur la fiche est celle relue (et renvoyée en `precedente`)', () => {
+  const modifiee: PropositionBrouillon = { ...PROPOSITION, client: 'Sarah', telephone: '0470 12 34 56', dateRetrait: '2026-12-18', heureRetrait: '10:00' };
+  const etat = apresControle(
+    { texte: 't', fiches: [], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] },
+    { fiches: [], proposition: modifiee },
+  );
+  const relu = lireEtat(JSON.stringify(etat));
+  assert.deepEqual(relu.proposition, modifiee);
+  assert.equal(relu.demandeId, 5);
 });
