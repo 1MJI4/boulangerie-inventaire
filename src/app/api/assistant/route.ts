@@ -7,10 +7,12 @@
 // Propriétaires : `securite` (droits), `base-donnees` (table DemandeAssistant).
 // Droits : src/lib/auth/matrice.ts.
 //
-// GET   : { disponible } — l'assistant est-il configuré sur ce serveur. Rien d'autre.
+// GET   : { disponible } — vrai seulement sur l'appareil du manager, si le serveur
+//         est configuré. Une tablette de vendeur reçoit false, rien d'autre.
 // POST  : une demande. Jeton `manager` exigé (`appareilManagerActif`) : une
 //         élévation gérant de 30 min ne suffit pas. Puis configuration, corps,
-//         plafond du jour, harnais, enregistrement (échecs compris), purge.
+//         catalogue du jour et clés de `precedente`, réservation de la ligne
+//         (plafond), harnais, ligne complétée (échecs compris), purge.
 //         200 { ok, demandeId, fiches, proposition } ; échec du harnais : 503
 //         ERR_ASSISTANT_INDISPONIBLE avec demandeId. Toute exception : 503
 //         ERR_ASSISTANT_INDISPONIBLE, jamais une trace.
@@ -20,18 +22,15 @@
 // ni enregistrée : seul le résumé de `resumerBrouillon` va en base.
 
 import { NextResponse } from 'next/server';
-import { PLAFOND_DEMANDES_PAR_JOUR } from '@/domaine/assistant';
 import { signaler } from '@/domaine/messages';
 import type { Echec } from '@/domaine/resultat';
-import { traiterDemande } from '@/assistant/harnais';
 import { creerFournisseur } from '@/assistant/fournisseurs';
 import { appareilManagerActif, exigerRole, reponseEchec } from '@/lib/auth/garde';
 import { statutHttp } from '@/lib/erreurBase';
 import {
+  assistantDisponible,
   configurationAssistant,
-  demandesDuJour,
-  dependancesServeur,
-  enregistrerDemande,
+  executerDemande,
   journaliserEchec,
   journaliserException,
   noterIssue,
@@ -62,7 +61,9 @@ async function lireJson(request: Request): Promise<unknown> {
 export async function GET(request: Request) {
   const garde = exigerRole(request, 'tablette', 'voir si l’assistant est disponible');
   if (!garde.ok) return garde.reponse;
-  return NextResponse.json({ disponible: configurationAssistant() !== null }, { headers: SANS_CACHE });
+  // Une tablette de vendeur n'apprend rien : false, sans refus.
+  const disponible = assistantDisponible(appareilManagerActif(request, garde.tablette), configurationAssistant());
+  return NextResponse.json({ disponible }, { headers: SANS_CACHE });
 }
 
 export async function POST(request: Request) {
@@ -79,15 +80,12 @@ export async function POST(request: Request) {
     if (!corps.ok) return refus(corps);
 
     const maintenant = new Date();
-    if ((await demandesDuJour(appareil, maintenant)) >= PLAFOND_DEMANDES_PAR_JOUR) {
-      return refus(signaler('ERR_ASSISTANT_PLAFOND', { plafond: PLAFOND_DEMANDES_PAR_JOUR }));
-    }
-
-    const deps = await dependancesServeur(maintenant, route);
     const { fournisseur, observation } = observerFournisseur(creerFournisseur(config));
-    const { demandePrecedente, ...entree } = corps.donnees;
-    const reponse = await traiterDemande(entree, { ...deps, fournisseur });
-    const demandeId = await enregistrerDemande({ appareil, reponse, config, remplace: demandePrecedente });
+    // Catalogue du jour, clés de la proposition précédente, réservation (plafond),
+    // harnais, ligne complétée : src/lib/serveur/assistant.ts.
+    const issue = await executerDemande({ appareil, corps: corps.donnees, config, maintenant, route, fournisseur });
+    if (issue.type === 'refus') return refus(issue.echec);
+    const { demandeId, reponse } = issue;
 
     // Ménage des demandes de plus de 6 mois : sans attendre, erreurs avalées et notées.
     purgerAnciennesDemandes(maintenant).catch((e: unknown) => journaliserException(`${route} (purge)`, appareil, e));

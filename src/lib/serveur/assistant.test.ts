@@ -12,16 +12,22 @@ import { REGLEMENT_COMMANDE } from '../../domaine/constantes.ts';
 import type { ReponseAssistant } from '../../assistant/harnais.ts';
 import type { ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { definirDestination, type LigneJournal } from '../journal.ts';
+import { PLAFOND_DEMANDES_PAR_JOUR } from '../../domaine/assistant.ts';
+import type { FournisseurIA } from '../../assistant/fournisseur.ts';
+import type { CorpsDemande } from '../../app/api/assistant/corps.ts';
 import {
+  assistantDisponible,
+  completerDemande,
   contexteDuJour,
   debutDuJourBruxelles,
   demandesDuJour,
-  enregistrerDemande,
+  executerDemande,
   journaliserEchec,
   journaliserException,
   noterIssue,
   observerFournisseur,
   purgerAnciennesDemandes,
+  reserverDemande,
   resoudreDepuisRayons,
   type ClientDemandes,
 } from './assistant.ts';
@@ -102,27 +108,39 @@ function reponseBrouillon(fiches?: Extract<ReponseAssistant, { ok: true }>['fich
 }
 
 type Appel = { methode: string; args: unknown };
+type Ligne = Record<string, unknown> & { id: number; appareil: string; issue: string | null };
 
-/** Client Prisma factice : note chaque appel ; `demandes` = lignes existantes pour updateMany. */
-function clientFactice(demandes: { id: number; appareil: string; issue: string | null }[] = []) {
+/**
+ * Client Prisma factice EN MÉMOIRE : `demandes` = les lignes de la table ;
+ * `count` compte les lignes de l'appareil (la date est vérifiée à part).
+ */
+function clientFactice(demandes: Ligne[] = []) {
   const appels: Appel[] = [];
   let suivant = 100;
   const demandeAssistant = {
-    async count(args: unknown) {
+    async count(args: { where: { appareil: string } }) {
       appels.push({ methode: 'count', args });
-      return 7;
+      return demandes.filter((d) => d.appareil === args.where.appareil).length;
     },
-    async create(args: { data: unknown }) {
+    async create(args: { data: Record<string, unknown> & { appareil: string; issue: string | null } }) {
       appels.push({ methode: 'create', args });
       suivant += 1;
+      demandes.push({ ...args.data, id: suivant });
       return { id: suivant };
     },
-    async updateMany(args: { where: { id: number; appareil: string; issue: null }; data: { issue: string } }) {
+    async update(args: { where: { id: number }; data: Record<string, unknown> }) {
+      appels.push({ methode: 'update', args });
+      const d = demandes.find((x) => x.id === args.where.id);
+      if (!d) throw new Error('ligne absente');
+      Object.assign(d, args.data);
+      return { id: d.id };
+    },
+    async updateMany(args: { where: { id: number; appareil: string; issue: null }; data: Record<string, unknown> & { issue: string } }) {
       appels.push({ methode: 'updateMany', args });
       let count = 0;
       for (const d of demandes) {
         if (d.id === args.where.id && d.appareil === args.where.appareil && d.issue === null) {
-          d.issue = args.data.issue;
+          Object.assign(d, args.data);
           count += 1;
         }
       }
@@ -141,7 +159,18 @@ function clientFactice(demandes: { id: number; appareil: string; issue: string |
       return f({ demandeAssistant });
     },
   };
-  return { client, appels, demandes, transactions: () => transactions };
+  const ligne = (id: number) => demandes.find((d) => d.id === id)!;
+  return { client, appels, demandes, ligne, transactions: () => transactions };
+}
+
+const MAINTENANT = new Date('2026-12-12T10:00:00Z');
+
+/** Réserve puis complète, comme la route : rend la ligne finale. */
+async function enregistrer(f: ReturnType<typeof clientFactice>, reponse: ReponseAssistant, remplace: number | null = null) {
+  const id = await reserverDemande({ appareil: APPAREIL, config: CONFIG, maintenant: MAINTENANT }, f.client);
+  assert.ok(id !== null);
+  await completerDemande({ id, appareil: APPAREIL, reponse, remplace }, f.client);
+  return f.ligne(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -168,8 +197,11 @@ test('debutDuJourBruxelles : jours de changement d’heure', () => {
 });
 
 test('demandesDuJour : compte les demandes de CET appareil depuis minuit à Bruxelles', async () => {
-  const f = clientFactice();
-  assert.equal(await demandesDuJour(APPAREIL, new Date('2026-07-14T23:30:00Z'), f.client), 7);
+  const f = clientFactice([
+    { id: 1, appareil: APPAREIL, issue: null },
+    { id: 2, appareil: 'autre-appareil', issue: null },
+  ]);
+  assert.equal(await demandesDuJour(APPAREIL, new Date('2026-07-14T23:30:00Z'), f.client), 1);
   assert.deepEqual(f.appels[0], {
     methode: 'count',
     args: { where: { appareil: APPAREIL, creeLe: { gte: new Date('2026-07-14T22:00:00Z') } } },
@@ -177,20 +209,49 @@ test('demandesDuJour : compte les demandes de CET appareil depuis minuit à Brux
 });
 
 // ---------------------------------------------------------------------------
-// Enregistrement
+// Réservation et enregistrement
 // ---------------------------------------------------------------------------
 
-test('enregistrerDemande : la ligne créée ne contient aucune donnée client', async () => {
+test('reserverDemande : compte puis crée une ligne « echec » vide, dans une transaction', async () => {
   const f = clientFactice();
-  const id = await enregistrerDemande({ appareil: APPAREIL, reponse: reponseBrouillon(), config: CONFIG, remplace: null }, f.client);
+  const id = await reserverDemande({ appareil: APPAREIL, config: CONFIG, maintenant: new Date('2026-07-14T23:30:00Z') }, f.client);
   assert.equal(id, 101);
-  const create = f.appels.find((a) => a.methode === 'create');
-  assert.ok(create);
-  const texte = JSON.stringify(create.args);
+  assert.deepEqual(f.appels.map((a) => a.methode), ['count', 'create']);
+  assert.deepEqual((f.appels[0].args as { where: unknown }).where, { appareil: APPAREIL, creeLe: { gte: new Date('2026-07-14T22:00:00Z') } });
+  assert.equal(f.transactions(), 1);
+  assert.deepEqual(f.ligne(101), {
+    id: 101,
+    appareil: APPAREIL,
+    genre: 'echec',
+    resume: { lignes: [], champs: [], blocages: [] },
+    libellesLibres: [],
+    issue: null,
+    champsCorriges: [],
+    fournisseur: 'claude',
+    modele: 'modele-de-test',
+    unitesEntree: 0,
+    unitesSortie: 0,
+    tours: 0,
+  });
+});
+
+test(`reserverDemande : plafond de ${PLAFOND_DEMANDES_PAR_JOUR} atteint → null, rien n'est créé`, async () => {
+  const pleines = Array.from({ length: PLAFOND_DEMANDES_PAR_JOUR }, (_, i): Ligne => ({ id: i + 1, appareil: APPAREIL, issue: null }));
+  const f = clientFactice(pleines);
+  assert.equal(await reserverDemande({ appareil: APPAREIL, config: CONFIG, maintenant: MAINTENANT }, f.client), null);
+  assert.equal(f.appels.filter((a) => a.methode === 'create').length, 0);
+  // Un autre appareil a son propre plafond.
+  const autre = await reserverDemande({ appareil: 'autre-appareil', config: CONFIG, maintenant: MAINTENANT }, f.client);
+  assert.notEqual(autre, null);
+});
+
+test('la ligne complétée ne contient aucune donnée client', async () => {
+  const f = clientFactice();
+  const data = await enregistrer(f, reponseBrouillon());
+  const texte = JSON.stringify(f.appels.map((a) => a.args));
   for (const interdit of [NOM, 'Sarah', TELEPHONE, '0470', ECRITURE, 'Yasmine', NOTE, 'allergie', REMARQUES, CONFIG.cle]) {
     assert.ok(!texte.includes(interdit), `« ${interdit} » ne doit pas être enregistré`);
   }
-  const data = (create.args as { data: Record<string, unknown> }).data;
   assert.equal(data.appareil, APPAREIL);
   assert.equal(data.genre, 'brouillon');
   assert.equal(data.issue, null);
@@ -207,7 +268,7 @@ test('enregistrerDemande : la ligne créée ne contient aucune donnée client', 
   assert.deepEqual(resume.blocages, ['ERR_QUANTITE_MIN']);
 });
 
-test('enregistrerDemande : question, hors portée seule, échec', async () => {
+test('ligne complétée : question, hors portée seule, échec', async () => {
   const f = clientFactice();
   const question: ReponseAssistant = {
     ok: true,
@@ -217,7 +278,7 @@ test('enregistrerDemande : question, hors portée seule, échec', async () => {
     unites: UNITES,
     tours: 1,
   };
-  await enregistrerDemande({ appareil: APPAREIL, reponse: question, config: CONFIG, remplace: null }, f.client);
+  const q = await enregistrer(f, question);
   const horsPortee: ReponseAssistant = {
     ok: true,
     fiches: [{ type: 'hors_portee', motif: 'annulation', information: signaler('INFO_ASSISTANT_HORS_PORTEE', { quoi: 'q', chemin: 'c.' }), chemin: null }],
@@ -226,11 +287,10 @@ test('enregistrerDemande : question, hors portée seule, échec', async () => {
     unites: UNITES,
     tours: 1,
   };
-  await enregistrerDemande({ appareil: APPAREIL, reponse: horsPortee, config: CONFIG, remplace: null }, f.client);
+  const h = await enregistrer(f, horsPortee);
   const echec: ReponseAssistant = { ok: false, echec: signaler('ERR_ASSISTANT_INDISPONIBLE', {}), unites: UNITES, tours: 6 };
-  await enregistrerDemande({ appareil: APPAREIL, reponse: echec, config: CONFIG, remplace: null }, f.client);
+  const e = await enregistrer(f, echec);
 
-  const [q, h, e] = f.appels.filter((a) => a.methode === 'create').map((a) => (a.args as { data: Record<string, unknown> }).data);
   assert.equal(q.genre, 'question');
   assert.deepEqual(q.resume, { lignes: [], champs: [], blocages: [], sujet: 'date_retrait' });
   assert.equal(q.issue, null);
@@ -240,35 +300,35 @@ test('enregistrerDemande : question, hors portée seule, échec', async () => {
   assert.equal(e.genre, 'echec', 'un échec est enregistré : il compte dans le plafond');
   assert.deepEqual(e.resume, { lignes: [], champs: [], blocages: [] });
   assert.equal(e.tours, 6);
+  assert.equal(e.unitesEntree, 1200, 'unités payées gardées même en échec');
   assert.deepEqual(e.libellesLibres, []);
 });
 
-test('enregistrerDemande : brouillon accompagné d’une fiche hors portée → pas d’issue, motif gardé', async () => {
+test('brouillon accompagné d’une fiche hors portée → pas d’issue, motif gardé', async () => {
   const f = clientFactice();
-  const reponse = reponseBrouillon([
-    { type: 'brouillon', fiche: FICHE },
-    { type: 'hors_portee', motif: 'unite_ligne_catalogue', information: signaler('INFO_ASSISTANT_HORS_PORTEE', { quoi: 'q', chemin: 'c.' }), chemin: null },
-  ]);
-  await enregistrerDemande({ appareil: APPAREIL, reponse, config: CONFIG, remplace: null }, f.client);
-  const data = (f.appels.find((a) => a.methode === 'create')!.args as { data: Record<string, unknown> }).data;
+  const data = await enregistrer(
+    f,
+    reponseBrouillon([
+      { type: 'brouillon', fiche: FICHE },
+      { type: 'hors_portee', motif: 'unite_ligne_catalogue', information: signaler('INFO_ASSISTANT_HORS_PORTEE', { quoi: 'q', chemin: 'c.' }), chemin: null },
+    ]),
+  );
   assert.equal(data.issue, null);
   assert.equal((data.resume as { motif?: string }).motif, 'unite_ligne_catalogue');
 });
 
-test('demande remplacée seulement si même appareil et sans issue, dans la même transaction', async () => {
+test('demande remplacée seulement si même appareil et sans issue, dans la transaction de complétion', async () => {
   const f = clientFactice([
     { id: 1, appareil: APPAREIL, issue: null },
     { id: 2, appareil: 'autre-appareil', issue: null },
     { id: 3, appareil: APPAREIL, issue: 'confirmee' },
   ]);
-  for (const remplace of [1, 2, 3]) {
-    await enregistrerDemande({ appareil: APPAREIL, reponse: reponseBrouillon(), config: CONFIG, remplace }, f.client);
-  }
+  for (const remplace of [1, 2, 3]) await enregistrer(f, reponseBrouillon(), remplace);
   assert.deepEqual(
-    f.demandes.map((d) => d.issue),
+    [1, 2, 3].map((id) => f.ligne(id).issue),
     ['remplacee', null, 'confirmee'],
   );
-  assert.equal(f.transactions(), 3, 'création et remplacement dans une transaction');
+  assert.equal(f.transactions(), 6, 'une transaction pour la réservation, une pour la complétion et le remplacement');
   const maj = f.appels.filter((a) => a.methode === 'updateMany');
   assert.ok(maj.every((a) => JSON.stringify(a.args).includes(APPAREIL)), 'toujours filtré sur l’appareil');
 });
@@ -276,8 +336,156 @@ test('demande remplacée seulement si même appareil et sans issue, dans la mêm
 test('un échec ne remplace pas la demande précédente (sa fiche reste à l’écran)', async () => {
   const f = clientFactice([{ id: 1, appareil: APPAREIL, issue: null }]);
   const echec: ReponseAssistant = { ok: false, echec: signaler('ERR_ASSISTANT_INDISPONIBLE', {}), unites: UNITES, tours: 1 };
-  await enregistrerDemande({ appareil: APPAREIL, reponse: echec, config: CONFIG, remplace: 1 }, f.client);
-  assert.equal(f.demandes[0].issue, null);
+  await enregistrer(f, echec, 1);
+  assert.equal(f.ligne(1).issue, null);
+});
+
+// ---------------------------------------------------------------------------
+// executerDemande : ordre catalogue → clés → réservation → IA → complétion
+// ---------------------------------------------------------------------------
+
+const DEPS = {
+  lecture: { date: '2026-12-12', produits: [{ cle: 'viennoiserie-croissant' } as never] },
+  contexte: {} as never,
+  duJour: { date: '2026-12-12', jourEnLettres: 'samedi', heure: '11:00', joursFermes: [], ouverture: '06:00 – 20:00', tailles: [] },
+};
+const chargerDependances = async () => DEPS;
+
+function corps(extra: Partial<CorpsDemande> = {}): CorpsDemande {
+  return { texte: 'trente croissants samedi', images: [], consigne: null, precedente: null, demandePrecedente: null, ...extra };
+}
+
+/** Fournisseur qui note l'état de la table à chaque appel, puis lève (panne) ou refuse. */
+function fournisseurTemoin(f: ReturnType<typeof clientFactice>, comportement: 'panne' | 'refus') {
+  const vues: { lignes: number; genres: unknown[] }[] = [];
+  const fournisseur: FournisseurIA = {
+    nom: 'temoin',
+    modele: 'temoin',
+    async repondre() {
+      vues.push({ lignes: f.demandes.length, genres: f.demandes.map((d) => d.genre) });
+      if (comportement === 'panne') throw new Error('panne');
+      return { texte: '', appels: [], fin: 'refus', unites: { entree: 10, sortie: 2 } };
+    },
+  };
+  return { fournisseur, vues };
+}
+
+test('executerDemande : la ligne est réservée AVANT l’appel au fournisseur', async () => {
+  const f = clientFactice();
+  const t = fournisseurTemoin(f, 'refus');
+  const r = await executerDemande(
+    { appareil: APPAREIL, corps: corps(), config: CONFIG, maintenant: MAINTENANT, route: 'r', fournisseur: t.fournisseur, chargerDependances },
+    f.client,
+  );
+  assert.equal(r.type, 'reponse');
+  assert.deepEqual(t.vues[0], { lignes: 1, genres: ['echec'] }, 'ligne réservée, encore « echec », quand l’IA est appelée');
+  if (r.type === 'reponse') {
+    assert.equal(r.demandeId, 101);
+    assert.equal(f.ligne(101).genre, 'hors_portee', 'complétée après la réponse');
+  }
+});
+
+test('executerDemande : une panne du fournisseur laisse la ligne « echec », comptée', async () => {
+  const f = clientFactice();
+  const t = fournisseurTemoin(f, 'panne');
+  const r = await executerDemande(
+    { appareil: APPAREIL, corps: corps(), config: CONFIG, maintenant: MAINTENANT, route: 'r', fournisseur: t.fournisseur, chargerDependances },
+    f.client,
+  );
+  assert.equal(r.type, 'reponse');
+  if (r.type === 'reponse') assert.equal(r.reponse.ok, false);
+  assert.equal(f.ligne(101).genre, 'echec');
+  assert.equal(await demandesDuJour(APPAREIL, MAINTENANT, f.client), 1);
+});
+
+test('executerDemande : une demande arrivée pendant qu’une autre attend l’IA voit la ligne réservée', async () => {
+  const pleines = Array.from({ length: PLAFOND_DEMANDES_PAR_JOUR - 1 }, (_, i): Ligne => ({ id: i + 1, appareil: APPAREIL, issue: null, genre: 'brouillon' }));
+  const f = clientFactice(pleines);
+  let liberer: () => void = () => {};
+  let appelee: () => void = () => {};
+  const enAttente = new Promise<void>((r) => (appelee = r));
+  const lente: FournisseurIA = {
+    nom: 'lente',
+    modele: 'lente',
+    async repondre() {
+      appelee();
+      await new Promise<void>((r) => (liberer = r));
+      return { texte: '', appels: [], fin: 'refus', unites: { entree: 1, sortie: 1 } };
+    },
+  };
+  const premiere = executerDemande(
+    { appareil: APPAREIL, corps: corps(), config: CONFIG, maintenant: MAINTENANT, route: 'r', fournisseur: lente, chargerDependances },
+    f.client,
+  );
+  await enAttente;
+  const appelsSeconde: unknown[] = [];
+  const seconde = await executerDemande(
+    {
+      appareil: APPAREIL,
+      corps: corps(),
+      config: CONFIG,
+      maintenant: MAINTENANT,
+      route: 'r',
+      fournisseur: { nom: 'x', modele: 'x', repondre: async (d) => (appelsSeconde.push(d), Promise.reject(new Error('jamais'))) },
+      chargerDependances,
+    },
+    f.client,
+  );
+  assert.equal(seconde.type, 'refus');
+  if (seconde.type === 'refus') assert.equal(seconde.echec.code, 'ERR_ASSISTANT_PLAFOND');
+  assert.equal(appelsSeconde.length, 0, 'la seconde n’appelle pas l’IA');
+  liberer();
+  const r = await premiere;
+  assert.equal(r.type, 'reponse');
+  assert.equal(f.demandes.length, PLAFOND_DEMANDES_PAR_JOUR);
+});
+
+test('executerDemande : clé inconnue dans la precedente → ERR_SAISIE_INVALIDE, rien réservé, IA pas appelée', async () => {
+  const f = clientFactice();
+  const t = fournisseurTemoin(f, 'refus');
+  const ligneCle = (produitId: string) => ({
+    type: 'catalogue' as const, produitId, demande: 'croissants', quantite: 30, gouts: [], formes: null, ecriture: null, note: null, decorations: [],
+  });
+  const precedente = (produitId: string) => ({
+    client: null, telephone: null, dateRetrait: null, dateDite: null, heureRetrait: null, remarques: null, lignes: [ligneCle(produitId)],
+  });
+  const refus = await executerDemande(
+    {
+      appareil: APPAREIL,
+      corps: corps({ consigne: 'Plutôt 40.', precedente: precedente('produit-invente') }),
+      config: CONFIG,
+      maintenant: MAINTENANT,
+      route: 'r',
+      fournisseur: t.fournisseur,
+      chargerDependances,
+    },
+    f.client,
+  );
+  assert.equal(refus.type, 'refus');
+  if (refus.type === 'refus') assert.equal(refus.echec.code, 'ERR_SAISIE_INVALIDE');
+  assert.equal(f.demandes.length, 0);
+  assert.equal(t.vues.length, 0);
+
+  const ok = await executerDemande(
+    {
+      appareil: APPAREIL,
+      corps: corps({ consigne: 'Plutôt 40.', precedente: precedente('viennoiserie-croissant') }),
+      config: CONFIG,
+      maintenant: MAINTENANT,
+      route: 'r',
+      fournisseur: t.fournisseur,
+      chargerDependances,
+    },
+    f.client,
+  );
+  assert.equal(ok.type, 'reponse');
+});
+
+test('assistantDisponible : seulement sur l’appareil du manager, et si le serveur est configuré', () => {
+  assert.equal(assistantDisponible(true, CONFIG), true);
+  assert.equal(assistantDisponible(false, CONFIG), false, 'tablette de vendeur : false');
+  assert.equal(assistantDisponible(true, null), false);
+  assert.equal(assistantDisponible(false, null), false);
 });
 
 test('noterIssue : seulement à cet appareil et sans issue', async () => {

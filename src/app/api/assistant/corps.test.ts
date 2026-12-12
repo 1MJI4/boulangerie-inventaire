@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { LIMITE_IMAGES_ASSISTANT, LIMITE_TEXTE_ASSISTANT } from '../../../domaine/assistant.ts';
-import { TAILLE_MAX_IMAGE_OCTETS, lireCorpsDemande, lireCorpsIssue } from './corps.ts';
+import { TAILLE_MAX_IMAGE_OCTETS, lireCorpsDemande, lireCorpsIssue, verifierClesPrecedente } from './corps.ts';
 
 /** Base64 qui décode en `octets` octets (contenu sans importance). */
 function base64De(octets: number): string {
@@ -154,4 +154,24 @@ test('lireCorpsIssue refuse remplacee, hors_portee, une issue inconnue, un id no
     assert.equal(r.ok, false, JSON.stringify(brut));
     if (!r.ok) assert.equal(r.code, 'ERR_SAISIE_INVALIDE');
   }
+});
+
+test('verifierClesPrecedente : clé de ligne catalogue absente du catalogue du jour → ERR_SAISIE_INVALIDE', () => {
+  const lecture = { date: '2026-12-12', produits: [{ cle: 'viennoiserie-croissant' } as never] };
+  const ligne = (produitId: string) => ({
+    type: 'catalogue', produitId, demande: 'croissants', quantite: 30, gouts: [], formes: null, ecriture: null, note: null, decorations: [],
+  });
+  const libre = {
+    type: 'libre', libelle: 'Plateau de fruits', quantite: 8, gateau: null, unite: null, postes: null, prixDicteCentimes: null, gout: null, ecriture: null, note: null,
+  };
+  const lire = (lignes: unknown[]) => {
+    const r = lireCorpsDemande({ texte: 'x', consigne: 'Plutôt 40.', precedente: { ...PROPOSITION_VALIDE, lignes } });
+    assert.equal(r.ok, true);
+    return r.ok ? r.donnees.precedente : null;
+  };
+  assert.equal(verifierClesPrecedente(null, lecture), null);
+  assert.equal(verifierClesPrecedente(lire([ligne('viennoiserie-croissant'), libre]), lecture), null, 'clé connue et ligne libre : accepté');
+  const refus = verifierClesPrecedente(lire([ligne('viennoiserie-croissant'), ligne('produit-invente')]), lecture);
+  assert.equal(refus?.code, 'ERR_SAISIE_INVALIDE');
+  assert.equal(refus?.champ, 'precedente');
 });

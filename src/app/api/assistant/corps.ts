@@ -9,6 +9,8 @@
 //  - `precedente` (proposition renvoyée par le NAVIGATEUR pour « corriger par une
 //    phrase ») n'est jamais crue : elle est relue par `lireProposition`, et la
 //    demande est refusée si elle est invalide (rien ne part à l'IA).
+//    Ses clés de produit sont ensuite relues contre le catalogue du jour
+//    (`verifierClesPrecedente`), avant toute réservation et tout appel à l'IA.
 //  - Aucun refus ne recopie le texte reçu (ni dans le message, ni dans le champ).
 
 import {
@@ -22,6 +24,7 @@ import {
 } from '../../../domaine/assistant.ts';
 import { signaler } from '../../../domaine/messages.ts';
 import { succes, type Echec, type Resultat } from '../../../domaine/resultat.ts';
+import { produitDeLaLecture, type LectureCatalogue } from '../../../assistant/catalogue.ts';
 import type { TypeImage } from '../../../assistant/fournisseur.ts';
 import type { EntreeDemande } from '../../../assistant/harnais.ts';
 
@@ -136,6 +139,17 @@ export function lireCorpsDemande(brut: unknown): Resultat<CorpsDemande> {
   }
 
   return succes({ texte, images: images.donnees, consigne, precedente, demandePrecedente });
+}
+
+/**
+ * Clés de la `precedente` relues contre le catalogue du jour : une ligne
+ * catalogue dont la clé n'est pas dans la lecture → même refus qu'une
+ * `precedente` mal formée (ERR_SAISIE_INVALIDE), rien ne part à l'IA.
+ */
+export function verifierClesPrecedente(precedente: PropositionBrouillon | null, lecture: LectureCatalogue): Echec | null {
+  if (precedente === null) return null;
+  const inconnue = precedente.lignes.some((l) => l.type === 'catalogue' && produitDeLaLecture(lecture, l.produitId) === null);
+  return inconnue ? invalide('precedente') : null;
 }
 
 /** Corps du PATCH : { id, issue, champsCorriges? } ; champs inconnus filtrés. ERR_SAISIE_INVALIDE sinon. */

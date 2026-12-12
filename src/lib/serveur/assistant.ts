@@ -14,7 +14,9 @@
 //    celui de `resumerBrouillon` (domaine) ; une question ou une fiche hors
 //    portée ne garde que son sujet ou son motif. Conservation 6 mois.
 //  - Plafond : demandes de CET appareil depuis minuit à Bruxelles ; un échec
-//    compte (il a coûté un appel).
+//    compte (il a coûté un appel). La ligne est RÉSERVÉE (compte + création à
+//    la suite) avant l'appel à l'IA, puis complétée : des demandes parallèles
+//    ne dépassent pas le plafond de plus d'une ou deux.
 //  - Journal : une ligne par échec, sans le message du fournisseur, ni le texte,
 //    ni la proposition, ni la fiche (nom de la classe d'erreur et statut seulement).
 //
@@ -23,6 +25,7 @@
 
 import {
   CONSERVATION_DEMANDES_MOIS,
+  PLAFOND_DEMANDES_PAR_JOUR,
   TOURS_MAX_ASSISTANT,
   resumerBrouillon,
   type ChampCorrigeable,
@@ -34,7 +37,7 @@ import { estDateISO, formaterDate, type JourFerme } from '../../domaine/calendri
 import { JOURS_ISO_CLES, REGLES_FORME, TAILLES_INTERDITES, type ReglementCommande } from '../../domaine/constantes.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { nomJour, nomJourIso } from '../../domaine/reglement.ts';
-import { succes } from '../../domaine/resultat.ts';
+import { succes, type Echec } from '../../domaine/resultat.ts';
 import type { ResoudreProduit } from '../../domaine/commande.ts';
 import type { PrixRegle, ProduitRegle } from '../../domaine/types.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
@@ -42,8 +45,8 @@ import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
-import type { DependancesHarnais, ReponseAssistant } from '../../assistant/harnais.ts';
-import type { CorpsIssue } from '../../app/api/assistant/corps.ts';
+import { traiterDemande, type DependancesHarnais, type ReponseAssistant } from '../../assistant/harnais.ts';
+import { verifierClesPrecedente, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
 import { lireConfigurationAssistant, type ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { FUSEAU, dateDuJour } from '../dateProduction.ts';
 import { journaliser } from '../journal.ts';
@@ -97,6 +100,11 @@ type DonneesDemande = {
 export interface DelegueDemandes {
   count(args: { where: { appareil: string; creeLe: { gte: Date } } }): Promise<number>;
   create(args: { data: DonneesDemande; select: { id: true } }): Promise<{ id: number }>;
+  update(args: {
+    where: { id: number };
+    data: Omit<DonneesDemande, 'appareil' | 'champsCorriges' | 'fournisseur' | 'modele'>;
+    select: { id: true };
+  }): Promise<{ id: number }>;
   updateMany(args: {
     where: { id: number; appareil: string; issue: null };
     data: { issue: IssueDemande; issueLe: Date; champsCorriges?: ChampCorrigeable[] };
@@ -179,37 +187,115 @@ function ligneDeLaReponse(reponse: ReponseAssistant): Pick<DonneesDemande, 'genr
 }
 
 /**
- * Enregistre une demande (une ligne de DemandeAssistant) et rend son id.
- * `remplace` (« corriger par une phrase ») : si c'est une demande de CET
- * appareil sans issue, elle passe à « remplacee » dans la même transaction —
- * seulement si l'assistant a répondu (après un échec, l'ancienne fiche reste).
+ * RÉSERVE la ligne d'une demande AVANT d'appeler l'IA : compte du jour puis
+ * création, à la suite, dans une transaction. La ligne naît « echec » (résumé
+ * vide, 0 unité) : une demande coupée en route compte honnêtement comme un
+ * échec, et une demande lancée pendant qu'une autre attend l'IA la voit dans
+ * son compte. null : plafond atteint, rien n'est créé.
  */
-export async function enregistrerDemande(
-  d: { appareil: string; reponse: ReponseAssistant; config: ConfigurationAssistant; remplace: number | null },
+export async function reserverDemande(
+  d: { appareil: string; config: ConfigurationAssistant; maintenant: Date },
   client?: ClientDemandes,
-): Promise<number> {
+): Promise<number | null> {
   const c = client ?? (await clientParDefaut());
-  const data: DonneesDemande = {
-    appareil: d.appareil,
-    ...ligneDeLaReponse(d.reponse),
-    champsCorriges: [],
-    fournisseur: d.config.fournisseur,
-    modele: d.config.modele,
-    unitesEntree: d.reponse.unites.entree,
-    unitesSortie: d.reponse.unites.sortie,
-    tours: d.reponse.tours,
-  };
-  const remplace = d.reponse.ok ? d.remplace : null;
+  const depuis = debutDuJourBruxelles(d.maintenant);
   return c.$transaction(async (tx) => {
-    const cree = await tx.demandeAssistant.create({ data, select: { id: true } });
+    const deja = await tx.demandeAssistant.count({ where: { appareil: d.appareil, creeLe: { gte: depuis } } });
+    if (deja >= PLAFOND_DEMANDES_PAR_JOUR) return null;
+    const cree = await tx.demandeAssistant.create({
+      data: {
+        appareil: d.appareil,
+        genre: 'echec',
+        resume: { ...RESUME_VIDE },
+        libellesLibres: [],
+        issue: null,
+        champsCorriges: [],
+        fournisseur: d.config.fournisseur,
+        modele: d.config.modele,
+        unitesEntree: 0,
+        unitesSortie: 0,
+        tours: 0,
+      },
+      select: { id: true },
+    });
+    return cree.id;
+  });
+}
+
+/**
+ * Complète la ligne réservée avec la réponse du harnais (genre, résumé sans
+ * donnée client, libellés libres, issue, unités, tours). `remplace` (« corriger
+ * par une phrase ») : si c'est une demande de CET appareil sans issue, elle
+ * passe à « remplacee » dans la même transaction — seulement si l'assistant a
+ * répondu (après un échec, l'ancienne fiche reste à l'écran).
+ */
+export async function completerDemande(
+  d: { id: number; appareil: string; reponse: ReponseAssistant; remplace: number | null },
+  client?: ClientDemandes,
+): Promise<void> {
+  const c = client ?? (await clientParDefaut());
+  const remplace = d.reponse.ok && d.remplace !== d.id ? d.remplace : null;
+  await c.$transaction(async (tx) => {
+    await tx.demandeAssistant.update({
+      where: { id: d.id },
+      data: {
+        ...ligneDeLaReponse(d.reponse),
+        unitesEntree: d.reponse.unites.entree,
+        unitesSortie: d.reponse.unites.sortie,
+        tours: d.reponse.tours,
+      },
+      select: { id: true },
+    });
     if (remplace !== null) {
       await tx.demandeAssistant.updateMany({
         where: { id: remplace, appareil: d.appareil, issue: null },
         data: { issue: 'remplacee', issueLe: new Date() },
       });
     }
-    return cree.id;
   });
+}
+
+export type IssueExecution =
+  | { type: 'refus'; echec: Echec }
+  | { type: 'reponse'; demandeId: number; reponse: ReponseAssistant };
+
+/**
+ * Une demande, de bout en bout, dans cet ordre : catalogue du jour ; clés de
+ * la `precedente` relues contre lui (refus sans rien réserver) ; réservation
+ * (plafond) ; harnais ; ligne complétée. Le fournisseur et la lecture du
+ * contexte arrivent par paramètre (testables sans réseau ni base).
+ * Une exception après la réservation laisse la ligne « echec », comptée.
+ */
+export async function executerDemande(
+  d: {
+    appareil: string;
+    corps: CorpsDemande;
+    config: ConfigurationAssistant;
+    maintenant: Date;
+    route: string;
+    fournisseur: FournisseurIA;
+    chargerDependances?: (maintenant: Date, route: string) => Promise<Omit<DependancesHarnais, 'fournisseur'>>;
+  },
+  client?: ClientDemandes,
+): Promise<IssueExecution> {
+  const deps = await (d.chargerDependances ?? dependancesServeur)(d.maintenant, d.route);
+  const cleInconnue = verifierClesPrecedente(d.corps.precedente, deps.lecture);
+  if (cleInconnue) return { type: 'refus', echec: cleInconnue };
+
+  const demandeId = await reserverDemande({ appareil: d.appareil, config: d.config, maintenant: d.maintenant }, client);
+  if (demandeId === null) {
+    return { type: 'refus', echec: signaler('ERR_ASSISTANT_PLAFOND', { plafond: PLAFOND_DEMANDES_PAR_JOUR }) };
+  }
+
+  const { demandePrecedente, ...entree } = d.corps;
+  const reponse = await traiterDemande(entree, { ...deps, fournisseur: d.fournisseur });
+  await completerDemande({ id: demandeId, appareil: d.appareil, reponse, remplace: demandePrecedente }, client);
+  return { type: 'reponse', demandeId, reponse };
+}
+
+/** GET : disponible seulement pour l'appareil du manager, et si le serveur est configuré. */
+export function assistantDisponible(estAppareilManager: boolean, config: ConfigurationAssistant | null): boolean {
+  return estAppareilManager && config !== null;
 }
 
 /** Issue notée par l'écran. false si la demande n'est pas à cet appareil ou a déjà une issue. */
