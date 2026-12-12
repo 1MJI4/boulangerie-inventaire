@@ -28,7 +28,9 @@ export interface VersionPourChangement {
 export type OperationPrix =
   | { type: 'fermer'; versionId: number; valideAu: string }
   | { type: 'reprendre'; versionId: number; prixCentimes: number; valideDu: string | null } // valideDu null = date inchangée
-  | { type: 'inserer'; prixCentimes: number; valideDu: string; copierDe: number }; // id de la version recopiée
+  // copierDe : id de la version recopiée. valideAu : fin déjà prévue de la version en cours
+  // (postérieure à aujourd'hui), gardée par la nouvelle version ; null = sans fin.
+  | { type: 'inserer'; prixCentimes: number; valideDu: string; valideAu: string | null; copierDe: number };
 
 export interface PlanChangementPrix {
   operations: OperationPrix[];
@@ -66,14 +68,22 @@ export function planifierChangementPrix(
   const operations: OperationPrix[] = [];
 
   if (futures.length === 0) {
+    // Le produit s'arrête ce soir et rien n'est prévu ensuite : il n'aura pas de prix
+    // demain, un prix « dès demain » n'a pas de sens (même refus qu'un produit sans prix).
+    if (enCours.valideAu === aujourdhui) {
+      return signaler('ERR_PRODUIT_INCONNU', {}, { champ: 'cleCatalogue' });
+    }
     if (prixCentimes !== enCours.prixCentimes) {
       operations.push({ type: 'fermer', versionId: enCours.id, valideAu: aujourdhui });
-      operations.push({ type: 'inserer', prixCentimes, valideDu: demain, copierDe: enCours.id });
+      // La fin déjà prévue (ici forcément après aujourd'hui) est gardée : un changement de
+      // prix ne prolonge jamais un produit au-delà de son dernier jour. Fin = demain :
+      // version d'un seul jour (valideDu = valideAu), acceptée par la base (valideAu >= valideDu).
+      operations.push({ type: 'inserer', prixCentimes, valideDu: demain, valideAu: enCours.valideAu, copierDe: enCours.id });
     }
     return succes({ operations, remplacePrixPrevuCentimes: null, effetLe: demain });
   }
 
-  // HYPOTHÈSE À VALIDER : un tarif importé prévu pour plus tard est remplacé par le prix du manager (question à ajouter en Tâche 6)
+  // HYPOTHÈSE À VALIDER : un tarif importé prévu pour plus tard est remplacé par le prix du manager (question 138, docs/QUESTIONS-GERANT.md)
   const [premiere, ...suivantes] = futures;
   const reprises: OperationPrix[] = [];
   let fermeture: OperationPrix | null = null;

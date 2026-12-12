@@ -14,6 +14,8 @@ import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts
 import { libelleCorrection, signaler } from '../../domaine/messages.ts';
 import { sortieDe } from '../commande/sorties.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
+import { dateEnTexte } from '../../catalogue/normaliser.ts';
+import { lendemain } from '../../domaine/changementPrix.ts';
 import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 
 export type FormSimple = { nom: string; rayon: string | null; prix: string; enGrille: boolean };
@@ -318,6 +320,16 @@ const LIBELLE_BASE: Readonly<Record<LignePrixTarif['basePrix'], string>> = {
 export function libelleDuPrix(ligne: Pick<LignePrixTarif, 'basePrix' | 'plancher'>): string {
   const base = LIBELLE_BASE[ligne.basePrix];
   return ligne.plancher ? `${base}, à partir de` : base;
+}
+
+/**
+ * Quand vaut le prochain prix d'une ligne : « Demain » seulement si sa version commence
+ * le lendemain de `aujourdhui` (date du magasin, donnée par l'écran), sinon
+ * « À partir du JJ/MM/AAAA ». null : aucune version prévue.
+ */
+export function quandProchainPrix(prochainPrixLe: string | null, aujourdhui: string): string | null {
+  if (prochainPrixLe === null) return null;
+  return prochainPrixLe === lendemain(aujourdhui) ? 'Demain' : `À partir du ${dateEnTexte(prochainPrixLe)}`;
 }
 
 // ------------------------------------------------------------ Récapitulatif

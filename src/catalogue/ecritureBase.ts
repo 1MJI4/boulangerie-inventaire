@@ -255,20 +255,53 @@ export function planifierEcriture(
 
     // --- Versions de prix
     // Prix tenu par le manager (R81, décision du propriétaire 11/12/2026) : le manager gagne.
-    // Au moins une version posée dans les réglages → toute la partie prix est sautée.
-    // HYPOTHÈSE À VALIDER : une fois changé par le manager, le prix d'un produit ne suit plus jamais les fichiers (question à ajouter en Tâche 6).
+    // Au moins une version posée dans les réglages → prix, minimums, maximum et unité de
+    // prix des fichiers ne sont plus repris (signalés seulement). SEULE exception : un
+    // fichier qui RETIRE le produit du tarif (décision du pilote, 12/12/2026) — le retrait
+    // s'applique, comme pour un produit ordinaire.
+    // HYPOTHÈSE À VALIDER : une fois changé par le manager, le prix d'un produit ne suit plus jamais les fichiers (question 139, docs/QUESTIONS-GERANT.md).
     if (e.prix.some((ve) => ve.source === SOURCE_PRIX_REGLAGES)) {
-      const dernierBase = plusRecent(e.prix.map((ve) => ({ du: dateBaseVersIso(ve.valideDu), prix: ve.prixCentimes })));
-      const dernierFichier = plusRecent(a.prix.map((va) => ({ du: va.valideDu, prix: va.prixCentimes })));
-      if (dernierBase && dernierFichier && dernierBase.prix !== dernierFichier.prix) {
+      const dernierBase = plusRecent(e.prix.map((ve) => ({ ...ve, du: dateBaseVersIso(ve.valideDu) })));
+      const dernierFichier = plusRecent(a.prix.map((va) => ({ ...va, du: va.valideDu })));
+      if (dernierBase && dernierFichier && dernierBase.prixCentimes !== dernierFichier.prixCentimes) {
         signalements.push(
           surProduit(
             "INFO_PRIX_MANAGER_GARDE",
             a.nom,
             a.cle,
-            `prix du manager ${formaterEuros(dernierBase.prix)} gardé, prix du fichier ${formaterEuros(dernierFichier.prix)} ignoré`,
+            `prix du manager ${formaterEuros(dernierBase.prixCentimes)} gardé, prix du fichier ${formaterEuros(dernierFichier.prixCentimes)} ignoré`,
           ),
         );
+      }
+      // Minimums, maximum, unité de prix : rien n'est écrit, mais la personne qui importe le sait.
+      const ignores = dernierBase && dernierFichier ? seuilsDifferents(dernierBase, dernierFichier) : [];
+      if (ignores.length > 0) signalements.push(surProduit("AVERT_SEUIL_TARIF_IGNORE", a.nom, a.cle, enumerer(ignores)));
+      // Retrait par le fichier : même chemin qu'un produit ordinaire (fermeture à la date du
+      // fichier, même garde de date passée), appliqué aux versions qui vont au-delà.
+      const fin = dernierFichier?.valideAu ?? null;
+      if (fin !== null) {
+        let ferme = false;
+        for (const ve of e.prix) {
+          const du = dateBaseVersIso(ve.valideDu);
+          const au = ve.valideAu === null ? null : dateBaseVersIso(ve.valideAu);
+          if (au !== null && au <= fin) continue; // s'arrête déjà au plus tard ce jour-là
+          if (du > fin) {
+            // Prix du manager prévu APRÈS la fin du fichier : il ne se ferme pas (fin avant le
+            // début), et l'import ne supprime jamais. Refus, comme toute période qui diffère.
+            // HYPOTHÈSE À VALIDER : le manager a changé le prix d'un produit que le fichier retire avant ce changement.
+            signalements.push(
+              surProduit("ERR_PERIODE_DIFFERENTE", a.nom, a.cle, `prix changé par le manager à partir du ${dateEnTexte(du)}, retiré du tarif le ${dateEnTexte(fin)}`),
+            );
+            continue;
+          }
+          if (du <= aujourdhui && fin < hier) {
+            signalements.push(surProduit("ERR_DATE_EFFET_PASSEE", a.nom, a.cle, `nouveau tarif au ${dateEnTexte(nouvelleDate(fin))}`));
+            continue;
+          }
+          fermetures.push({ type: "fermerVersion", prixProduitId: ve.id, cle: a.cle, valideAu: fin });
+          ferme = true;
+        }
+        if (ferme) signalements.push(surProduit("AVERT_PRODUIT_MANAGER_RETIRE", a.nom, a.cle, dateEnTexte(fin)));
       }
       if (signalements.length + modifications.length + fermetures.length + insertions.length === nbAvant) produitsInchanges++;
       continue;
@@ -337,10 +370,27 @@ export function planifierEcriture(
 }
 
 /** Version au `du` le plus récent (dates ISO : l'ordre du texte est l'ordre des jours). */
-function plusRecent(liste: readonly { du: DateISO; prix: number }[]): { du: DateISO; prix: number } | undefined {
-  let r: { du: DateISO; prix: number } | undefined;
+function plusRecent<T extends { du: DateISO }>(liste: readonly T[]): T | undefined {
+  let r: T | undefined;
   for (const x of liste) if (!r || x.du > r.du) r = x;
   return r;
+}
+
+type Seuils = Pick<PrixAttendu, "basePrix" | "minimum" | "minimumParSymbole" | "maximum">;
+
+/** Ce qui diffère entre deux versions, dit en clair pour le rapport (« le minimum », « l’unité de prix »…). */
+function seuilsDifferents(base: Seuils, fichier: Seuils): string[] {
+  const d: string[] = [];
+  if (base.minimum !== fichier.minimum) d.push("le minimum");
+  if (base.minimumParSymbole !== fichier.minimumParSymbole) d.push("le minimum par symbole");
+  if (base.maximum !== fichier.maximum) d.push("le maximum");
+  if (base.basePrix !== fichier.basePrix) d.push("l’unité de prix");
+  return d;
+}
+
+/** « a », « a et b », « a, b et c ». */
+function enumerer(mots: readonly string[]): string {
+  return mots.length <= 1 ? mots.join("") : `${mots.slice(0, -1).join(", ")} et ${mots[mots.length - 1]}`;
 }
 
 /** Lendemain calendaire (date d'effet d'une version dont la précédente ferme à `veilleEffet`). */

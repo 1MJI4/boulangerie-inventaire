@@ -41,6 +41,7 @@ import {
   refusPrenomVide,
   filtrerPrixTarif,
   libelleDuPrix,
+  quandProchainPrix,
 } from './formulaireAjout.ts';
 
 const PAR = 'Nadia';
@@ -412,6 +413,7 @@ const ligneTarif = (nom: string, rayon: string, autre: Partial<LignePrixTarif> =
   plancher: false,
   prixCentimes: 1,
   prochainPrixCentimes: null,
+  prochainPrixLe: null,
   ajoute: false,
   ...autre,
 });
@@ -450,4 +452,12 @@ test('libellé du prix : les cinq cas', () => {
 test('libellé du prix : un plancher à la pièce dit « à partir de » (jamais présenté comme un prix fixe)', () => {
   assert.equal(libelleDuPrix({ basePrix: 'piece', plancher: true }), 'la pièce, à partir de');
   assert.notEqual(libelleDuPrix({ basePrix: 'piece', plancher: true }), libelleDuPrix({ basePrix: 'piece', plancher: false }));
+});
+
+test('prochain prix : « Demain » seulement si la version commence le lendemain, sinon « À partir du JJ/MM/AAAA »', () => {
+  assert.equal(quandProchainPrix('2026-12-13', '2026-12-12'), 'Demain');
+  assert.equal(quandProchainPrix('2026-12-22', '2026-12-12'), 'À partir du 22/12/2026');
+  assert.equal(quandProchainPrix('2027-01-01', '2026-12-31'), 'Demain', 'passage d’année');
+  assert.equal(quandProchainPrix('2026-12-12', '2026-12-12'), 'À partir du 12/12/2026', 'jamais « Demain » pour aujourd’hui');
+  assert.equal(quandProchainPrix(null, '2026-12-12'), null);
 });

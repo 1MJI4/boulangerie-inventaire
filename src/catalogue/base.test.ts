@@ -682,6 +682,111 @@ test("produit ajouté (R77) avec une version du manager : toujours INFO_GERE_DAN
   assert.equal(plan.operations.length, 0);
 });
 
+/** Le fichier retire le produit : sa dernière version se ferme le `fin`, il n'est plus au dernier tarif. */
+function retireLe(a: ProduitAttendu, fin: DateISO): ProduitAttendu {
+  return { ...a, actif: false, prix: [{ ...a.prix[0], valideAu: fin }] };
+}
+const FIN_DU_MOIS = "2026-10-31";
+const MINIMUM_FICHIER = 10;
+const MAXIMUM_FICHIER = 20;
+
+test("prix du manager + produit retiré par le fichier : la version du manager se ferme à la date du fichier, avec AVERT_PRODUIT_MANAGER_RETIRE", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 720, autre.prix[0].prixCentimes);
+  const versionManager = existant.prix[1];
+  const plan = planifierEcriture([retireLe(a, FIN_DU_MOIS)], [existant], AUJOURDHUI);
+  assert.ok(plan.ok, JSON.stringify(plan.signalements));
+  const fermetures = plan.operations.filter((o) => o.type === "fermerVersion");
+  assert.deepEqual(fermetures, [{ type: "fermerVersion", prixProduitId: versionManager.id, cle: a.cle, valideAu: FIN_DU_MOIS }]);
+  assert.ok(!plan.operations.some((o) => o.type === "insererVersion"), "aucun prix du fichier n'est inséré");
+  assert.ok(plan.operations.some((o) => o.type === "modifierProduit" && o.champs.actif === false), "la fiche passe inactive, comme avant");
+  const avert = plan.signalements.filter((s) => s.code === "AVERT_PRODUIT_MANAGER_RETIRE");
+  assert.equal(avert.length, 1);
+  assert.equal(avert[0].niveau, "avertissement");
+  assert.equal(avert[0].produitId, a.cle);
+  assert.ok(avert[0].message.includes("retiré du tarif le 31/10/2026"), avert[0].message);
+  assert.ok(avert[0].message.includes("s’arrête ce jour-là"), avert[0].message);
+  assert.equal(plan.resume.versionsFermees, 1);
+});
+
+test("prix du manager + produit retiré : relancer l'import une fois la fermeture faite ne change plus rien", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 721, autre.prix[0].prixCentimes);
+  existant.prix[1].valideAu = new Date(`${FIN_DU_MOIS}T00:00:00.000Z`);
+  existant.actif = false;
+  const plan = planifierEcriture([retireLe(a, FIN_DU_MOIS)], [existant], AUJOURDHUI);
+  assert.ok(plan.ok);
+  assert.equal(plan.operations.length, 0);
+  assert.ok(!plan.signalements.some((s) => s.code === "AVERT_PRODUIT_MANAGER_RETIRE"));
+});
+
+test("prix du manager + produit toujours au tarif : aucune fermeture, aucun AVERT_PRODUIT_MANAGER_RETIRE", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const plan = planifierEcriture([a], [existantDuFichier(a, 722, autre.prix[0].prixCentimes)], AUJOURDHUI);
+  assert.ok(plan.ok);
+  assert.ok(!plan.operations.some((o) => o.type === "fermerVersion"));
+  assert.ok(!plan.signalements.some((s) => s.code === "AVERT_PRODUIT_MANAGER_RETIRE"));
+});
+
+test("prix du manager + retrait à une date déjà passée : ERR_DATE_EFFET_PASSEE, comme un produit ordinaire, rien d'écrit", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 723, autre.prix[0].prixCentimes);
+  // Prix du manager en vigueur depuis début octobre ; le fichier retire le produit au 5.
+  existant.prix[0].valideAu = new Date("2026-09-30T00:00:00.000Z");
+  existant.prix[1].valideDu = new Date("2026-10-01T00:00:00.000Z");
+  const plan = planifierEcriture([retireLe(a, "2026-10-05")], [existant], AUJOURDHUI);
+  assert.equal(plan.ok, false);
+  assert.ok(plan.signalements.some((s) => s.code === "ERR_DATE_EFFET_PASSEE" && s.produitId === a.cle));
+  assert.equal(plan.operations.length, 0);
+});
+
+test("prix du manager prévu APRÈS la date de retrait du fichier : refus ERR_PERIODE_DIFFERENTE (jamais de suppression)", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 724, autre.prix[0].prixCentimes); // prix du manager dès aujourd'hui
+  const plan = planifierEcriture([retireLe(a, veille(AUJOURDHUI))], [existant], AUJOURDHUI);
+  assert.equal(plan.ok, false);
+  assert.ok(plan.signalements.some((s) => s.code === "ERR_PERIODE_DIFFERENTE" && s.produitId === a.cle));
+  assert.ok(!plan.signalements.some((s) => s.code === "AVERT_PRODUIT_MANAGER_RETIRE"));
+});
+
+test("prix du manager + minimum changé dans le fichier, même prix : AVERT_SEUIL_TARIF_IGNORE, aucune opération", () => {
+  const [a] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 725, a.prix[0].prixCentimes);
+  const fichier: ProduitAttendu = { ...a, prix: [{ ...a.prix[0], minimum: MINIMUM_FICHIER }] };
+  const plan = planifierEcriture([fichier], [existant], AUJOURDHUI);
+  assert.ok(plan.ok, JSON.stringify(plan.signalements));
+  assert.equal(plan.operations.length, 0);
+  assert.ok(!plan.signalements.some((s) => s.code === "INFO_PRIX_MANAGER_GARDE"), "prix égaux : pas d'info de prix");
+  const avert = plan.signalements.filter((s) => s.code === "AVERT_SEUIL_TARIF_IGNORE");
+  assert.equal(avert.length, 1);
+  assert.equal(avert[0].niveau, "avertissement");
+  assert.ok(avert[0].message.includes("le fichier change le minimum, mais"), avert[0].message);
+  assert.ok(avert[0].message.includes("rien n’est modifié"), avert[0].message);
+});
+
+test("prix du manager + minimum, maximum et unité de prix changés : un seul avertissement qui les nomme tous", () => {
+  const [a] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 726, a.prix[0].prixCentimes);
+  const fichier: ProduitAttendu = { ...a, prix: [{ ...a.prix[0], minimum: MINIMUM_FICHIER, maximum: MAXIMUM_FICHIER, basePrix: "personne" }] };
+  const plan = planifierEcriture([fichier], [existant], AUJOURDHUI);
+  assert.equal(plan.operations.length, 0);
+  const avert = plan.signalements.filter((s) => s.code === "AVERT_SEUIL_TARIF_IGNORE");
+  assert.equal(avert.length, 1);
+  assert.ok(avert[0].message.includes("le minimum, le maximum et l’unité de prix"), avert[0].message);
+});
+
+test("prix du manager + seuils et prix égaux (minimum renseigné des deux côtés) : aucun signalement", () => {
+  const [a] = deuxProduitsUneVersion();
+  const fichier: ProduitAttendu = { ...a, prix: [{ ...a.prix[0], minimum: MINIMUM_FICHIER }] };
+  const existant = existantDuFichier(fichier, 727, a.prix[0].prixCentimes);
+  existant.prix[1].minimum = MINIMUM_FICHIER;
+  const plan = planifierEcriture([fichier], [existant], AUJOURDHUI);
+  assert.ok(plan.ok);
+  assert.equal(plan.operations.length, 0);
+  assert.equal(plan.signalements.length, 0, JSON.stringify(plan.signalements));
+  assert.equal(plan.resume.produitsInchanges, 1);
+});
+
 // ------------------------------------------------------------ Lecture : échecs typés
 
 test("base sans catalogue : ERR_CATALOGUE_ABSENT, jamais de repli", async () => {

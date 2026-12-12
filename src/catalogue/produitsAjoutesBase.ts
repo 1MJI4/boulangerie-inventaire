@@ -124,11 +124,16 @@ export interface EnteteVersion {
 
 export const SOURCE_PRIX_REGLAGES = "reglages";
 
-/** Contenu d'une version à créer : prix, base, début, seuils et TVA. */
+/** Contenu d'une version à créer : prix, base, début, fin, seuils et TVA. */
 export interface VersionAInserer {
   prixCentimes: number;
   basePrix: BasePrix;
   valideDu: DateISO;
+  /**
+   * Fin déjà prévue de la version remplacée (R81 : un changement de prix la garde) ;
+   * absente ou null = version ouverte, sans fin.
+   */
+  valideAu?: DateISO | null;
   minimum: number | null;
   minimumParSymbole: number | null;
   maximum: number | null;
@@ -183,7 +188,7 @@ export interface DepotProduitsAjoutes {
    * (source « reglages », sans code de version, signée). Seuils, base et TVA inchangés.
    */
   reprendreVersionFuture(versionId: number, champs: { prixCentimes: number; valideDu: DateISO | null } & EnteteVersion): Promise<void>;
-  /** Nouvelle version ouverte (valideAu NULL). Seuils et TVA écrits tels que reçus (NULL pour un produit ajouté). */
+  /** Nouvelle version : valideAu tel que reçu (absent = NULL, ouverte). Seuils et TVA écrits tels que reçus (NULL pour un produit ajouté). */
   insererVersion(cle: string, v: VersionAInserer & EnteteVersion): Promise<void>;
   /** Exécute `travail` dans une transaction : tout est écrit, ou rien. */
   transaction<T>(travail: (tx: DepotProduitsAjoutes) => Promise<T>): Promise<T>;
@@ -240,6 +245,8 @@ export interface LignePrixTarif {
   prixCentimes: number;
   /** Prix de la prochaine version prévue, s'il diffère ; sinon null. */
   prochainPrixCentimes: number | null;
+  /** Début (AAAA-MM-JJ) de la prochaine version prévue ; null s'il n'y en a pas. */
+  prochainPrixLe: DateISO | null;
   /** true = ajouté par le manager (R77), false = importé. */
   ajoute: boolean;
 }
@@ -426,6 +433,7 @@ function lignePrixTarif(f: FicheBase, jour: DateISO): LignePrixTarif | null {
     plancher: prixEstPlancherDepuisBase(f.regimePrix, v.basePrix, estSupplement(grilleDuRegime(f.regimePrix), f.categorie, f.nom)),
     prixCentimes: v.prixCentimes,
     prochainPrixCentimes: suivante && suivante.prixCentimes !== v.prixCentimes ? suivante.prixCentimes : null,
+    prochainPrixLe: suivante ? suivante.valideDu : null,
     // Seul un vrai nom de manager dit « ajouté » : NULL ou champ absent = importé.
     ajoute: typeof f.ajoutePar === "string",
   };
@@ -577,7 +585,8 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
 
   /**
    * R81 : applique, DANS L'ORDRE REÇU, les opérations de `planifierChangementPrix`.
-   * Une version insérée recopie base, seuils et TVA de la version `copierDe` ;
+   * Une version insérée recopie base, seuils et TVA de la version `copierDe`, et garde
+   * la fin déjà prévue de la version en cours (`valideAu` de l'opération) ;
    * l'unité et le régime (sur la fiche) ne changent jamais.
    */
   async function appliquerPlan(tx: DepotProduitsAjoutes, f: FicheBase, operations: readonly OperationPrix[], par: string): Promise<void> {
@@ -592,6 +601,7 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
         await tx.insererVersion(f.cle, {
           prixCentimes: op.prixCentimes,
           valideDu: op.valideDu,
+          valideAu: op.valideAu,
           basePrix: modele.basePrix,
           minimum: modele.minimum,
           minimumParSymbole: modele.minimumParSymbole,

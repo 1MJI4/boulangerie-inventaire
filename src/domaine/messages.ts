@@ -379,6 +379,10 @@ export type ParametresMessages = {
   AVERT_FAVORI_EN_DOUBLE: ParametresImport;
   AVERT_LIBELLE_MODIFIE: ParametresImport;
   AVERT_PRODUIT_HORS_FICHIERS: ParametresImport;
+  /** R81 : produit au prix changé par le manager, retiré par le fichier. `precision` : date de fin (JJ/MM/AAAA). */
+  AVERT_PRODUIT_MANAGER_RETIRE: ParametresImport;
+  /** R81 : produit au prix changé par le manager dont le fichier change un seuil. `precision` : « le minimum et le maximum »… */
+  AVERT_SEUIL_TARIF_IGNORE: ParametresImport;
   AVERT_ECART_AFFICHE_EXCEL: ParametresImport;
   AVERT_LIBELLE_AFFICHE_EXCEL: ParametresImport;
   AVERT_RAPPROCHEMENT_INTROUVABLE: ParametresImport;
@@ -1449,6 +1453,21 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     'Libellé modifié', 'Même produit, historique conservé : vérifiez que les employés le reconnaîtront.'),
   AVERT_PRODUIT_HORS_FICHIERS: rapport('avertissement', 'produit présent sur le serveur mais dans aucun fichier.',
     'Produit présent dans l’application mais absent des fichiers', 'Il est laissé tel quel ; vérifiez avec le manager s’il est toujours vendu.'),
+  AVERT_PRODUIT_MANAGER_RETIRE: {
+    niveau: 'avertissement',
+    cas: 'Import du catalogue : produit dont le prix a été changé par le manager, retiré du tarif par le fichier : le retrait s’applique.',
+    message: (p) =>
+      (p.ou ? `${p.ou} — ` : '') +
+      `retiré du tarif${p.precision ? ` le ${p.precision}` : ''}. Le prix changé par le manager s’arrête ce jour-là.`,
+  },
+  AVERT_SEUIL_TARIF_IGNORE: {
+    niveau: 'avertissement',
+    cas: 'Import du catalogue : le fichier change un minimum, un maximum ou l’unité de prix d’un produit dont le prix a été changé par le manager : rien n’est modifié.',
+    message: (p) =>
+      (p.ou ? `${p.ou} — ` : '') +
+      `le fichier change ${p.precision ?? 'un minimum, le maximum ou l’unité de prix'}, mais ce produit a un prix changé par le manager : rien n’est modifié. ` +
+      'Pour appliquer le nouveau tarif à ce produit, voyez avec le manager.',
+  },
   AVERT_ECART_AFFICHE_EXCEL: rapport('avertissement', 'prix différent entre l’affiche du gérant et le tarif comptoir.',
     'Prix différent entre l’affiche et le tarif comptoir', 'Signalez l’écart au manager.'),
   AVERT_LIBELLE_AFFICHE_EXCEL: rapport('avertissement', 'libellé différent entre l’affiche du gérant et le tarif comptoir (LOI 5).',

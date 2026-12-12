@@ -622,7 +622,8 @@ export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transact
           prixCentimes: v.prixCentimes,
           basePrix: v.basePrix,
           valideDu: dateIsoVersBase(v.valideDu),
-          valideAu: null,
+          // Fin déjà prévue gardée par un changement de prix (R81) ; absente = ouverte.
+          valideAu: v.valideAu ? dateIsoVersBase(v.valideAu) : null,
           minimum: v.minimum,
           minimumParSymbole: v.minimumParSymbole,
           maximum: v.maximum,

@@ -18,13 +18,24 @@ import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { Alerte, Bouton, Carte, Chargement } from '@/components/ui';
 import { Signalement } from '@/components/signalement';
 import { formaterEuros } from '@/domaine/argent';
+import { dateDuJour } from '@/lib/dateProduction';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, changerPrixTarif, lirePrixTarif, type LignePrixTarif, type PrixChange } from './apiProduits';
 import { CHAMP_FENETRE, ChampPar, ChampPrix, Fenetre, RefusAffiche, focaliserPrenom, sortieSansCible } from './Fenetre';
-import { filtrerPrixTarif, libelleDuPrix, refusPrenomVide } from './formulaireAjout';
+import { filtrerPrixTarif, libelleDuPrix, quandProchainPrix, refusPrenomVide } from './formulaireAjout';
 
 /** Au-delà, la liste deviendrait illisible au doigt : on demande de préciser. */
 const RESULTATS_MAX = 30;
+
+/**
+ * « Demain : X € » ou « À partir du JJ/MM/AAAA : X € » (quandProchainPrix), d'après la date
+ * renvoyée par la route et la date du jour du magasin (dateDuJour, fuseau de Bruxelles).
+ */
+function texteProchainPrix(ligne: LignePrixTarif): string | null {
+  if (ligne.prochainPrixCentimes === null) return null;
+  const quand = quandProchainPrix(ligne.prochainPrixLe, dateDuJour());
+  return quand === null ? null : `${quand} : ${formaterEuros(ligne.prochainPrixCentimes)}`;
+}
 
 /** Le prix d'une ligne, tel que renvoyé (formaterEuros) suivi de son libellé (« le kilo »). */
 function PrixLigne({ centimes, ligne, grand = false }: { centimes: number; ligne: LignePrixTarif; grand?: boolean }) {
@@ -177,8 +188,8 @@ export function PrixDuTarif({
                     <span className="text-sm text-ink-2">{l.sousCategorie ? `${l.rayon} · ${l.sousCategorie}` : l.rayon}</span>
                     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <PrixLigne centimes={l.prixCentimes} ligne={l} />
-                      {l.prochainPrixCentimes !== null ? (
-                        <span className="chiffres text-sm font-semibold text-accent">Demain : {formaterEuros(l.prochainPrixCentimes)}</span>
+                      {texteProchainPrix(l) !== null ? (
+                        <span className="chiffres text-sm font-semibold text-accent">{texteProchainPrix(l)}</span>
                       ) : null}
                     </span>
                   </button>
@@ -272,9 +283,7 @@ function FenetrePrixTarif({
         <div className="rounded-2xl bg-segment-fond p-4">
           <p className="text-sm text-ink-2">Prix actuel</p>
           <PrixLigne centimes={ligne.prixCentimes} ligne={ligne} grand />
-          {ligne.prochainPrixCentimes !== null ? (
-            <p className="chiffres text-base text-ink-2">Demain : {formaterEuros(ligne.prochainPrixCentimes)}</p>
-          ) : null}
+          {texteProchainPrix(ligne) !== null ? <p className="chiffres text-base text-ink-2">{texteProchainPrix(ligne)}</p> : null}
         </div>
         <div>
           <ChampPrix

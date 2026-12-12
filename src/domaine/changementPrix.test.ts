@@ -41,7 +41,7 @@ test('cas simple : fermer aujourd\'hui puis insérer demain', () => {
   if (r.ok) {
     assert.deepEqual(r.donnees.operations, [
       { type: 'fermer', versionId: 1, valideAu: AUJOURDHUI },
-      { type: 'inserer', prixCentimes: NOUVEAU_PRIX, valideDu: DEMAIN, copierDe: 1 },
+      { type: 'inserer', prixCentimes: NOUVEAU_PRIX, valideDu: DEMAIN, valideAu: null, copierDe: 1 },
     ]);
     assert.equal(r.donnees.remplacePrixPrevuCentimes, null);
     assert.equal(r.donnees.effetLe, DEMAIN);
@@ -123,4 +123,47 @@ test('passage de mois et d\'année', () => {
     assert.equal(r.donnees.effetLe, '2027-01-01');
     assert.equal(r.donnees.operations[1].type === 'inserer' && r.donnees.operations[1].valideDu, '2027-01-01');
   }
+});
+
+// ------------------------------------------------------------ Fin déjà prévue de la version en cours (I3)
+
+const DANS_DIX_JOURS = '2026-12-22';
+
+test('fin prévue dans 10 jours, sans future : la nouvelle version garde cette fin', () => {
+  const r = planifierChangementPrix([enCours({ valideAu: DANS_DIX_JOURS })], AUJOURDHUI, NOUVEAU_PRIX);
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.deepEqual(r.donnees.operations, [
+      { type: 'fermer', versionId: 1, valideAu: AUJOURDHUI },
+      { type: 'inserer', prixCentimes: NOUVEAU_PRIX, valideDu: DEMAIN, valideAu: DANS_DIX_JOURS, copierDe: 1 },
+    ]);
+  }
+});
+
+test('fin prévue demain : version d\'un seul jour (début = fin = demain)', () => {
+  const r = planifierChangementPrix([enCours({ valideAu: DEMAIN })], AUJOURDHUI, NOUVEAU_PRIX);
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.deepEqual(r.donnees.operations, [
+      { type: 'fermer', versionId: 1, valideAu: AUJOURDHUI },
+      { type: 'inserer', prixCentimes: NOUVEAU_PRIX, valideDu: DEMAIN, valideAu: DEMAIN, copierDe: 1 },
+    ]);
+  }
+});
+
+test('fin prévue aujourd\'hui, rien après : pas de prix demain → ERR_PRODUIT_INCONNU, même au prix actuel', () => {
+  for (const prix of [NOUVEAU_PRIX, PRIX_EN_COURS]) {
+    const r = planifierChangementPrix([enCours({ valideAu: AUJOURDHUI })], AUJOURDHUI, prix);
+    assert.equal(r.ok, false, String(prix));
+    if (!r.ok) {
+      assert.equal(r.code, 'ERR_PRODUIT_INCONNU');
+      assert.equal(r.champ, 'cleCatalogue');
+    }
+  }
+});
+
+test('fin prévue mais même prix : aucune opération (la fin reste celle prévue)', () => {
+  const r = planifierChangementPrix([enCours({ valideAu: DANS_DIX_JOURS })], AUJOURDHUI, PRIX_EN_COURS);
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.donnees.operations, []);
 });
