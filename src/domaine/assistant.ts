@@ -53,6 +53,10 @@ export const LIMITE_TEXTE_ASSISTANT = 20_000;
 export const LIMITE_IMAGES_ASSISTANT = 4;
 /** Appels à l'IA par demande (boucle d'outils bornée). */
 export const TOURS_MAX_ASSISTANT = 6;
+/** Durée totale d'une demande, en millisecondes (vérifiée entre deux appels à l'IA ; l'écran abandonne un peu après). */
+export const DELAI_TOTAL_ASSISTANT_MS = 90_000;
+/** Marge laissée à l'écran du manager avant d'abandonner, en millisecondes (réponse du serveur en route). */
+export const MARGE_ECRAN_ASSISTANT_MS = 10_000;
 /** Demandes par appareil et par jour de Bruxelles. */
 export const PLAFOND_DEMANDES_PAR_JOUR = 60;
 /** Conservation des lignes `DemandeAssistant`, en mois. */

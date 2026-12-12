@@ -19,6 +19,19 @@ export const SEUIL_COMPTEUR_TEXTE = 18_000;
 export const CLE_SESSION_ASSISTANT = 'boulangerie:assistant';
 export const CLE_PREREMPLISSAGE = 'boulangerie:assistant:preremplissage';
 
+/**
+ * Profil Manager quitté, ou appareil plus reconnu : la discussion collée (nom, téléphone du client)
+ * et le préremplissage ne restent pas dans la mémoire de session.
+ */
+export function oublierSessionAssistant(): void {
+  try {
+    window.sessionStorage.removeItem(CLE_SESSION_ASSISTANT);
+    window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+  } catch {
+    /* rien à oublier */
+  }
+}
+
 export type EtatAssistant = {
   texte: string;
   fiches: FicheAssistant[];

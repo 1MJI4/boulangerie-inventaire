@@ -22,7 +22,14 @@ import { useRouter } from 'next/navigation';
 import { Alerte, Bouton, Chargement, Entete, LienBouton } from '@/components/ui';
 import { useProfil } from '@/components/ProfilAppareil';
 import { echecReseau, lireReponse } from '@/components/commande/modele';
-import { LIMITE_IMAGES_ASSISTANT, LIMITE_TEXTE_ASSISTANT, type FicheBrouillon, type PropositionBrouillon } from '@/domaine/assistant';
+import {
+  DELAI_TOTAL_ASSISTANT_MS,
+  LIMITE_IMAGES_ASSISTANT,
+  LIMITE_TEXTE_ASSISTANT,
+  MARGE_ECRAN_ASSISTANT_MS,
+  type FicheBrouillon,
+  type PropositionBrouillon,
+} from '@/domaine/assistant';
 import { signaler } from '@/domaine/messages';
 import type { Echec } from '@/domaine/resultat';
 import type { FicheAssistant } from '@/assistant/harnais';
@@ -145,6 +152,9 @@ export function EcranAssistant() {
       }
       setRefus(null);
       setEnvoi(true);
+      // Délai total du serveur + une marge : au-delà, l'écran ne reste pas bloqué (refus + « Ouvrir le formulaire »).
+      const abandon = new AbortController();
+      const minuteur = setTimeout(() => abandon.abort(), DELAI_TOTAL_ASSISTANT_MS + MARGE_ECRAN_ASSISTANT_MS);
       // Les fiches vont être remplacées : leur préremplissage n'a plus lieu d'être.
       oublierPreremplissage();
       try {
@@ -161,6 +171,7 @@ export function EcranAssistant() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(corps),
+            signal: abandon.signal,
           }),
         );
         if (r.ok) {
@@ -175,9 +186,14 @@ export function EcranAssistant() {
           setRefus({ echec: r });
         }
       } catch {
-        const e = echecReseau();
-        if (!e.ok) setRefus({ echec: e });
+        if (abandon.signal.aborted) {
+          setRefus({ echec: signaler('ERR_ASSISTANT_INDISPONIBLE', {}) });
+        } else {
+          const e = echecReseau();
+          if (!e.ok) setRefus({ echec: e });
+        }
       } finally {
+        clearTimeout(minuteur);
         setEnvoi(false);
       }
     },

@@ -19,6 +19,7 @@
 //    raisons sont rendues à l'IA, qui se reprend.
 
 import {
+  DELAI_TOTAL_ASSISTANT_MS,
   TOURS_MAX_ASSISTANT,
   controlerProposition,
   horsPortee,
@@ -74,6 +75,8 @@ export type DependancesHarnais = {
   lecture: LectureCatalogue;
   contexte: ContexteProposition;
   duJour: ContexteDuJour;
+  /** Horloge en millisecondes (par défaut `Date.now`) : injectée pour que les tests pilotent le délai total. */
+  maintenant?: () => number;
 };
 
 /** Message rendu à l'IA quand elle répond sans aucun outil. */
@@ -86,7 +89,7 @@ const RECU = 'reçu';
 // ---------------------------------------------------------------------------
 
 const BALISES = [BALISE_CONTEXTE, BALISE_SAISIE, BALISE_CONSIGNE, BALISE_PRECEDENTE];
-const BALISE_ECRITE = new RegExp(`<(/?\\s*(?:${BALISES.join('|')}))`, 'gi');
+const BALISE_ECRITE = new RegExp(`<(\\s*/?\\s*(?:${BALISES.join('|')}))`, 'gi');
 
 /** Neutralise nos balises écrites dans un texte reçu (« </saisie_manager> » → « ‹/saisie_manager> ») : le texte reste lisible. */
 function neutraliser(texte: string): string {
@@ -190,8 +193,12 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
   const unites: UnitesIA = { entree: 0, sortie: 0 };
   let tours = 0;
   const echec = (): ReponseAssistant => ({ ok: false, echec: signaler('ERR_ASSISTANT_INDISPONIBLE', {}), unites, tours });
+  const maintenant = deps.maintenant ?? Date.now;
+  const debut = maintenant();
 
   while (tours < TOURS_MAX_ASSISTANT) {
+    // Délai total dépassé : pas de nouvel appel (le tour en cours, lui, est déjà borné par le fournisseur).
+    if (tours > 0 && maintenant() - debut >= DELAI_TOTAL_ASSISTANT_MS) return echec();
     tours += 1;
     let reponse;
     try {

@@ -46,20 +46,22 @@ function retenu<T>(champ: ChampPropose<T>, cle: string, confirmes: readonly stri
 
 function ligneDuFormulaire(l: LigneFiche, i: number, confirmes: readonly string[], formes: ReglesForme): LigneEcran {
   const base = ligneVide(l.type === 'catalogue' ? l.produitId : null);
+  // Goût et forme se décident sur le gâteau COMMANDÉ : après R60 (≤ 8 parts), la ligne porte le gâteau du comptoir.
+  const cleGateau = l.type === 'catalogue' ? (l.origineSurCommande ?? l.produitId) : null;
   const commun: LigneEcran = {
     ...base,
     quantite: l.quantite,
     // Les goûts de la fiche remplacent le goût par défaut (Crème fraîche → Vanille) seulement s'il y en a.
-    gouts: l.gouts.length > 0 ? [...l.gouts] : base.gouts,
+    gouts: l.gouts.length > 0 ? [...l.gouts] : ligneVide(cleGateau).gouts,
     decorations: [...l.decorations],
     texteGateau: l.ecriture ?? '',
     precision: l.note ?? '',
   };
   if (l.type === 'catalogue' && l.produitId !== null) {
     const avecFormes = l.formes ? { ...commun, ...ecrireChiffresOuLettres(commun, l.formes) } : commun;
-    // R63 (propriétaire, 12/12/2026) : « c'est carré par défaut ». Seuls les gâteaux qui prennent une
+    // R63 (propriétaire, 12/12/2026) : « c'est carré par défaut », dès 4 parts. Seuls les gâteaux qui prennent une
     // forme (donnée `formes`, jamais le nom) ; le manager peut passer en rond (4 à 8 parts) dans le formulaire.
-    const forme = formeDemandee(l.produitId, formes) ? { forme: 'carre' as const } : {};
+    const forme = cleGateau !== null && formeDemandee(cleGateau, formes) ? { forme: 'carre' as const } : {};
     return { ...avecFormes, ...forme, origineSurCommande: l.origineSurCommande };
   }
   return {

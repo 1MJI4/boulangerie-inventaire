@@ -15,6 +15,7 @@ import { useMemoireLocale } from '@/lib/memoireLocale';
 import { etatApresReponse, type EtatAppareilManager } from '@/lib/appareilManager';
 import { nomDeclare } from '@/lib/auth/identite';
 import type { Profil } from '@/lib/profils';
+import { oublierSessionAssistant } from '@/components/assistant/etat';
 
 /** Au-delà, la réponse du serveur est tenue pour inconnue. */
 const DELAI_MAX_MS = 5000;
@@ -126,6 +127,8 @@ export function FournisseurAppareilManager({
     marquerFermetureARefaire(true);
     marquerRetenu(false);
     noterEtat('non');
+    // Profil Manager quitté : la discussion collée dans l'assistant ne reste pas en mémoire de session.
+    oublierSessionAssistant();
     // On attend la fermeture 2 s au plus, sans l'annuler : le geste n'est jamais bloqué.
     let minuterie: ReturnType<typeof setTimeout> | undefined;
     const delai = new Promise<void>((resoudre) => {
@@ -176,6 +179,11 @@ export function FournisseurAppareilManager({
   }, [concerne, rafraichir]);
 
   const etat: EtatAppareilManager = concerne ? etatServeur : 'non';
+
+  // Appareil qui n'est (plus) reconnu comme celui du manager : même oubli.
+  useEffect(() => {
+    if (concerne && etatServeur === 'non') oublierSessionAssistant();
+  }, [concerne, etatServeur]);
 
   const valeur = useMemo(
     () => ({

@@ -38,6 +38,7 @@ import {
   purgerAnciennesDemandes,
 } from '@/lib/serveur/assistant';
 import { lireCorpsDemande, lireCorpsIssue } from './corps';
+import { refuserSiPasManager } from './gardeManager';
 
 const SANS_CACHE = { 'Cache-Control': 'no-store' };
 
@@ -70,7 +71,8 @@ export async function POST(request: Request) {
   const garde = exigerRole(request, 'tablette', 'demander à l’assistant');
   if (!garde.ok) return garde.reponse;
   const route = 'POST /api/assistant';
-  if (!appareilManagerActif(request, garde.tablette)) return refus(signaler('ERR_ASSISTANT_RESERVE_MANAGER', {}));
+  const reserve = refuserSiPasManager(request, garde.tablette);
+  if (reserve) return reserve;
   const config = configurationAssistant();
   if (config === null) return indisponible();
   const appareil = garde.acces.appareil;
@@ -108,7 +110,8 @@ export async function PATCH(request: Request) {
   const garde = exigerRole(request, 'tablette', 'noter la suite d’une demande');
   if (!garde.ok) return garde.reponse;
   const route = 'PATCH /api/assistant';
-  if (!appareilManagerActif(request, garde.tablette)) return refus(signaler('ERR_ASSISTANT_RESERVE_MANAGER', {}));
+  const reserve = refuserSiPasManager(request, garde.tablette);
+  if (reserve) return reserve;
 
   try {
     const corps = lireCorpsIssue(await lireJson(request));

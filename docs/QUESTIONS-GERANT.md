@@ -792,7 +792,7 @@ l'avez pas confirmé ici.
 144. **Les clients doivent-ils être prévenus que leur discussion est lue par une IA ?** La
      discussion collée est envoyée au fournisseur d'IA pour être lue, puis **n'est pas gardée**
      par l'application. Mais les libellés des lignes libres sont gardés **tels que vous les
-     avez écrits** et peuvent contenir un prénom (« Gâteau pour Yasmine »). Une réponse en une
+     avez écrits**, avec le mot d'unité de la ligne (« personnes », « pièces »…), et peuvent contenir un prénom (« Gâteau pour Yasmine »). Une réponse en une
      phrase suffit : « J'informe les clients, gardez les libellés » ou « Masquez les libellés ».
      L'inscription au registre RGPD reste à faire par vous. *(en attendant : discussion non
      gardée, libellés gardés tels quels pendant 6 mois.)*

@@ -206,3 +206,19 @@ test('R63 : un gâteau qui prend une forme est prérempli en carré (modifiable)
   assert.equal(p.lignes[0].gouts[0], 'Matadi chocolat');
   assert.ok(p.lignes[1].forme == null);
 });
+
+test('R63 + R60 : le gâteau commandé devenu gâteau du comptoir (4 à 8 parts) est aussi prérempli en carré', () => {
+  const l = preremplir(1, fiche([ligne({ produitId: BAVAROIS_6P, origineSurCommande: BAVAROIS, quantite: 1, gouts: ['Framboise'] })]), []).lignes[0];
+  assert.equal(l.produitId, BAVAROIS_6P);
+  assert.equal(l.forme, 'carre');
+});
+
+test('R70 + R60 : Crème fraîche 6 parts sans goût garde le goût Vanille posé d’office', () => {
+  const l = preremplir(
+    1,
+    fiche([ligne({ produitId: 'gateaux-et-tartes/creme-fraiche/6p', origineSurCommande: CREME_FRAICHE, quantite: 1, gouts: [] })]),
+    [],
+  ).lignes[0];
+  assert.equal(l.produitId, 'gateaux-et-tartes/creme-fraiche/6p');
+  assert.deepEqual(l.gouts, ['Vanille']);
+});
