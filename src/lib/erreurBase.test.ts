@@ -72,6 +72,10 @@ test('statutHttp : technique vs refus métier', () => {
   assert.equal(statutHttp({ code: 'ERR_PRODUIT_INCONNU' }), 422);
   assert.equal(statutHttp({ code: 'ERR_TROP_DE_TENTATIVES' }), 429);
   assert.equal(statutHttp({ code: 'ERR_CODE_INCORRECT' }), 403);
+  assert.equal(statutHttp({ code: 'ERR_ASSISTANT_RESERVE_MANAGER' }), 403);
+  assert.equal(statutHttp({ code: 'ERR_ASSISTANT_INDISPONIBLE' }), 503);
+  assert.equal(statutHttp({ code: 'ERR_ASSISTANT_PLAFOND' }), 429);
+  assert.equal(statutHttp({ code: 'ERR_ASSISTANT_DEMANDE_TROP_LONGUE' }), 422);
   assert.equal(statutHttp({ code: 'ERR_ORIGINE_REFUSEE' }), 403);
   assert.equal(statutHttp({ code: 'ERR_SESSION_EXPIREE' }), 401);
   assert.equal(statutHttp({ code: 'ERR_CATALOGUE_ABSENT' }), 503);

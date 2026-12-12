@@ -214,6 +214,16 @@ export type ParametresMessages = {
   ERR_ORIGINE_REFUSEE: Record<string, never>;
   ERR_SESSION_EXPIREE: Record<string, never>;
 
+  // --- Assistant du manager --------------------------------------------------
+  ERR_ASSISTANT_RESERVE_MANAGER: Record<string, never>;
+  ERR_ASSISTANT_INDISPONIBLE: Record<string, never>;
+  /** `plafond` : demandes par appareil et par jour (réglage). */
+  ERR_ASSISTANT_PLAFOND: { plafond: number };
+  /** Limites de la demande (réglages) : caractères du texte, nombre de captures. */
+  ERR_ASSISTANT_DEMANDE_TROP_LONGUE: { limiteTexte: number; limiteImages: number };
+  /** `quoi` et `chemin` viennent d'une table fermée du domaine, jamais de l'IA. */
+  INFO_ASSISTANT_HORS_PORTEE: { quoi: string; chemin: string };
+
   // --- Avertissements ---------------------------------------------------------
   AVERT_PAIN_SUPPLEMENTAIRE: { maximum: number; demande: number };
   AVERT_DOUBLE_SCAN: { produit: string };
@@ -956,6 +966,42 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     cas: 'Tablette non installée ou installation expirée (cookie tablette absent ou invalide).',
     message: () => `Saisissez le code de la tablette pour continuer, s’il vous plaît.`,
     correction: () => 'Saisir le code de la tablette',
+  },
+
+  // --- Assistant du manager ------------------------------------------------------
+  ERR_ASSISTANT_RESERVE_MANAGER: {
+    niveau: 'bloquant',
+    cas: 'Assistant du manager : appareil non reconnu comme appareil manager.',
+    message: () =>
+      `L’assistant est réservé à l’appareil du manager. Choisissez le profil Manager sur votre iPhone ou votre Mac.`,
+    correction: () => 'Choisir le profil Manager',
+  },
+  ERR_ASSISTANT_INDISPONIBLE: {
+    niveau: 'bloquant',
+    cas: 'Assistant du manager : l’IA ne répond pas, répond mal ou refuse.',
+    message: () => `L’assistant ne répond pas. Utilisez le formulaire habituel.`,
+    correction: () => 'Ouvrir le formulaire',
+  },
+  ERR_ASSISTANT_PLAFOND: {
+    niveau: 'bloquant',
+    cas: 'Assistant du manager : plafond de demandes du jour atteint sur cet appareil.',
+    message: (p) =>
+      `L’assistant a déjà reçu ${p.plafond} demandes aujourd’hui sur cet appareil. ` +
+      `Utilisez le formulaire habituel, il reprend demain.`,
+    correction: () => 'Ouvrir le formulaire',
+  },
+  ERR_ASSISTANT_DEMANDE_TROP_LONGUE: {
+    niveau: 'bloquant',
+    cas: 'Assistant du manager : texte collé ou nombre de captures au-dessus des limites.',
+    message: (p) =>
+      `La demande est trop longue : ${p.limiteTexte} caractères et ${p.limiteImages} captures au plus. ` +
+      `Raccourcissez-la, puis renvoyez.`,
+    correction: () => 'Raccourcir la demande',
+  },
+  INFO_ASSISTANT_HORS_PORTEE: {
+    niveau: 'information',
+    cas: 'Assistant du manager : la demande porte sur quelque chose que l’assistant ne sait pas encore faire.',
+    message: (p) => `L’assistant ne sait pas encore ${p.quoi}. ${p.chemin}`,
   },
 
   // --- Avertissements ---------------------------------------------------------------

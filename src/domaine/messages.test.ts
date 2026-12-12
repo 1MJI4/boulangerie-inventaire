@@ -188,6 +188,14 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_DONNEE_INTROUVABLE: { reference: 'ABC-DEF' },
   ERR_DEJA_ENREGISTRE: { reference: 'ABC-DEF' },
   ERR_INATTENDUE: { reference: 'ABC-DEF' },
+  ERR_ASSISTANT_RESERVE_MANAGER: {},
+  ERR_ASSISTANT_INDISPONIBLE: {},
+  ERR_ASSISTANT_PLAFOND: { plafond: 60 },
+  ERR_ASSISTANT_DEMANDE_TROP_LONGUE: { limiteTexte: 20000, limiteImages: 4 },
+  INFO_ASSISTANT_HORS_PORTEE: {
+    quoi: 'écrire « personnes » sur un gâteau du tarif',
+    chemin: 'Écrivez-le dans la note de la ligne.',
+  },
 };
 
 function exemple(code: CodeCatalogue): unknown {
