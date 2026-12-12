@@ -224,10 +224,16 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
   L'ancienne version est **fermée, jamais écrasée** (LOI 1). La nouvelle version **recopie** base de
   prix, TVA, minimum, minimum par symbole et maximum. **L'unité et le régime ne changent jamais** :
   produit au kilo → prix au kilo ; régime C → plancher par personne. Un changement **déjà prévu** pour
-  plus tard est **remplacé** par le prix du manager (**à trancher**, question 138). **À l'import d'un
+  plus tard est **remplacé** par le prix du manager, et ce sont alors **ses** minimums et sa TVA qui
+  valent dès demain (**à trancher**, question 138). Le plancher du régime C vaut **par personne et
+  à la pièce** (minis sur commande). Une **date de fin déjà prévue** est gardée par le changement ;
+  un produit qui s'arrête ce soir ne change plus de prix (`ERR_PRODUIT_INCONNU`). **À l'import d'un
   tarif, le manager gagne** : son prix est gardé (`INFO_PRIX_MANAGER_GARDE`), le reste de l'import
-  s'applique ; le produit ne suit plus les fichiers de tarif (**à trancher**, question 139 ; pour
-  revenir au prix du fichier, on le change dans l'application). **Renommer ou retirer un produit
+  s'applique ; le produit ne suit plus **ni les prix ni les minimums** des fichiers (minimum, maximum,
+  unité de prix du fichier ignorés, avertissement `AVERT_SEUIL_TARIF_IGNORE`) (**à trancher**,
+  question 139 ; pour revenir au prix du fichier, on le change dans l'application). Mais un fichier
+  qui **retire** le produit du tarif le retire bien : le prix du manager s'arrête à la date du
+  fichier (`AVERT_PRODUIT_MANAGER_RETIRE`). **Renommer ou retirer un produit
   importé reste refusé.** Règles : `src/domaine/changementPrix.ts` ; écriture :
   `src/catalogue/produitsAjoutesBase.ts` (`changerPrixDuTarif`, `listerPrixDuTarif`),
   `src/catalogue/ecritureBase.ts` ; route : `src/app/api/catalogue/prix/route.ts`.
