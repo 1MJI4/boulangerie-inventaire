@@ -9,6 +9,8 @@
 // Aucune erreur du SDK n'est rattrapée ici : le harnais transforme toute
 // exception en `ERR_ASSISTANT_INDISPONIBLE`.
 //
+// Outils envoyés SANS `strict` (voir `parametres`).
+//
 // Modèle `claude-opus-5-5` (référence de l'API lue le 12/12/2026) : réflexion
 // toujours active, donc ni `thinking`, ni `temperature`/`top_p`, ni
 // `tool_choice` forcé ; le contenu rendu (réflexion comprise) se rejoue TEL QUEL
@@ -86,6 +88,8 @@ function finDepuis(raison: Anthropic.Beta.BetaMessage['stop_reason']): FinRepons
     case 'tool_use':
       return 'outils';
     case 'max_tokens':
+    case 'model_context_window_exceeded':
+      // Réponse coupée : une entrée d'outil tronquée ne passe jamais pour une fin valable.
       return 'limite';
     case 'refusal':
       return 'refus';
@@ -123,11 +127,15 @@ function parametres(modele: string, demande: DemandeIA): Anthropic.Beta.MessageC
     fallbacks: 'default',
     output_config: { effort: 'medium' },
     system: [{ type: 'text', text: demande.consignes, cache_control: { type: 'ephemeral' } }],
+    // Pas de `strict` : l'API le refuse (400) au-delà de 16 paramètres à types
+    // multiples (« anyOf », types en tableau) sur l'ensemble des outils, et nos
+    // quatre schémas en portent davantage (essai réel du 12/12/2026). La garantie
+    // reste notre relecture (`lireAppel` / `lireProposition`) : un appel invalide
+    // revient à l'IA comme résultat en erreur, dans la boucle bornée du harnais.
     tools: demande.outils.map((o) => ({
       name: o.nom,
       description: o.description,
       input_schema: o.schema as Anthropic.Beta.BetaTool.InputSchema,
-      strict: true,
     })),
     messages: versMessagesClaude(demande.messages),
   };

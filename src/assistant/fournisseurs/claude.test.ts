@@ -72,7 +72,7 @@ const DEMANDE: DemandeIA = {
   outils: [OUTIL],
 };
 
-test('paramètres envoyés : modèle par défaut, repli, consignes en cache, outils stricts', async () => {
+test('paramètres envoyés : modèle par défaut, repli, consignes en cache, outils sans strict', async () => {
   const { client, appels } = clientFactice([message([{ type: 'text', text: 'ok', citations: null }], 'end_turn')]);
   const fournisseur = creerFournisseurClaude({ cle: CLE_FACTICE, client });
   assert.equal(fournisseur.nom, 'claude');
@@ -88,9 +88,12 @@ test('paramètres envoyés : modèle par défaut, repli, consignes en cache, out
   assert.equal(p.fallbacks, 'default');
   assert.deepEqual(p.output_config, { effort: 'medium' });
   assert.deepEqual(p.system, [{ type: 'text', text: 'Consignes du harnais.', cache_control: { type: 'ephemeral' } }]);
+  // Sans `strict` : l'API refuse (400) plus de 16 paramètres à types multiples
+  // sur l'ensemble des outils ; notre relecture des appels reste la garantie.
   assert.deepEqual(p.tools, [
-    { name: 'chercher_catalogue', description: 'Cherche un produit au catalogue.', input_schema: OUTIL.schema, strict: true },
+    { name: 'chercher_catalogue', description: 'Cherche un produit au catalogue.', input_schema: OUTIL.schema },
   ]);
+  for (const outil of p.tools ?? []) assert.equal('strict' in outil, false, '« strict » envoyé sur un outil');
   assert.deepEqual(p.messages, [{ role: 'user', content: [{ type: 'text', text: 'Bonjour' }] }]);
   for (const interdit of ['thinking', 'tool_choice', 'temperature', 'top_p', 'top_k', 'stream']) {
     assert.equal(interdit in p, false, `paramètre « ${interdit} » envoyé`);
@@ -204,11 +207,12 @@ test('tous les résultats d’outils dans un seul message user, is_error sur une
   ]);
 });
 
-test('les cinq raisons d’arrêt', () => {
+test('les raisons d’arrêt (une réponse coupée n’est jamais une fin valable)', () => {
   const cas: [string | null, string][] = [
     ['tool_use', 'outils'],
     ['end_turn', 'fin'],
     ['max_tokens', 'limite'],
+    ['model_context_window_exceeded', 'limite'],
     ['refusal', 'refus'],
     ['pause_turn', 'fin'],
     [null, 'fin'],
@@ -241,11 +245,12 @@ test('appels et texte lus depuis les blocs ; les autres blocs ignorés', () => {
   assert.equal(r.opaque, contenu);
 });
 
-test('la clé n’est jamais exposée par le fournisseur', () => {
+test('la clé n’est jamais exposée : le fournisseur ne porte que nom, modele et repondre', () => {
   const { client } = clientFactice([]);
   const fournisseur = creerFournisseurClaude({ cle: CLE_FACTICE, client });
-  assert.equal(JSON.stringify(fournisseur).includes(CLE_FACTICE), false);
-  assert.equal(Object.values(fournisseur).some((v) => v === CLE_FACTICE), false);
+  assert.deepEqual(Reflect.ownKeys(fournisseur).sort(), ['modele', 'nom', 'repondre']);
+  const sansClient = creerFournisseurClaude({ cle: CLE_FACTICE });
+  assert.deepEqual(Reflect.ownKeys(sansClient).sort(), ['modele', 'nom', 'repondre']);
 });
 
 test('lireConfigurationAssistant : clé absente, vide ou fournisseur inconnu → null', () => {
@@ -280,5 +285,5 @@ test('creerFournisseur : un fournisseur Claude au modèle configuré', () => {
   const f = creerFournisseur({ fournisseur: 'claude', modele: 'claude-autre-modele', cle: CLE_FACTICE });
   assert.equal(f.nom, 'claude');
   assert.equal(f.modele, 'claude-autre-modele');
-  assert.equal(JSON.stringify(f).includes(CLE_FACTICE), false);
+  assert.deepEqual(Reflect.ownKeys(f).sort(), ['modele', 'nom', 'repondre']);
 });
