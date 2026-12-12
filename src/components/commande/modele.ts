@@ -1304,6 +1304,11 @@ export type TuileRaccourci = {
   tailles: { parts: number; libelle: string; fiche: FicheCatalogue }[];
   /** Nombre de gâteaux de cette tuile déjà au bon. */
   auBon: number;
+  /**
+   * Tuile « sur commande » : le même gâteau en individuel, s'il existe au tarif et
+   * a un prix à la date (propriétaire, 12/12/2026). Sinon null : pas de bouton.
+   */
+  individuelle: FicheCatalogue | null;
 };
 
 /** Même goût, sans casse ni espaces en bord (comme le domaine, R60). */
@@ -1354,7 +1359,8 @@ export function tuilesRaccourcis(
       const f = fiche(r.surCommande);
       if (!f) continue;
       const auBon = lignes.filter((l) => ligneDuRaccourci(l, r.surCommande, r.gout)).length;
-      sortie.push({ raccourci: r, fiche: f, tailles: [], auBon });
+      const individuelle = r.individuelle !== undefined ? fiche(r.individuelle) : null;
+      sortie.push({ raccourci: r, fiche: f, tailles: [], auBon, individuelle });
     } else {
       const tailles: TuileRaccourci['tailles'] = [];
       for (const t of r.tailles) {
@@ -1367,7 +1373,7 @@ export function tuilesRaccourcis(
       const auBon = lignes.filter(
         (l) => l.produitId !== null && ids.includes(l.produitId) && (gout === undefined || goutEgal(goutDeLaLigne(l.gouts), gout)),
       ).length;
-      sortie.push({ raccourci: r, fiche: null, tailles, auBon });
+      sortie.push({ raccourci: r, fiche: null, tailles, auBon, individuelle: null });
     }
   }
   return sortie;

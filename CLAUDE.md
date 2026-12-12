@@ -173,6 +173,11 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
   tête de la famille « Gâteau » (Fraisier, Matadi chocolat, Mousse chocolat, Forêt noire,
   Bavarois framboise / fruits de la passion / mangue, croûtes). Ce sont des **raccourcis**
   (`src/catalogue/raccourcisGateaux.ts`), pas des produits : même prix, mêmes règles.
+  **Individuel sous la tuile** (propriétaire, 12/12/2026) : quand le même gâteau existe **vraiment**
+  en individuel au tarif (rayon « Individuelle » : Mousse chocolat, Forêt noire, Bavarois framboise,
+  Bavarois fruits de la passion, Fleur caramel chocolat), la tuile porte un bouton « Indiv. » à son
+  prix du tarif, à côté de « Tailles ». Pas d'individuel au tarif (Fraisier, Matadi chocolat…) : pas
+  de bouton. Lien = donnée (`individuelle` du raccourci), jamais déduit du nom.
 → Bûches de fin d'année (R83, propriétaire 12/12/2026) : dans le rayon « Special fin d'année »,
   **11 tuiles** passent avant les autres produits (passion exotique, framboise, beurre moka,
   beurre choco, mousse chocolat, crème fruitée, spéculos, pistache, citron, Matadi chocolat,

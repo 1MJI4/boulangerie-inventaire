@@ -19,7 +19,21 @@
 // catalogue.
 
 export type RaccourciGateau =
-  | { cle: string; libelle: string; type: 'surCommande'; surCommande: string; gout: string }
+  | {
+      cle: string;
+      libelle: string;
+      type: 'surCommande';
+      surCommande: string;
+      gout: string;
+      /**
+       * Le même gâteau en INDIVIDUEL, quand il existe vraiment au tarif (rayon
+       * « Individuelle ») — propriétaire, 12/12/2026 : un bouton « Indiv. » sous la
+       * tuile, comme pour les bûches. Clé du produit du comptoir, à son prix du
+       * tarif. Absent : pas d'individuel au tarif (Fraisier, Matadi chocolat…),
+       * donc pas de bouton. Jamais déduit du nom.
+       */
+      individuelle?: string;
+    }
   | {
       cle: string;
       libelle: string;
@@ -46,21 +60,22 @@ const TAILLES_BUCHE = [
 export const RACCOURCIS_GATEAUX: readonly RaccourciGateau[] = [
   { cle: 'fraisier', libelle: 'Fraisier', type: 'surCommande', surCommande: BAVAROIS, gout: 'Fraisier' },
   { cle: 'matadi-chocolat', libelle: 'Matadi chocolat', type: 'surCommande', surCommande: BAVAROIS, gout: 'Matadi chocolat' },
-  { cle: 'mousse-chocolat', libelle: 'Mousse chocolat', type: 'surCommande', surCommande: BAVAROIS, gout: 'Mousse chocolat' },
-  { cle: 'foret-noire', libelle: 'Forêt noire', type: 'surCommande', surCommande: BAVAROIS, gout: 'Forêt noire' },
-  { cle: 'bavarois-framboise', libelle: 'Bavarois framboise', type: 'surCommande', surCommande: BAVAROIS, gout: 'Framboise' },
+  { cle: 'mousse-chocolat', libelle: 'Mousse chocolat', type: 'surCommande', surCommande: BAVAROIS, gout: 'Mousse chocolat', individuelle: 'individuelle/mousse-chocolat' },
+  { cle: 'foret-noire', libelle: 'Forêt noire', type: 'surCommande', surCommande: BAVAROIS, gout: 'Forêt noire', individuelle: 'individuelle/foret-noire' },
+  { cle: 'bavarois-framboise', libelle: 'Bavarois framboise', type: 'surCommande', surCommande: BAVAROIS, gout: 'Framboise', individuelle: 'individuelle/bavarois-framboise' },
   {
     cle: 'bavarois-fruits-de-la-passion',
     libelle: 'Bavarois fruits de la passion',
     type: 'surCommande',
     surCommande: BAVAROIS,
     gout: 'Fruits de la passion',
+    individuelle: 'individuelle/bavarois-fruits-de-la-passion',
   },
   { cle: 'bavarois-mangue', libelle: 'Bavarois mangue', type: 'surCommande', surCommande: BAVAROIS, gout: 'Mangue' },
   // Sans ligne propre au tarif : au prix du Bavarois (propriétaire, 19/11/2026).
   { cle: 'bavarois-fraise', libelle: 'Bavarois fraise', type: 'surCommande', surCommande: BAVAROIS, gout: 'Fraise' },
   { cle: 'bavarois-chocolat-au-lait-praline', libelle: 'Bavarois chocolat au lait praliné', type: 'surCommande', surCommande: BAVAROIS, gout: 'Chocolat au lait praliné' },
-  { cle: 'fleur-caramel-chocolat', libelle: 'Fleur caramel chocolat', type: 'surCommande', surCommande: BAVAROIS, gout: 'Fleur caramel chocolat' },
+  { cle: 'fleur-caramel-chocolat', libelle: 'Fleur caramel chocolat', type: 'surCommande', surCommande: BAVAROIS, gout: 'Fleur caramel chocolat', individuelle: 'individuelle/fleur-caramel-chocolat' },
   {
     cle: 'croute-fraises',
     libelle: 'Croûte Fraises',

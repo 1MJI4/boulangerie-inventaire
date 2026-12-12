@@ -370,3 +370,52 @@ test('bûches : deux bûchettes de goûts différents font deux lignes, comptée
   assert.equal(auBon('buche-citron'), 1);
   assert.equal(auBon('buche-framboise'), 0);
 });
+
+// --- Individuel sous la tuile d'un gâteau (propriétaire, 12/12/2026) ---
+
+const INDIVIDUELS: Readonly<Record<string, string>> = {
+  'mousse-chocolat': 'individuelle/mousse-chocolat',
+  'foret-noire': 'individuelle/foret-noire',
+  'bavarois-framboise': 'individuelle/bavarois-framboise',
+  'bavarois-fruits-de-la-passion': 'individuelle/bavarois-fruits-de-la-passion',
+  'fleur-caramel-chocolat': 'individuelle/fleur-caramel-chocolat',
+};
+
+test('individuel : seuls les gâteaux qui ont vraiment un individuel au tarif portent le bouton, au prix du tarif', () => {
+  const tuiles = tuilesRaccourcis(catalogue, [], '', RAYON_GATEAU).filter((t) => t.raccourci.type === 'surCommande');
+  const avec = tuiles.filter((t) => t.individuelle !== null);
+  assert.deepEqual(avec.map((t) => t.raccourci.cle).sort(), Object.keys(INDIVIDUELS).sort());
+  for (const t of avec) {
+    const f = fiche(INDIVIDUELS[t.raccourci.cle]);
+    assert.equal(t.individuelle, f);
+    // Produit du rayon « Individuelle », à la pièce, au prix lu au catalogue (LOI 1) ; nom du tarif = nom de la tuile (LOI 5).
+    assert.equal(f.produit.categorie, 'Individuelle');
+    assert.equal(f.produit.unite, 'piece');
+    const prix = api.getPrix(f.produit.id, DATE);
+    assert.ok(prix.ok);
+    assert.equal(t.individuelle?.prix.prixCentimes, prix.donnees.prixCentimes);
+    assert.equal((f.produit as unknown as { produit: string }).produit, t.raccourci.libelle);
+  }
+  // Fraisier, Matadi chocolat… : pas d'individuel au tarif, donc pas de bouton.
+  for (const cle of ['fraisier', 'matadi-chocolat', 'bavarois-mangue', 'bavarois-fraise']) {
+    assert.equal(tuiles.find((t) => t.raccourci.cle === cle)?.individuelle, null, cle);
+  }
+});
+
+test('individuel : sans prix à la date, le bouton disparaît et la tuile reste', () => {
+  const t = tuilesRaccourcis(sans('individuelle/foret-noire'), [], '', RAYON_GATEAU).find((x) => x.raccourci.cle === 'foret-noire');
+  assert.ok(t);
+  assert.equal(t.individuelle, null);
+  assert.ok(t.fiche);
+});
+
+test('individuel : toucher le bouton ajoute le produit du rayon Individuelle, à la pièce, sans créer de gâteau sur commande', () => {
+  const f = fiche('individuelle/mousse-chocolat');
+  const un = toucherProduit([], f, FAMILLES_GATEAU);
+  const deux = toucherProduit(un.lignes, f, FAMILLES_GATEAU);
+  assert.equal(deux.lignes.length, 1);
+  assert.equal(deux.lignes[0].produitId, f.produit.id);
+  // Le gâteau « Mousse chocolat » de la tuile n'est pas compté : ce n'est pas un gâteau sur commande.
+  const t = tuilesRaccourcis(catalogue, deux.lignes, '', RAYON_GATEAU).find((x) => x.raccourci.cle === 'mousse-chocolat');
+  assert.equal(t?.auBon, 0);
+});

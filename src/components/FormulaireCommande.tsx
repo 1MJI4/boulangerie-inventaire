@@ -4017,6 +4017,51 @@ function GrilleProduits({
             : t.auBon > 0
               ? 'border-accent bg-surface'
               : 'border-line bg-surface';
+          // Le même gâteau existe en individuel au tarif (propriétaire, 12/12/2026) : un bouton
+          // « Indiv. » sous le nom, à son prix, comme pour les bûches ; l'autre ouvre les tailles.
+          if (t.fiche && t.individuelle) {
+            const indiv = t.individuelle;
+            const qIndiv = quantiteAuBon(lignes, indiv.produit.id);
+            const eclaireIndiv = eclair?.produitId === indiv.produit.id;
+            const cadreIndiv =
+              eclaire || eclaireIndiv
+                ? 'border-transparent bg-accent-doux ring-4 ring-accent/40'
+                : t.auBon > 0 || qIndiv !== null
+                  ? 'border-accent bg-surface'
+                  : 'border-line bg-surface';
+            return (
+              <li key={`raccourci-${r.cle}`}>
+                <div
+                  role="group"
+                  aria-label={r.libelle}
+                  className={`relative flex w-full flex-col justify-between rounded-2xl border-2 transition duration-300 ${carte} ${cadreIndiv}`}
+                >
+                  <span className={nomCarte(r.libelle)}>{r.libelle}</span>
+                  <span className="mt-1 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onToucher(indiv)}
+                      aria-label={`${libelleProduit(indiv)} individuel, ${formaterEuros(indiv.prix.prixCentimes)}${qIndiv !== null ? `, ${qIndiv} au bon` : ''}`}
+                      className={`chiffres min-h-11 flex-1 rounded-xl border-2 bg-segment-fond px-1.5 py-0.5 text-sm leading-tight text-ink hover:bg-surface-2 active:scale-[0.97] ${qIndiv !== null ? 'border-accent' : 'border-transparent'}`}
+                    >
+                      <span className="block font-bold">Indiv.{qIndiv !== null ? ` × ${qIndiv}` : ''}</span>
+                      <span className="block text-ink-2">{formaterEuros(indiv.prix.prixCentimes)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRaccourci(t)}
+                      aria-label={`${r.libelle}, choisir la taille${t.auBon > 0 ? `, ${t.auBon} au bon` : ''}`}
+                      className="chiffres min-h-11 flex-1 rounded-xl border-2 border-transparent bg-segment-fond px-1.5 py-0.5 text-sm leading-tight text-ink hover:bg-surface-2 active:scale-[0.97]"
+                    >
+                      <span className="block font-bold">Tailles</span>
+                      <span className="block text-ink-2">à choisir</span>
+                    </button>
+                  </span>
+                  {pastilleCarte(t.auBon, eclaire)}
+                </div>
+              </li>
+            );
+          }
           if (t.fiche) {
             return (
               <li key={`raccourci-${r.cle}`}>
