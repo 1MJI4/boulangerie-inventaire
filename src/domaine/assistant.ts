@@ -193,7 +193,10 @@ function entierPositif(l: Lecteur, chemin: string, v: unknown): number | null {
   return v;
 }
 
-/** Liste de textes courts (goûts, décorations) ; les entrées vides sont ignorées. */
+/**
+ * Liste de textes courts (goûts, décorations). Une entrée vide est une RAISON,
+ * jamais retirée : retirer « » de ['Vanille', '', 'Chocolat'] décalerait les étages.
+ */
 function listeTextes(l: Lecteur, chemin: string, v: unknown): string[] {
   if (!Array.isArray(v)) {
     l.raisons.push(`${chemin} : une liste est attendue ([] si vide).`);
@@ -207,6 +210,9 @@ function listeTextes(l: Lecteur, chemin: string, v: unknown): string[] {
   v.forEach((x, i) => {
     const t = texte(l, `${chemin}[${i}]`, x, LONGUEURS.gout);
     if (t !== null) sortie.push(t);
+    else if (x === null || (typeof x === 'string' && x.trim() === '')) {
+      l.raisons.push(`${chemin}[${i}] : valeur vide, à retirer de la liste ou à remplir.`);
+    }
   });
   return sortie;
 }
@@ -382,15 +388,24 @@ export type FicheBrouillon = {
 /**
  * Codes rejoués au stade de la fiche : ceux qui ne dépendent que de ce qui est
  * rempli (produit, date, heure, quantité, goût). Les autres (nom, acompte, prix
- * libre, postes, accords…) attendent la validation du formulaire.
+ * libre, postes, forme, accords…) attendent la validation du formulaire.
+ * Revue du 12/12/2026 : ajout d'une ligne par gâteau du comptoir
+ * (ERR_QUANTITE_INVALIDE), du délai d'un gâteau à étages (ERR_DELAI_TROP_COURT),
+ * du prix du comptoir R60 (ERR_PRIX_COMPTOIR) et des produits invendables tels
+ * quels au tarif (ERR_PRODUIT_SANS_REGIME, ERR_UNITE_INCOHERENTE).
  */
 export const CODES_STADE_FICHE: readonly string[] = [
   'ERR_JOUR_FERME',
   'ERR_DATE_PASSEE',
   'ERR_PERIODE_CONGES',
+  'ERR_DELAI_TROP_COURT',
   'ERR_HEURE_HORS_OUVERTURE',
   'ERR_PRODUIT_INCONNU',
   'ERR_TARIF_ABSENT',
+  'ERR_PRODUIT_SANS_REGIME',
+  'ERR_UNITE_INCOHERENTE',
+  'ERR_QUANTITE_INVALIDE',
+  'ERR_PRIX_COMPTOIR',
   'ERR_QUANTITE_MIN',
   'ERR_NB_SYMBOLES_MANQUANT',
   'ERR_TAILLE_NON_STANDARD',
@@ -402,6 +417,9 @@ export const CODES_STADE_FICHE: readonly string[] = [
 
 /** Refus qui visent la QUANTITÉ d'une ligne : jamais montrés quand elle est vide. */
 const CODES_DE_QUANTITE: readonly string[] = [
+  // Quantité vide → 0 pour le domaine → ERR_QUANTITE_INVALIDE : c'est « à compléter », pas un refus.
+  'ERR_QUANTITE_INVALIDE',
+  'ERR_PRIX_COMPTOIR',
   'ERR_QUANTITE_MIN',
   'ERR_NB_SYMBOLES_MANQUANT',
   'ERR_TAILLE_NON_STANDARD',
@@ -744,7 +762,9 @@ export function resumerBrouillon(f: FicheBrouillon): { resume: ResumeDemande; li
   return {
     resume: {
       lignes: f.lignes.map((l) => ({
-        produit: l.type === 'catalogue' ? l.produitId : null,
+        // Clé gardée seulement si elle a été LUE au catalogue (prix trouvé) : une
+        // clé inconnue est un texte libre de l'IA, qui peut contenir une donnée client.
+        produit: l.type === 'catalogue' && l.prixUnitaireCentimes !== null ? l.produitId : null,
         libre: l.type === 'libre',
         quantite: l.quantite,
         unite: uniteDuResume(l),

@@ -368,3 +368,55 @@ test('17. horsPortee et texteQuestion : textes à nous', () => {
   }
   assert.ok(texteQuestion('gout', 'x'.repeat(200)).length < 140);
 });
+
+// ------------------------------------------------------------ revue du 12/12/2026 (fix round 1)
+
+const BAVAROIS_6P = cle('Bavarois', 'A', '6P');
+const PIECE_MONTEE_2 = cle('Pièce montée 2 étages', 'C');
+
+test('18. une clé de produit inconnue n’entre jamais dans le résumé (texte libre de l’IA)', () => {
+  const cleInventee = 'Mme Dupont 0470 99 88 77';
+  const f = controlerProposition(complete(ligne(cleInventee, { demande: 'gâteau', quantite: 1 })), ctx);
+  assert.equal(f.lignes[0].blocages[0]?.code, 'ERR_PRODUIT_INCONNU');
+  const r = resumerBrouillon(f);
+  const json = JSON.stringify(r);
+  assert.ok(!json.includes('Dupont'));
+  assert.ok(!json.includes('0470'));
+  assert.equal(r.resume.lignes[0].produit, null);
+  assert.deepEqual(r.resume.blocages, ['ERR_PRODUIT_INCONNU']);
+});
+
+test('19. 2 × un gâteau du comptoir sur une ligne → le refus habituel sur la fiche', () => {
+  const f = controlerProposition(complete(ligne(BAVAROIS_6P, { quantite: 2 })), ctx);
+  assert.equal(f.lignes[0].blocages[0]?.code, 'ERR_QUANTITE_INVALIDE');
+  assert.equal(f.lignes[0].blocages[0]?.code, premierCodeStadeFiche(saisieComplete({ produitId: BAVAROIS_6P, quantite: 2 })));
+});
+
+test('20. quantité vide : aucun ERR_QUANTITE_INVALIDE, seulement « à compléter »', () => {
+  for (const id of [BAVAROIS_6P, CROISSANT, LAYER]) {
+    const f = controlerProposition(complete(ligne(id, { gouts: ['Vanille'] })), ctx);
+    assert.deepEqual(f.lignes[0].blocages, [], id);
+    assert.ok(f.aCompleter.some((t) => t.startsWith('quantité (')), id);
+  }
+});
+
+test('21. délai d’un gâteau à étages (réglé par le manager) → ERR_DELAI_TROP_COURT sur la fiche', () => {
+  const ctxEtages: ContexteProposition = { ...ctx, delais: { ...DELAIS_PAR_DEFAUT, gateauAEtages: 5 } };
+  const p = proposition({
+    client: 'Client',
+    dateRetrait: '2026-12-14',
+    heureRetrait: '10:00',
+    lignes: [ligne(PIECE_MONTEE_2, { quantite: 40, gouts: ['Vanille', 'Chocolat'] })],
+  });
+  const f = controlerProposition(p, ctxEtages);
+  assert.ok(f.blocages.some((b) => b.code === 'ERR_DELAI_TROP_COURT'));
+  // Sans date, le délai ne se juge pas : rien à montrer.
+  const g = controlerProposition({ ...p, dateRetrait: null }, ctxEtages);
+  assert.deepEqual(g.blocages, []);
+});
+
+test('22. lireProposition : un goût vide au milieu des étages est une raison, jamais retiré', () => {
+  const r = lireProposition(proposition({ lignes: [ligne(PIECE_MONTEE_2, { gouts: ['Vanille', '', 'Chocolat'] })] }));
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.ok(r.raisons.some((x) => x.includes('gouts[1]')));
+});
