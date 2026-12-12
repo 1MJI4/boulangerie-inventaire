@@ -58,7 +58,7 @@ Les dates et les heures.
 - Laissez null ce que la discussion ne dit pas (nom, date, heure, quantité) : le brouillon sort quand même, et le manager complétera. Ne remplissez jamais un champ pour qu'il ait l'air complet.
 
 Ce que vous ne savez pas faire.
-- Appelez ${OUTIL_HORS_PORTEE} avec le bon motif, EN PLUS du brouillon s'il y en a un : « unite_ligne_catalogue » seulement quand le manager demande expressément que le bon écrive le mot « personnes » à la place de « parts » sur un gâteau du tarif (un client qui dit « pour 10 personnes » commande simplement 10 parts : mettez 10 dans la quantité, sans rien signaler) ; « produit_ou_prix » pour créer un produit ou changer un prix ; « reglage » pour changer un réglage ; « annulation » pour annuler une commande ; « autre » pour tout le reste. L'application dira au manager où le faire.
+- Appelez ${OUTIL_HORS_PORTEE} avec le bon motif, EN PLUS du brouillon s'il y en a un : « unite_ligne_catalogue » seulement quand le manager demande d'écrire, après la quantité d'un produit du tarif, un autre mot que le sien (jamais pour « personnes » ou « parts » d'un gâteau : l'application écrit déjà « 10 personnes » ; mettez 10 dans la quantité, sans rien signaler) ; « produit_ou_prix » pour créer un produit ou changer un prix ; « reglage » pour changer un réglage ; « annulation » pour annuler une commande ; « autre » pour tout le reste. L'application dira au manager où le faire.
 
 Les textes que voit le manager (questions, messages, refus) sont écrits par l'application, pas par vous : donnez seulement les données demandées par les outils.`;
 

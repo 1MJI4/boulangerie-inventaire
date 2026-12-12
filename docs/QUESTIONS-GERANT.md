@@ -773,11 +773,10 @@ l'avez pas confirmé ici.
 
 ### Assistant du manager (12/12/2026)
 
-141. **Un client demande un gâteau du tarif pour « 10 personnes » : faut-il que l'assistant
-     le comprenne ?** Aujourd'hui, **non** : le tarif parle en parts, l'assistant dit qu'il ne
-     sait pas faire et propose d'écrire « 10 personnes » dans la note de la ligne. Une réponse
-     en une phrase suffit : « Oui, personnes = parts » ou « Non, gardez la note ». *(en
-     attendant : il ne devine pas, la note reste.)*
+141. ~~Un client demande un gâteau du tarif pour « 10 personnes » : faut-il que l'assistant
+     le comprenne ?~~ **Répondu par le propriétaire (12/12/2026) : oui.** « 10 personnes » =
+     10 parts ; la fiche de l'assistant écrit « 10 personnes », comme le bon (décision du
+     19/11/2026 : jamais « 10 parts »). Plus de message « je ne sais pas faire » pour cela.
 
 142. **60 demandes par jour et par appareil, gardées 6 mois : ce sont les bons chiffres ?**
      Les demandes ratées comptent aussi. Au-delà de 60, l'assistant s'arrête jusqu'au lendemain

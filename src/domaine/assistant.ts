@@ -485,7 +485,7 @@ function preparer(l: LigneProposee, ctx: ContexteProposition): Preparee {
   return { saisie, produitId: l.produitId, origineSurCommande: null, quantite: l.quantite, partsOrigine: null };
 }
 
-/** « 12 parts », « 6 pièces », « 1,500 kg », « 8 personnes » ; null sans quantité. */
+/** « 12 personnes », « 6 pièces », « 1,500 kg » ; null sans quantité. */
 function quantiteAffichee(l: LigneProposee, p: Preparee, ctx: ContexteProposition): string | null {
   if (l.quantite === null) return null;
   if (l.type === 'libre') {
@@ -493,11 +493,12 @@ function quantiteAffichee(l: LigneProposee, p: Preparee, ctx: ContextePropositio
     // par défaut (« 8 quoi ? », propriétaire 26/11/2026 : l'unité n'est jamais déduite).
     return l.unite ? quantiteAvecUnite(l.quantite, l.unite.valeur) : String(l.quantite);
   }
-  if (p.partsOrigine !== null) return quantiteAvecUnite(p.partsOrigine, 'parts');
+  // Comme le bon (propriétaire, 19/11/2026 et 12/12/2026) : « 10 personnes », jamais « 10 parts ».
+  if (p.partsOrigine !== null) return quantiteAvecUnite(p.partsOrigine, 'personnes');
   const r = p.produitId ? ctx.resoudre(p.produitId, ctx.aujourdhui) : null;
   if (r?.ok) {
     if (r.donnees.produit.unite === 'kg') return formaterQuantite('kg', l.quantite);
-    if (r.donnees.prix.basePrix === 'personne') return quantiteAvecUnite(l.quantite, 'parts');
+    if (r.donnees.prix.basePrix === 'personne') return quantiteAvecUnite(l.quantite, 'personnes');
   }
   return quantiteAvecUnite(l.quantite, 'pièces');
 }
@@ -647,7 +648,7 @@ export type MotifHorsPortee = (typeof MOTIFS_HORS_PORTEE)[number];
 /** Table FERMÉE : ces textes sont à nous, jamais à l'IA. `bouton` : texte du lien vers le chemin manuel. */
 const HORS_PORTEE: Record<MotifHorsPortee, { quoi: string; chemin: string; lien: { libelle: string; href: string } | null }> = {
   unite_ligne_catalogue: {
-    quoi: 'écrire « personnes » au lieu de « parts » sur un gâteau du tarif',
+    quoi: 'écrire un autre mot que celui du tarif après la quantité d’un produit du tarif',
     chemin: 'Écrivez-le dans la note de la ligne.',
     lien: { libelle: 'Ouvrir le formulaire', href: '/brouillons/nouveau' },
   },

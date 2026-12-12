@@ -233,7 +233,7 @@ test('6. Layer Cake 12 parts → ERR_QUANTITE_MIN, sortie 20', () => {
   const f = controlerProposition(complete(ligne(LAYER, { quantite: 12, gouts: ['Vanille'] })), ctx);
   assert.equal(f.lignes[0].blocages[0]?.code, 'ERR_QUANTITE_MIN');
   assert.equal(f.lignes[0].blocages[0]?.valeurProposee, 20);
-  assert.equal(espaces(f.lignes[0].quantiteAffichee), '12 parts');
+  assert.equal(espaces(f.lignes[0].quantiteAffichee), '12 personnes');
 });
 
 test('7. Number Cake « 25 » à 20 parts → minimum 30 ; sans formes → ERR_NB_SYMBOLES_MANQUANT', () => {
@@ -272,7 +272,7 @@ test('11. R60 : Bavarois sur commande 6 parts → le gâteau du comptoir, à son
   assert.equal(l.produitId, attendu?.comptoir);
   assert.equal(l.origineSurCommande, BAVAROIS_C);
   assert.equal(l.quantite, 1);
-  assert.equal(espaces(l.quantiteAffichee), '6 parts');
+  assert.equal(espaces(l.quantiteAffichee), '6 personnes');
   const prix = resoudre(attendu?.comptoir ?? '', AUJOURDHUI);
   assert.ok(prix.ok);
   if (prix.ok) assert.equal(l.prixUnitaireCentimes, prix.donnees.prix.prixCentimes);
