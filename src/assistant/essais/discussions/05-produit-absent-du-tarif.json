@@ -1,0 +1,13 @@
+{
+  "nom": "05 produit absent du tarif, ligne libre",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Bonjour, est-ce que vous pouvez faire une pavlova aux fruits rouges pour 8 personnes ? Pour vendredi, je passe à 17h.",
+  "attendu": {
+    "genre": "brouillon",
+    "dateRetrait": "2026-12-18",
+    "heureRetrait": "17:00",
+    "lignes": [{ "libelle": "Pavlova aux fruits rouges", "libre": true, "quantite": 8 }],
+    "blocages": []
+  }
+}

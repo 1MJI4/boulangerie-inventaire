@@ -1,0 +1,13 @@
+{
+  "nom": "03 retrait un jour de fermeture",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Bonjour, 24 croissants pour mardi à 8h30 s'il vous plaît, c'est pour une réunion au bureau.",
+  "attendu": {
+    "genre": "brouillon",
+    "dateRetrait": "2026-12-15",
+    "heureRetrait": "08:30",
+    "lignes": [{ "libelle": "Croissant", "quantite": 24 }],
+    "blocages": ["ERR_JOUR_FERME"]
+  }
+}

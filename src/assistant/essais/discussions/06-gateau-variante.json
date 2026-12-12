@@ -1,0 +1,12 @@
+{
+  "nom": "06 gâteau du tarif avec une variante",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Bonjour, un bavarois framboise pour 6 personnes vendredi, mais sans lactose si possible. Merci",
+  "attendu": {
+    "genre": "question",
+    "question": "variante",
+    "variante": "sans lactose",
+    "lignes": [{ "libelle": "Bavarois framboise 6P", "quantite": 1 }]
+  }
+}

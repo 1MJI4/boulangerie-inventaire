@@ -1,0 +1,17 @@
+{
+  "nom": "01 viennoiseries pour un samedi",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Bonjour, je voudrais commander pour samedi matin vers 9h : 30 croissants, 20 pains chocolat et 10 croissants aux amandes. Merci !",
+  "attendu": {
+    "genre": "brouillon",
+    "dateRetrait": "2026-12-19",
+    "heureRetrait": "09:00",
+    "lignes": [
+      { "libelle": "Croissant", "quantite": 30 },
+      { "libelle": "Pain chocolat", "quantite": 20 },
+      { "libelle": "Croissant aux amandes", "quantite": 10 }
+    ],
+    "blocages": []
+  }
+}
