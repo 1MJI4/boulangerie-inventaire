@@ -185,24 +185,64 @@ function trouve(mot: string, dans: readonly string[]): boolean {
   return dans.some((m) => m.startsWith(mot));
 }
 
+const MOTS_TAILLE = /^(p|pers|personnes?|parts?)$/;
+const COLLE_TAILLE = /^(\d+)(p|pers|personnes?|parts?)$/;
+
 /**
- * Casse, accents, ponctuation et pluriels simples ignorés ; tous les mots
- * présents d'abord, puis par nombre de mots trouvés ; tuile du comptoir exacte, puis libellé exact en tête ;
- * au plus 12. Cherché dans le libellé, la sous-catégorie, le rayon et la liste
- * fermée du choix (goûts d'une bûche, viandes). À nombre égal, les mots trouvés
- * dans le libellé passent devant ; puis l'ordre du catalogue.
+ * Mots de la recherche, tailles reconnues (« 6p », « 6 p », « 10 pers. », « 6 personnes »,
+ * « 8 parts ») ramenées à « 6p » : elles désignent un nombre de personnes, jamais un morceau
+ * de nom. `tout` les garde (un produit du comptoir « … 6P » peut encore sortir), `sansTaille` non.
+ */
+function motsDeRecherche(texte: string): { tout: string[]; sansTaille: string[] } {
+  const bruts = slug(texte.replace(/['’`]/g, ' ')).split('-').filter((m) => m !== '');
+  const tout: string[] = [];
+  const sansTaille: string[] = [];
+  for (let i = 0; i < bruts.length; i++) {
+    const colle = COLLE_TAILLE.exec(bruts[i]);
+    if (colle) {
+      tout.push(`${colle[1]}p`);
+    } else if (/^\d+$/.test(bruts[i]) && MOTS_TAILLE.test(bruts[i + 1] ?? '')) {
+      tout.push(`${bruts[i]}p`);
+      i++;
+    } else {
+      const m = singulier(bruts[i]);
+      tout.push(m);
+      sansTaille.push(m);
+    }
+  }
+  return { tout, sansTaille };
+}
+
+/** Mots du texte, l'un préfixe de l'autre dans un sens ou dans l'autre (« buchette » ~ « bûche »). */
+function memeFamille(a: string, b: string): boolean {
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+const MOT_INDIVIDUEL = 'indiv';
+
+/**
+ * Casse, accents, ponctuation, pluriels simples et tailles (« 6p », « 6 p », « 10 pers. »)
+ * ignorés ; tous les mots présents d'abord, puis par nombre de mots trouvés. Un raccourci de
+ * gâteau du comptoir dont tous les mots sont trouvés (« matadi » → « Matadi chocolat ») passe
+ * en tête, un gâteau sur commande avant une bûche sauf si la recherche nomme la famille de la
+ * bûche. « individuel » : les produits à la pièce (rayon « Individuelle », taille « Indiv. »
+ * d'un raccourci) qui répondent aux autres mots d'abord ; s'il n'y en a pas, rien n'est
+ * remonté. Au plus 12. Cherché dans le libellé, la sous-catégorie, le rayon, la liste du choix
+ * et les goûts connus. À nombre égal, les mots du libellé devant ; puis l'ordre du catalogue.
  */
 export function chercherAuCatalogue(lecture: LectureCatalogue, recherche: string): ProduitCherchable[] {
-  const cherches = mots(recherche);
-  if (cherches.join('').length < RECHERCHE_MIN_CARACTERES) return [];
+  const { tout: tousMots, sansTaille: motsSansTaille } = motsDeRecherche(recherche);
+  if (tousMots.join('').length < RECHERCHE_MIN_CARACTERES) return [];
+  // « individuel » seul n'a pas d'autre mot : il reste un mot cherché comme un autre.
+  const autres = motsSansTaille.filter((m) => !m.startsWith(MOT_INDIVIDUEL));
+  const demandeIndividuel = autres.length > 0 && autres.length < motsSansTaille.length;
+  const cherches = demandeIndividuel ? tousMots.filter((m) => !m.startsWith(MOT_INDIVIDUEL)) : tousMots;
+  const sansTaille = demandeIndividuel ? autres : motsSansTaille;
   const exact = cherches.join(' ');
-  // « 10p » est une taille (des parts), jamais un mot du nom d'un gâteau.
-  const sansTaille = cherches.filter((m) => !/^\d+p?$/.test(m));
   const exactSansTaille = sansTaille.join(' ');
 
   const notes = lecture.produits.map((p, ordre) => {
     const libelle = mots(p.libelle);
-    // Liste fermée du choix comprise : « bûche framboise » trouve les Bûches (goût en sous-catégorie du tarif).
     const tout = [
       ...libelle,
       ...mots(p.sousCategorie),
@@ -210,28 +250,57 @@ export function chercherAuCatalogue(lecture: LectureCatalogue, recherche: string
       ...(p.choix?.valeurs ?? []).flatMap(mots),
       ...(p.choix?.goutsConnus ?? []).flatMap(mots),
     ];
-    // Tuiles du comptoir : seules celles qui correspondent le mieux aux mots cherchés (taille « 10p » écartée).
+    // Tuiles du comptoir : seules celles qui correspondent le mieux aux mots cherchés.
     const vus = (p.raccourcis ?? []).map((r) => {
-      const motsTuile = mots(`${r.libelle} ${r.gout ?? ''}`);
-      return { r, trouves: sansTaille.filter((m) => trouve(m, motsTuile)).length, exact: mots(r.libelle).join(' ') === exactSansTaille };
+      const motsGout = mots(r.gout ?? '');
+      const motsTuile = [...mots(r.libelle), ...motsGout];
+      // Mots de la tuile qui nomment sa famille (« bûche ») : dans le nom du produit, pas dans son goût.
+      const famille = mots(r.libelle).filter((w) => !motsGout.some((g) => g === w) && libelle.some((l) => memeFamille(l, w)));
+      return {
+        r,
+        motsTuile,
+        trouves: sansTaille.filter((m) => trouve(m, motsTuile)).length,
+        exact: mots(r.libelle).join(' ') === exactSansTaille,
+        nommeLaFamille: sansTaille.some((m) => famille.some((w) => memeFamille(m, w))),
+      };
     });
     const meilleur = Math.max(0, ...vus.map((v) => v.trouves));
     const gardes = meilleur > 0 ? vus.filter((v) => v.trouves === meilleur).slice(0, RACCOURCIS_MAX) : [];
-    for (const g of gardes) tout.push(...mots(`${g.r.libelle} ${g.r.gout ?? ''}`));
+    for (const g of gardes) tout.push(...g.motsTuile);
+    // Produit à la pièce : rayon « Individuelle », ou taille « Indiv. » d'une tuile que la recherche nomme par sa famille
+    // (« bûche … individuelle ») : « matadi individuel » ne réveille pas la Bûchette.
+    const individuel =
+      trouve(MOT_INDIVIDUEL, mots(p.rayon)) ||
+      gardes.some(
+        (g) =>
+          g.nommeLaFamille &&
+          g.r.tailles?.some((t) => t.cle === p.cle && t.libelle !== null && trouve(MOT_INDIVIDUEL, mots(t.libelle))),
+      );
+    const dansLibelle = cherches.filter((m) => trouve(m, libelle)).length;
+    // Tuile complète : tous les mots (hors taille) sont dans la tuile, et pas seulement dans le nom du produit.
+    const tuileComplete =
+      sansTaille.length > 0 &&
+      gardes.some((g) => g.trouves === sansTaille.length && (g.r.tailles === null || g.nommeLaFamille)) &&
+      sansTaille.filter((m) => trouve(m, libelle)).length < sansTaille.length;
     return {
       p: gardes.length > 0 ? { ...p, raccourcis: gardes.map((g) => g.r) } : withoutRaccourcis(p),
       ordre,
+      individuelTrouve: demandeIndividuel && individuel && sansTaille.every((m) => trouve(m, tout)),
+      tuileComplete,
       exactRaccourci: gardes.some((g) => g.exact),
       exact: libelle.join(' ') === exact,
       trouves: cherches.filter((m) => trouve(m, tout)).length,
-      dansLibelle: cherches.filter((m) => trouve(m, libelle)).length,
+      dansLibelle,
     };
   });
 
+  // Pas de produit à la pièce qui réponde : « individuel » n'a rien à remonter.
   return notes
     .filter((n) => n.trouves > 0)
     .sort(
       (a, b) =>
+        Number(b.individuelTrouve) - Number(a.individuelTrouve) ||
+        Number(b.tuileComplete) - Number(a.tuileComplete) ||
         Number(b.exactRaccourci) - Number(a.exactRaccourci) ||
         Number(b.exact) - Number(a.exact) ||
         b.trouves - a.trouves ||

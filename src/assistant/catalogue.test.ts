@@ -187,3 +187,48 @@ test('un produit sans tuile ne porte pas de champ raccourcis', () => {
   const r = chercherAuCatalogue(lectureTuiles, 'croissant');
   assert.equal(r[0]?.raccourcis, undefined);
 });
+
+test('tailles écrites de toutes façons : même résultat que sans taille', () => {
+  const sans = chercherAuCatalogue(lectureTuiles, 'matadi chocolat').map((p) => p.cle).join();
+  for (const taille of ['6p', '6 p', '6P', '6 pers', '6 pers.', '6 personnes', '6 parts', '10p', '10 p']) {
+    const r = chercherAuCatalogue(lectureTuiles, `matadi chocolat ${taille}`);
+    assert.equal(r[0]?.cle, BAVAROIS, taille);
+    assert.equal(r[0].raccourcis?.[0]?.libelle, 'Matadi chocolat', taille);
+  }
+  assert.equal(sans.split(',')[0], BAVAROIS);
+});
+
+test('un produit du comptoir dont le libellé porte la taille sort encore pour elle', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'bavarois 6 p');
+  assert.ok(r.some((p) => p.libelle === 'Bavarois' && p.sousCategorie === '6P'), r.map((p) => p.cle).join(' '));
+});
+
+test('« matadi » seul : le Bavarois (tuile) avant le comptoir et les bûches', () => {
+  assert.equal(chercherAuCatalogue(lectureTuiles, 'matadi')[0]?.cle, BAVAROIS);
+});
+
+test('« bûche matadi » nomme la famille : la bûche passe avant', () => {
+  assert.ok(chercherAuCatalogue(lectureTuiles, 'bûche matadi')[0]?.cle.startsWith('special-fin-dannee/'));
+  assert.ok(chercherAuCatalogue(lectureTuiles, 'buchette matadi')[0]?.cle.startsWith('special-fin-dannee/'));
+});
+
+test('« fraisier individuel » : rien d\'individuel ne répond, on ne pousse pas un produit sans rapport', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'fraisier individuel');
+  assert.equal(r[0]?.cle, BAVAROIS);
+  const m = chercherAuCatalogue(lectureTuiles, 'matadi individuel');
+  assert.equal(m[0]?.cle, BAVAROIS);
+  assert.ok(!m.slice(0, 3).some((p) => p.rayon === 'Individuelle'));
+});
+
+test('« forêt noire individuelle » : le produit du rayon Individuelle en tête', () => {
+  for (const q of ['foret noire individuelle', 'foret noire indiv.', 'forêt noire individuel']) {
+    const r = chercherAuCatalogue(lectureTuiles, q);
+    assert.equal(r[0]?.cle, 'individuelle/foret-noire', q);
+  }
+});
+
+test('« bûche framboise individuelle » : la Bûchette, goût Framboise', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'buche framboise individuelle');
+  assert.equal(r[0]?.cle, 'special-fin-dannee/buchette');
+  assert.equal(r[0].raccourcis?.[0]?.gout, 'Framboise');
+});
