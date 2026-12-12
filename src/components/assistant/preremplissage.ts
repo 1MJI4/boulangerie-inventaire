@@ -19,6 +19,8 @@ import {
   type FicheBrouillon,
   type LigneFiche,
 } from '../../domaine/assistant.ts';
+import { REGLES_FORME, type ReglesForme } from '../../domaine/constantes.ts';
+import { formeDemandee } from '../../domaine/formes.ts';
 import { ecrireChiffresOuLettres, ligneVide, type LigneEcran } from '../commande/modele.ts';
 
 export type Preremplissage = {
@@ -42,7 +44,7 @@ function retenu<T>(champ: ChampPropose<T>, cle: string, confirmes: readonly stri
   return champ.origine === 'dit' || confirmes.includes(cle) ? champ.valeur : null;
 }
 
-function ligneDuFormulaire(l: LigneFiche, i: number, confirmes: readonly string[]): LigneEcran {
+function ligneDuFormulaire(l: LigneFiche, i: number, confirmes: readonly string[], formes: ReglesForme): LigneEcran {
   const base = ligneVide(l.type === 'catalogue' ? l.produitId : null);
   const commun: LigneEcran = {
     ...base,
@@ -55,7 +57,10 @@ function ligneDuFormulaire(l: LigneFiche, i: number, confirmes: readonly string[
   };
   if (l.type === 'catalogue' && l.produitId !== null) {
     const avecFormes = l.formes ? { ...commun, ...ecrireChiffresOuLettres(commun, l.formes) } : commun;
-    return { ...avecFormes, origineSurCommande: l.origineSurCommande };
+    // R63 (propriétaire, 12/12/2026) : « c'est carré par défaut ». Seuls les gâteaux qui prennent une
+    // forme (donnée `formes`, jamais le nom) ; le manager peut passer en rond (4 à 8 parts) dans le formulaire.
+    const forme = formeDemandee(l.produitId, formes) ? { forme: 'carre' as const } : {};
+    return { ...avecFormes, ...forme, origineSurCommande: l.origineSurCommande };
   }
   return {
     ...commun,
@@ -68,7 +73,12 @@ function ligneDuFormulaire(l: LigneFiche, i: number, confirmes: readonly string[
 }
 
 /** Fiche validée → états du formulaire. Un champ « proposé » n'entre que si sa clé est dans `confirmes`. */
-export function preremplir(demandeId: number, fiche: FicheBrouillon, confirmes: readonly string[]): Preremplissage {
+export function preremplir(
+  demandeId: number,
+  fiche: FicheBrouillon,
+  confirmes: readonly string[],
+  formes: ReglesForme = REGLES_FORME,
+): Preremplissage {
   return {
     demandeId,
     client: fiche.client ?? '',
@@ -76,7 +86,7 @@ export function preremplir(demandeId: number, fiche: FicheBrouillon, confirmes: 
     dateRetrait: fiche.dateRetrait,
     heureRetrait: fiche.heureRetrait ?? '',
     remarques: fiche.remarques ?? '',
-    lignes: fiche.lignes.map((l, i) => ligneDuFormulaire(l, i, confirmes)),
+    lignes: fiche.lignes.map((l, i) => ligneDuFormulaire(l, i, confirmes, formes)),
   };
 }
 

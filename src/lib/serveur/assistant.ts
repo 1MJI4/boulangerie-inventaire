@@ -41,6 +41,7 @@ import { succes, type Echec } from '../../domaine/resultat.ts';
 import type { ResoudreProduit } from '../../domaine/commande.ts';
 import type { PrixRegle, ProduitRegle } from '../../domaine/types.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
+import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
@@ -497,7 +498,7 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
   const { datePrise: aujourdhui, heurePrise: heure } = priseBruxelles(maintenant);
   const [contexte, rayons] = await Promise.all([chargerContexte(route), listerParCategorieServeur(aujourdhui)]);
   if (!rayons.ok) throw new ContexteIndisponible(rayons.code);
-  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE);
+  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX);
   const correspondances = await correspondancesServeur(
     lecture.produits.map((p) => p.cle),
     aujourdhui,

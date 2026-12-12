@@ -68,3 +68,10 @@ test('blocContexte : date, jour en lettres, heure, jours fermés, ouverture et t
 test('blocContexte : aucun jour fermé → « aucun »', () => {
   assert.match(blocContexte({ ...DU_JOUR, joursFermes: [] }), /Jours fermés : aucun\./);
 });
+
+test('une recherche qui trouve un produit impose une ligne du catalogue ; la taille est la quantité', () => {
+  const c = consignesAssistant();
+  assert.match(c, /TOUJOURS une ligne du catalogue/);
+  assert.match(c, /sans la taille et sans les détails/);
+  assert.match(c, /jamais un morceau du nom/);
+});

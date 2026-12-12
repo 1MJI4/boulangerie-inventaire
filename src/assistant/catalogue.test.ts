@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { chargerCatalogueDepuisDossier } from '../catalogue/chargerFichiers.ts';
 import { creerApiCatalogue } from '../catalogue/catalogue.ts';
 import { GOUTS_SUR_COMMANDE } from '../catalogue/goutsSurCommande.ts';
+import { RACCOURCIS_GATEAUX } from '../catalogue/raccourcisGateaux.ts';
+import { resultatRecherche } from './outils.ts';
 import {
   RESULTATS_MAX_RECHERCHE,
   chercherAuCatalogue,
@@ -138,4 +140,50 @@ test('prixCentimes égal à celui de getPrix pour la même clé et la même date
 test('produitDeLaLecture : clé inconnue → null', () => {
   assert.equal(produitDeLaLecture(lecture, 'viennoiserie/inexistant'), null);
   assert.equal(produitDeLaLecture(lecture, lecture.produits[0].cle)?.cle, lecture.produits[0].cle);
+});
+
+// --- Tuiles du comptoir (R71) : la recherche les connaît comme des DONNÉES ---------------------------
+const lectureTuiles = lectureDepuisRayons(AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX);
+const BAVAROIS = 'gateaux-sur-commande/bavarois';
+
+test('« matadi chocolat 10p » : le Bavarois sur commande en tête, avec le goût à poser', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'matadi chocolat 10p');
+  assert.equal(r[0]?.cle, BAVAROIS);
+  const t = r[0].raccourcis ?? [];
+  assert.deepEqual(t.map((x) => x.libelle), ['Matadi chocolat']);
+  assert.equal(t[0].gout, 'Matadi chocolat');
+  const texte = resultatRecherche(r);
+  assert.ok(texte.includes(BAVAROIS) && texte.includes('Matadi chocolat') && texte.includes('quantite'), texte);
+});
+
+test('« matadi chocolat » seul : même résultat, avant les tailles du comptoir', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'matadi chocolat');
+  assert.equal(r[0]?.cle, BAVAROIS);
+});
+
+test('sans les tuiles, le Bavarois est quand même trouvé par ses goûts connus (goutsEnTete)', () => {
+  const r = chercherAuCatalogue(lecture, 'matadi chocolat');
+  assert.ok(r.some((p) => p.cle === BAVAROIS), r.map((p) => p.cle).join(' '));
+});
+
+test('« fraisier 10p » : le Bavarois sur commande, goût Fraisier', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'fraisier 10p');
+  assert.equal(r[0]?.cle, BAVAROIS);
+  assert.equal(r[0].raccourcis?.[0]?.gout, 'Fraisier');
+});
+
+test('une bûche : la tuile donne le goût et une clé par taille', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'bûche framboise');
+  const tuile = r[0]?.raccourcis?.[0];
+  assert.equal(tuile?.libelle, 'Bûche framboise');
+  assert.equal(tuile?.gout, 'Framboise');
+  const cles = tuile?.tailles?.map((t) => t.cle) ?? [];
+  assert.ok(cles.includes('special-fin-dannee/buches-6p') && cles.includes('special-fin-dannee/buchette'));
+  const texte = resultatRecherche(r);
+  assert.ok(texte.includes('special-fin-dannee/buches-6p') && texte.includes('Framboise'), texte);
+});
+
+test('un produit sans tuile ne porte pas de champ raccourcis', () => {
+  const r = chercherAuCatalogue(lectureTuiles, 'croissant');
+  assert.equal(r[0]?.raccourcis, undefined);
 });

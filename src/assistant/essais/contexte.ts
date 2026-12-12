@@ -11,6 +11,7 @@ import { creerApiCatalogue } from '../../catalogue/catalogue.ts';
 import { chargerCatalogueDepuisDossier } from '../../catalogue/chargerFichiers.ts';
 import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
+import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import type { ContexteProposition } from '../../domaine/assistant.ts';
 import type { JourFerme } from '../../domaine/calendrier.ts';
 import { resoudreDepuisCatalogue } from '../../domaine/commande.ts';
@@ -59,7 +60,7 @@ export function dependancesEssai(essai: Essai): Omit<DependancesHarnais, 'fourni
     ouverture: `${OUVERTURE_PAR_DEFAUT} – ${FERMETURE_PAR_DEFAUT}`,
     tailles: REGLEMENT_COMMANDE.taillesGateau,
   };
-  return { lecture: lectureDepuisRayons(date, api.listerParCategorie(date), GOUTS_SUR_COMMANDE), contexte, duJour };
+  return { lecture: lectureDepuisRayons(date, api.listerParCategorie(date), GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX), contexte, duJour };
 }
 
 /** Les essais du dossier `discussions/`, triés par nom de fichier. */

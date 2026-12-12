@@ -13,10 +13,26 @@
 //  - Famille « supplement » écartée (Photo, Écriture : jamais une ligne à part).
 //  - Ce que la ligne doit porter (goût, recette, viande, sorte) vient de la
 //    DONNÉE `goutsSurCommande`, jamais du nom (LOI 6).
+//  - Les tuiles « gâteaux du comptoir » (R71, `raccourcisGateaux`) sont des
+//    DONNÉES passées à la lecture : « Matadi chocolat » mène au Bavarois sur
+//    commande avec son goût ; une bûche mène à la taille voulue. Jamais déduit
+//    du nom.
 
 import type { ChoixGout } from '../domaine/gouts.ts';
 import { slug } from '../catalogue/normaliser.ts';
+import type { RaccourciGateau } from '../catalogue/raccourcisGateaux.ts';
 import type { BasePrix, DateISO, PrixEnVigueur, Produit, RegimePrix, Unite } from '../catalogue/types.ts';
+
+/** Une tuile « gâteau du comptoir » (R71) qui mène à ce produit, avec ce que la ligne doit porter. */
+export type RaccourciCherchable = {
+  libelle: string;
+  /** Goût à mettre dans « gouts » ; null si la tuile n'en pose pas. */
+  gout: string | null;
+  /** Tailles du comptoir (une clé par taille) ; null quand la tuile ouvre ce produit sur commande (quantité = parts). */
+  tailles: { parts: number; cle: string; libelle: string | null }[] | null;
+  /** Phrase donnée à l'IA : quelle clé, quel goût, quelle quantité. */
+  emploi: string;
+};
 
 export type ProduitCherchable = {
   cle: string;
@@ -31,7 +47,16 @@ export type ProduitCherchable = {
   minimum: number | null;
   minimumParSymbole: number | null;
   /** Ce que la ligne doit porter : goût, recette, viande, sorte ; null sinon. Avec la liste fermée quand elle existe. */
-  choix: { objet: 'gout' | 'recette' | 'viande' | 'sorte'; parEtage: boolean; valeurs: string[] | null; parDefaut: string | null } | null;
+  choix: {
+    objet: 'gout' | 'recette' | 'viande' | 'sorte';
+    parEtage: boolean;
+    valeurs: string[] | null;
+    parDefaut: string | null;
+    /** Goûts que le magasin fait déjà (liste ouverte : d'autres restent possibles). */
+    goutsConnus?: string[];
+  } | null;
+  /** Tuiles du comptoir qui mènent à ce produit ; à la recherche, seulement celles qui correspondent aux mots cherchés. */
+  raccourcis?: RaccourciCherchable[];
 };
 
 export type LectureCatalogue = { date: string; produits: ProduitCherchable[] };
@@ -57,7 +82,36 @@ function choixDuProduit(choix: ChoixGout | undefined): ProduitCherchable['choix'
     parEtage: choix.parEtage,
     valeurs: null,
     parDefaut: choix.goutParDefaut ?? null,
+    ...(choix.goutsEnTete && choix.goutsEnTete.length > 0 ? { goutsConnus: [...choix.goutsEnTete] } : {}),
   };
+}
+
+function emploiRaccourci(r: RaccourciGateau): RaccourciCherchable {
+  if (r.type === 'surCommande') {
+    return {
+      libelle: r.libelle,
+      gout: r.gout,
+      tailles: null,
+      emploi: `${r.libelle} → produit « ${r.surCommande} », goût « ${r.gout} » dans gouts, nombre de parts dans quantite (ligne du catalogue, jamais une ligne libre).`,
+    };
+  }
+  const tailles = r.tailles.map((t) => ({ parts: t.parts, cle: t.comptoir, libelle: t.libelle ?? null }));
+  const liste = tailles.map((t) => `${t.libelle ?? `${t.parts} parts`} → ${t.cle}`).join(' ; ');
+  const gout = r.gout ?? null;
+  return {
+    libelle: r.libelle,
+    gout,
+    tailles,
+    emploi:
+      `${r.libelle} : une clé par taille (${liste})` +
+      (gout !== null ? `, goût « ${gout} » dans gouts` : '') +
+      `, quantite = nombre de gâteaux (ligne du catalogue, jamais une ligne libre).`,
+  };
+}
+
+/** Clé du produit auquel une tuile mène : le produit sur commande, ou chacune des tailles du comptoir. */
+function clesDuRaccourci(r: RaccourciGateau): string[] {
+  return r.type === 'surCommande' ? [r.surCommande] : r.tailles.map((t) => t.comptoir);
 }
 
 /**
@@ -69,7 +123,14 @@ export function lectureDepuisRayons(
   date: DateISO,
   rayons: RayonsAuTarif,
   goutsSurCommande: Readonly<Record<string, ChoixGout>>,
+  raccourcis: readonly RaccourciGateau[] = [],
 ): LectureCatalogue {
+  const parProduit = new Map<string, RaccourciCherchable[]>();
+  for (const r of raccourcis) {
+    for (const cle of new Set(clesDuRaccourci(r))) {
+      parProduit.set(cle, [...(parProduit.get(cle) ?? []), emploiRaccourci(r)]);
+    }
+  }
   const vus = new Set<string>();
   const produits: ProduitCherchable[] = [];
   for (const rayon of rayons) {
@@ -89,6 +150,7 @@ export function lectureDepuisRayons(
         minimum: prix.minQuantite,
         minimumParSymbole: prix.minParSymbole,
         choix: choixDuProduit(goutsSurCommande[produit.id]),
+        ...(parProduit.has(produit.id) ? { raccourcis: parProduit.get(produit.id) } : {}),
       });
     }
   }
@@ -98,6 +160,15 @@ export function lectureDepuisRayons(
 export const RESULTATS_MAX_RECHERCHE = 12;
 /** Une recherche plus courte (lettres et chiffres) ne trouve rien : une lettre donnerait tout le catalogue. */
 const RECHERCHE_MIN_CARACTERES = 2;
+/** Tuiles du comptoir rendues avec un produit : assez pour choisir, pas un catalogue. */
+const RACCOURCIS_MAX = 6;
+
+/** Le produit sans ses tuiles (aucune ne correspond à la recherche). */
+function withoutRaccourcis(p: ProduitCherchable): ProduitCherchable {
+  const reste = { ...p };
+  delete reste.raccourcis;
+  return reste;
+}
 
 /** Pluriel simple : « croissants » → « croissant », « gâteaux » → « gateau » (les mots courts restent tels quels). */
 function singulier(mot: string): string {
@@ -116,7 +187,7 @@ function trouve(mot: string, dans: readonly string[]): boolean {
 
 /**
  * Casse, accents, ponctuation et pluriels simples ignorés ; tous les mots
- * présents d'abord, puis par nombre de mots trouvés ; libellé exact en tête ;
+ * présents d'abord, puis par nombre de mots trouvés ; tuile du comptoir exacte, puis libellé exact en tête ;
  * au plus 12. Cherché dans le libellé, la sous-catégorie, le rayon et la liste
  * fermée du choix (goûts d'une bûche, viandes). À nombre égal, les mots trouvés
  * dans le libellé passent devant ; puis l'ordre du catalogue.
@@ -125,14 +196,32 @@ export function chercherAuCatalogue(lecture: LectureCatalogue, recherche: string
   const cherches = mots(recherche);
   if (cherches.join('').length < RECHERCHE_MIN_CARACTERES) return [];
   const exact = cherches.join(' ');
+  // « 10p » est une taille (des parts), jamais un mot du nom d'un gâteau.
+  const sansTaille = cherches.filter((m) => !/^\d+p?$/.test(m));
+  const exactSansTaille = sansTaille.join(' ');
 
   const notes = lecture.produits.map((p, ordre) => {
     const libelle = mots(p.libelle);
     // Liste fermée du choix comprise : « bûche framboise » trouve les Bûches (goût en sous-catégorie du tarif).
-    const tout = [...libelle, ...mots(p.sousCategorie), ...mots(p.rayon), ...(p.choix?.valeurs ?? []).flatMap(mots)];
+    const tout = [
+      ...libelle,
+      ...mots(p.sousCategorie),
+      ...mots(p.rayon),
+      ...(p.choix?.valeurs ?? []).flatMap(mots),
+      ...(p.choix?.goutsConnus ?? []).flatMap(mots),
+    ];
+    // Tuiles du comptoir : seules celles qui correspondent le mieux aux mots cherchés (taille « 10p » écartée).
+    const vus = (p.raccourcis ?? []).map((r) => {
+      const motsTuile = mots(`${r.libelle} ${r.gout ?? ''}`);
+      return { r, trouves: sansTaille.filter((m) => trouve(m, motsTuile)).length, exact: mots(r.libelle).join(' ') === exactSansTaille };
+    });
+    const meilleur = Math.max(0, ...vus.map((v) => v.trouves));
+    const gardes = meilleur > 0 ? vus.filter((v) => v.trouves === meilleur).slice(0, RACCOURCIS_MAX) : [];
+    for (const g of gardes) tout.push(...mots(`${g.r.libelle} ${g.r.gout ?? ''}`));
     return {
-      p,
+      p: gardes.length > 0 ? { ...p, raccourcis: gardes.map((g) => g.r) } : withoutRaccourcis(p),
       ordre,
+      exactRaccourci: gardes.some((g) => g.exact),
       exact: libelle.join(' ') === exact,
       trouves: cherches.filter((m) => trouve(m, tout)).length,
       dansLibelle: cherches.filter((m) => trouve(m, libelle)).length,
@@ -143,6 +232,7 @@ export function chercherAuCatalogue(lecture: LectureCatalogue, recherche: string
     .filter((n) => n.trouves > 0)
     .sort(
       (a, b) =>
+        Number(b.exactRaccourci) - Number(a.exactRaccourci) ||
         Number(b.exact) - Number(a.exact) ||
         b.trouves - a.trouves ||
         b.dansLibelle - a.dansLibelle ||

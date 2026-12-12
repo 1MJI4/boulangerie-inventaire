@@ -199,3 +199,10 @@ test('lirePreremplissage : relit ce qui a été écrit ; illisible → null', ()
   assert.equal(lirePreremplissage(JSON.stringify({ ...i, demandeId: 0 })), null);
   assert.equal(lirePreremplissage(JSON.stringify({ ...i, lignes: [{}] })), null);
 });
+
+test('R63 : un gâteau qui prend une forme est prérempli en carré (modifiable) ; un autre produit ne reçoit pas de forme', () => {
+  const p = preremplir(1, fiche([ligne({ produitId: BAVAROIS, quantite: 10, gouts: ['Matadi chocolat'] }), ligne({ produitId: LAYER })]), []);
+  assert.equal(p.lignes[0].forme, 'carre');
+  assert.equal(p.lignes[0].gouts[0], 'Matadi chocolat');
+  assert.ok(p.lignes[1].forme == null);
+});
