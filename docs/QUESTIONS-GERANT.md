@@ -761,3 +761,12 @@ l'avez pas confirmé ici.
      avertissement à l'import) ; **un fichier qui retire le produit du tarif le retire bien** (votre
      prix s'arrête à la date du fichier, avec un avertissement). Une réponse en une phrase
      suffit : « Pour toujours » ou « Jusqu'au prochain tarif ». *(en attendant : pour toujours.)*
+
+140. **Un produit au prix changé par le manager, puis retiré par un tarif : deux cas rares restent
+     à décider.** (a) Si un tarif suivant **remet** ce produit, l'application ne lui redonne pas de
+     prix toute seule : il reste hors vente tant qu'on ne s'en occupe pas à la main. (b) Si vous
+     changez un prix et qu'on importe **le même jour** un tarif qui retire ce produit dès le
+     lendemain, l'import est **refusé en entier** ; la sortie est d'enlever ce produit du fichier
+     puis de relancer l'import. Une réponse en une phrase suffit : « Laissez comme ça » ou
+     « Corrigez les deux cas ». *(en attendant : comportement le plus sûr — rien n'est vendu à un
+     prix non voulu.)*
