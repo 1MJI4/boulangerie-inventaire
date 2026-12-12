@@ -7,7 +7,9 @@
 // taille, ajoute une taille ou un prix par personne à un gâteau, corrige un nom.
 // Tous les prix s'affichent tels que la route les renvoie (jamais recalculés).
 // Toute fenêtre s'ouvre PAR-DESSUS la page (voir Fenetre.tsx). Les fiches
-// importées du tarif n'apparaissent pas ici : elles ne se changent pas.
+// importées du tarif n'apparaissent pas dans cette liste : leur prix (comme celui
+// de tout produit du catalogue de commande) se change dans la section « Prix du
+// tarif » montée en dessous (PrixDuTarif.tsx, R81) ; ni renommer ni retirer.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bouton, Carte, Chargement, Puce } from '@/components/ui';
@@ -18,6 +20,7 @@ import type { Doublon } from './Fenetre';
 import { FenetreGateau } from './FenetreGateau';
 import { FenetreConfirmer, FenetreNom, FenetreParPersonne, FenetrePrix, FenetreTaille, texteDuPrix } from './FenetreModification';
 import { FenetreProduitSimple } from './FenetreProduitSimple';
+import { PrixDuTarif } from './PrixDuTarif';
 import { actionsLigne, actionsProduit, sortieDoublon } from './formulaireAjout';
 
 type Ouverte =
@@ -209,6 +212,8 @@ export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPer
           })
         )}
       </div>
+
+      <PrixDuTarif onAccesPerdu={onAccesPerdu} />
 
       {fenetre?.genre === 'simple' ? (
         <FenetreProduitSimple {...commun} rayons={liste.rayons} onCree={fait('Ajouté')} doublon={doublon} />

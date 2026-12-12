@@ -6,7 +6,7 @@ import { signaler } from '../../domaine/messages.ts';
 import { lirePatch, lirePost } from '../../app/api/catalogue/produits/corps.ts';
 import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
-import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
+import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts';
 import {
   appliquerProposition,
@@ -39,6 +39,8 @@ import {
   minimumProposeAuGateau,
   avisMinimumRetire,
   refusPrenomVide,
+  filtrerPrixTarif,
+  libelleDuPrix,
 } from './formulaireAjout.ts';
 
 const PAR = 'Nadia';
@@ -394,4 +396,53 @@ test('D2 : aucun bouton « Remplir « champ » », que le refus vienne de l’é
     const l = libelleSortie(signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'x' }, { champ }));
     assert.ok(l === undefined || !l.includes('« champ »'), `${champ} : ${l}`);
   }
+});
+
+// ------------------------------------------------------------ Prix du tarif (R81)
+
+/** Ligne de test : prix en centimes de test, sans valeur réelle. */
+const ligneTarif = (nom: string, rayon: string, autre: Partial<LignePrixTarif> = {}): LignePrixTarif => ({
+  cleCatalogue: `cle-${nom}`,
+  nom,
+  rayon,
+  sousCategorie: null,
+  unite: 'piece',
+  regimePrix: 'A',
+  basePrix: 'piece',
+  plancher: false,
+  prixCentimes: 1,
+  prochainPrixCentimes: null,
+  ajoute: false,
+  ...autre,
+});
+const TARIF = [ligneTarif('Éclair café', 'Individuelle'), ligneTarif('Pain gris', 'Boulangerie'), ligneTarif('Sellou', 'Oriental', { unite: 'kg', basePrix: 'kg' })];
+
+test('prix du tarif : rien sous 2 lettres', () => {
+  assert.deepEqual(filtrerPrixTarif(TARIF, ''), []);
+  assert.deepEqual(filtrerPrixTarif(TARIF, 'e'), []);
+  assert.deepEqual(filtrerPrixTarif(TARIF, ' p '), []);
+});
+
+test('prix du tarif : « eclair » trouve « Éclair café » (accents et casse ignorés)', () => {
+  assert.deepEqual(filtrerPrixTarif(TARIF, 'eclair').map((l) => l.nom), ['Éclair café']);
+  assert.deepEqual(filtrerPrixTarif(TARIF, 'ÉCLAIR').map((l) => l.nom), ['Éclair café']);
+});
+
+test('prix du tarif : la recherche trouve aussi par rayon', () => {
+  assert.deepEqual(filtrerPrixTarif(TARIF, 'orient').map((l) => l.nom), ['Sellou']);
+  assert.deepEqual(filtrerPrixTarif(TARIF, 'boulang').map((l) => l.nom), ['Pain gris']);
+});
+
+test('prix du tarif : espaces en trop ignorés, nom à la lettre', () => {
+  const r = filtrerPrixTarif(TARIF, '  pain   gris ');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].nom, 'Pain gris');
+});
+
+test('libellé du prix : les cinq cas', () => {
+  assert.equal(libelleDuPrix({ basePrix: 'piece', plancher: false }), 'la pièce');
+  assert.equal(libelleDuPrix({ basePrix: 'kg', plancher: false }), 'le kilo');
+  assert.equal(libelleDuPrix({ basePrix: 'personne', plancher: true }), 'par personne, à partir de');
+  assert.equal(libelleDuPrix({ basePrix: 'personne', plancher: false }), 'par personne');
+  assert.equal(libelleDuPrix({ basePrix: 'forfait', plancher: false }), 'forfait');
 });

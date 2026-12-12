@@ -14,7 +14,7 @@ import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts
 import { libelleCorrection, signaler } from '../../domaine/messages.ts';
 import { sortieDe } from '../commande/sorties.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
-import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
+import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 
 export type FormSimple = { nom: string; rayon: string | null; prix: string; enGrille: boolean };
 export type TailleSaisie = { parts: number; prix: string };
@@ -287,6 +287,37 @@ export function corpsBasculerTaille(p: ProduitAjouteVue, parts: number, retirer:
 
 export function corpsParPersonne(p: ProduitAjouteVue, prix: string, minimum: string, par: string) {
   return { action: 'parPersonne' as const, cle: p.cle, prix, minimum: minimum.trim() === '' ? null : minimum.trim(), par };
+}
+
+// ------------------------------------------------------------ Prix du tarif (R81)
+
+/** Minuscules, sans accents, espaces resserrés : « Éclair » et « eclair » se trouvent. */
+function cleRecherche(texte: string): string {
+  return texte.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Produits dont le nom OU le rayon contient la recherche, casse et accents ignorés ; [] sous 2 caractères. */
+export function filtrerPrixTarif(produits: readonly LignePrixTarif[], recherche: string): LignePrixTarif[] {
+  const cible = cleRecherche(recherche);
+  if (cible.length < 2) return [];
+  return produits.filter((p) => cleRecherche(p.nom).includes(cible) || cleRecherche(p.rayon).includes(cible));
+}
+
+/**
+ * « la pièce » · « le kilo » · « par personne, à partir de » · « par personne » · « forfait ».
+ * D'après la base du prix et le drapeau plancher renvoyés par la route, jamais le nom.
+ */
+export function libelleDuPrix(ligne: Pick<LignePrixTarif, 'basePrix' | 'plancher'>): string {
+  switch (ligne.basePrix) {
+    case 'kg':
+      return 'le kilo';
+    case 'personne':
+      return ligne.plancher ? 'par personne, à partir de' : 'par personne';
+    case 'forfait':
+      return 'forfait';
+    case 'piece':
+      return 'la pièce';
+  }
 }
 
 // ------------------------------------------------------------ Récapitulatif
