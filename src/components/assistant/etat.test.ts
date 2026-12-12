@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ETAT_VIDE,
   apresControle,
+  appliquerSiCourant,
   apresReponse,
   basculerConfirmation,
   consigneAvecReponses,
@@ -133,4 +134,25 @@ test('mémoire de session : la proposition modifiée sur la fiche est celle relu
   const relu = lireEtat(JSON.stringify(etat));
   assert.deepEqual(relu.proposition, modifiee);
   assert.equal(relu.demandeId, 5);
+});
+
+test('appliquerSiCourant : appliquée si la fiche est celle qui a été envoyée, ignorée sinon', () => {
+  const etat: EtatAssistant = { texte: '', fiches: [HORS_PORTEE], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] };
+  const reponse = { fiches: [QUESTION], proposition: { ...PROPOSITION, client: 'Sarah' } };
+  const envoye = { proposition: structuredClone(PROPOSITION), demandeId: 5 };
+  assert.deepEqual(appliquerSiCourant(etat, envoye, reponse).proposition, reponse.proposition);
+  // Autre demande, autre proposition (une modification est passée entre-temps), fiche écartée : état rendu tel quel.
+  assert.equal(appliquerSiCourant(etat, { ...envoye, demandeId: 6 }, reponse), etat);
+  assert.equal(appliquerSiCourant(etat, { ...envoye, proposition: { ...PROPOSITION, client: 'Autre' } }, reponse), etat);
+  // Fiche écartée entre-temps (plus de demande) : rien n'est appliqué.
+  const ecartee = { ...etat, demandeId: null, proposition: null };
+  assert.equal(appliquerSiCourant(ecartee, { proposition: null, demandeId: null }, reponse), ecartee);
+});
+
+test('lireEtat : une fiche sans uniteQuantite (session d’avant) est écartée, jamais corrigée avec le mauvais pavé', () => {
+  const sans: FicheAssistant = { type: 'brouillon', fiche: { lignes: [{ quantite: 2 }], aCompleter: [] } as never };
+  const avec: FicheAssistant = { type: 'brouillon', fiche: { lignes: [{ quantite: 2, uniteQuantite: 'kg' }], aCompleter: [] } as never };
+  const brut = (f: FicheAssistant) => JSON.stringify({ texte: '', fiches: [f], proposition: null, demandeId: 3, confirmes: [], reponses: [] });
+  assert.deepEqual(lireEtat(brut(sans)).fiches, []);
+  assert.equal(lireEtat(brut(avec)).fiches.length, 1);
 });

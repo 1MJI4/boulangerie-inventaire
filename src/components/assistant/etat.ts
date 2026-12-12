@@ -84,6 +84,23 @@ export function apresControle(
   return { ...etat, fiches: r.fiches, proposition: r.proposition };
 }
 
+/**
+ * Réponse d'un contrôle : appliquée seulement si la fiche à l'écran est encore CELLE qui a été
+ * envoyée (même demande, même proposition). Sinon (fiche remplacée, écartée, autre modification
+ * passée entre-temps) l'état est rendu tel quel : une réponse en retard ne remplace rien.
+ */
+export function appliquerSiCourant(
+  etat: EtatAssistant,
+  envoye: { proposition: PropositionBrouillon | null; demandeId: number | null },
+  r: { fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+): EtatAssistant {
+  const courant =
+    envoye.demandeId !== null &&
+    etat.demandeId === envoye.demandeId &&
+    JSON.stringify(etat.proposition) === JSON.stringify(envoye.proposition);
+  return courant ? apresControle(etat, r) : etat;
+}
+
 /** Réponses à envoyer avec une nouvelle réponse : les précédentes, puis la nouvelle. */
 export function reponsesAEnvoyer(etat: EtatAssistant, nouvelle: string): string[] {
   return [...etat.reponses, nouvelle];
@@ -114,7 +131,15 @@ function estObjet(v: unknown): v is Objet {
 /** Forme minimale d'une fiche (elle a été écrite par cet écran, à partir d'une réponse du serveur). */
 function estFiche(v: unknown): v is FicheAssistant {
   if (!estObjet(v)) return false;
-  if (v.type === 'brouillon') return estObjet(v.fiche) && Array.isArray(v.fiche.lignes) && Array.isArray(v.fiche.aCompleter);
+  // `uniteQuantite` : une fiche d'avant (sans elle) serait corrigée avec le mauvais pavé (kg compté en pièces) : écartée.
+  if (v.type === 'brouillon') {
+    return (
+      estObjet(v.fiche) &&
+      Array.isArray(v.fiche.lignes) &&
+      Array.isArray(v.fiche.aCompleter) &&
+      v.fiche.lignes.every((l) => estObjet(l) && typeof l.uniteQuantite === 'string')
+    );
+  }
   if (v.type === 'question') return typeof v.question === 'string' && Array.isArray(v.choix);
   if (v.type === 'hors_portee') return estObjet(v.information) && typeof v.information.message === 'string';
   return false;

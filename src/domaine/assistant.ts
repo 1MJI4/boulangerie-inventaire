@@ -363,9 +363,9 @@ export type LigneFiche = {
   quantiteAffichee: string | null;
   /**
    * Mot de la quantité pour la corriger sur la fiche : « kg » (grammes), « personnes », « pièces »,
-   * ou l'unité choisie d'une ligne libre ('' sans unité). Toujours rempli par `controlerProposition`.
+   * ou l'unité choisie d'une ligne libre ('' sans unité).
    */
-  uniteQuantite?: string;
+  uniteQuantite: string;
   /** Prix lu au catalogue pour une ligne catalogue ; null pour une ligne libre. */
   prixUnitaireCentimes: number | null;
   prixDicteCentimes: number | null;

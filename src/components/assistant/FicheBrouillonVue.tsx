@@ -198,6 +198,8 @@ export function FicheBrouillonVue({
   occupe,
   onConfirmer,
   onModifier,
+  verification,
+  onProfilManager,
   onOuvrir,
   onCorriger,
   onEcarter,
@@ -213,6 +215,10 @@ export function FicheBrouillonVue({
    * Rend null si elle l'a été, sinon le refus (réseau, serveur) à montrer à côté du champ.
    */
   onModifier: (m: ModificationFiche) => Promise<Echec | null>;
+  /** Une revérification est en cours (une seule à la fois, pour toute la page) : tout est verrouillé. */
+  verification: boolean;
+  /** Sortie quand l'appareil n'est plus reconnu comme manager. */
+  onProfilManager: () => void;
   /** Ouvre le formulaire prérempli ; rend le refus à montrer s'il ne peut pas l'être. */
   onOuvrir: () => Echec | null;
   onCorriger: (phrase: string) => void;
@@ -225,7 +231,7 @@ export function FicheBrouillonVue({
   const [refusChamp, setRefusChamp] = useState<Echec | null>(null);
   const [derniere, setDerniere] = useState<ModificationFiche | null>(null);
   const calendrier = useCalendrierFiche();
-  const bloque = occupe || enVerification;
+  const bloque = occupe || enVerification || verification;
 
   const ouvrir = (o: Ouvert) => {
     setRefusChamp(null);
@@ -272,6 +278,11 @@ export function FicheBrouillonVue({
           disabled={bloque}
         />
       </div>
+      {verification && !enVerification ? (
+        <p role="status" className="mt-2 text-[15px] text-ink-2">
+          Vérification…
+        </p>
+      ) : null}
       {fiche.dateDite ? <p className="mt-1 text-xs text-ink-2">vous avez écrit : {fiche.dateDite}</p> : null}
       {fiche.remarques ? <p className="mt-1 text-sm text-ink-2">Remarque : {fiche.remarques}</p> : null}
 
@@ -350,7 +361,22 @@ export function FicheBrouillonVue({
           }
           onFermer={fermer}
           refus={refusChamp}
-          onReessayer={() => derniere && void valider(derniere)}
+          onReessayer={
+            refusChamp && (proposition === null || refusChamp.code === 'ERR_ASSISTANT_RESERVE_MANAGER')
+              ? null
+              : () => derniere && void valider(derniere)
+          }
+          sortie={
+            refusChamp?.code === 'ERR_ASSISTANT_RESERVE_MANAGER' ? (
+              <Bouton variante="principal" onClick={onProfilManager} className="w-full sm:w-auto">
+                Choisir le profil Manager
+              </Bouton>
+            ) : (
+              <LienBouton href="/brouillons/nouveau" variante="principal" className="w-full sm:w-auto">
+                Ouvrir le formulaire
+              </LienBouton>
+            )
+          }
           occupe={enVerification}
         >
           {ouvert.type === 'client' ? <ContenuNom initial={fiche.client ?? ''} occupe={enVerification} onValider={valider} /> : null}

@@ -14,7 +14,7 @@ const LAYER = 'gateaux-sur-commande/layer-cake';
 function ligne(p: Partial<LigneFiche>): LigneFiche {
   return {
     type: 'catalogue', produitId: LAYER, origineSurCommande: null, libelle: 'Layer Cake', demande: null,
-    quantite: 20, quantiteAffichee: '20 parts', prixUnitaireCentimes: PRIX_DICTE, prixDicteCentimes: null,
+    quantite: 20, quantiteAffichee: '20 parts', uniteQuantite: 'personnes', prixUnitaireCentimes: PRIX_DICTE, prixDicteCentimes: null,
     gouts: [], formes: null, ecriture: null, note: null, decorations: [], gateau: null, unite: null, postes: null, blocages: [],
     ...p,
   };
@@ -22,7 +22,7 @@ function ligne(p: Partial<LigneFiche>): LigneFiche {
 
 function libre(p: Partial<LigneFiche>): LigneFiche {
   return ligne({
-    type: 'libre', produitId: null, libelle: 'Plateau fruits', quantite: 8, quantiteAffichee: '8', prixUnitaireCentimes: null,
+    type: 'libre', produitId: null, libelle: 'Plateau fruits', quantite: 8, quantiteAffichee: '8', uniteQuantite: '', prixUnitaireCentimes: null,
     gateau: { valeur: false, origine: 'propose' },
     unite: { valeur: 'personnes', origine: 'propose' },
     postes: { valeur: ['atelier'], origine: 'propose' },

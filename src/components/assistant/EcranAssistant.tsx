@@ -39,7 +39,7 @@ import {
   CLE_SESSION_ASSISTANT,
   ETAT_VIDE,
   SEUIL_COMPTEUR_TEXTE,
-  apresControle,
+  appliquerSiCourant,
   apresReponse,
   consigneAvecReponses,
   reponsesAEnvoyer,
@@ -103,6 +103,9 @@ export function EcranAssistant() {
   const [refusCapture, setRefusCapture] = useState<Echec | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<Refus | null>(null);
+  // Une seule revérification de la fiche à la fois.
+  const [verification, setVerification] = useState(false);
+  const verificationEnCours = useRef(false);
 
   // Mémoire de session : relue au premier affichage (après le rendu du serveur, qui ne la connaît pas)…
   useEffect(() => {
@@ -139,7 +142,7 @@ export function EcranAssistant() {
   const envoyer = useCallback(
     /** `reponse` : réponse à une question ou correction ; null pour un « Envoyer » simple. */
     async (reponse: string | null) => {
-      if (envoi) return;
+      if (envoi || verificationEnCours.current) return;
       setRefusCapture(null);
       const texte = etat.texte;
       // Toutes les réponses depuis le dernier « Envoyer » repartent ensemble (voir `etat.ts`).
@@ -211,6 +214,11 @@ export function EcranAssistant() {
    */
   const modifier = async (m: ModificationFiche): Promise<Echec | null> => {
     if (etat.proposition === null || etat.demandeId === null) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    // Un second geste pendant la vérification ne part pas (les boutons sont aussi grisés).
+    if (envoi || verificationEnCours.current) return null;
+    verificationEnCours.current = true;
+    setVerification(true);
+    const envoye = { proposition: etat.proposition, demandeId: etat.demandeId };
     const abandon = new AbortController();
     const minuteur = setTimeout(() => abandon.abort(), DELAI_CONTROLE_ASSISTANT_MS);
     try {
@@ -220,15 +228,16 @@ export function EcranAssistant() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             controle: true,
-            proposition: appliquerModification(etat.proposition, m),
-            demandePrecedente: etat.demandeId,
+            proposition: appliquerModification(envoye.proposition, m),
+            demandePrecedente: envoye.demandeId,
           }),
           signal: abandon.signal,
         }),
       );
       if (r.ok) {
         // Le préremplissage du formulaire est refait à l'ouverture, à partir de la fiche à jour.
-        setEtat((e) => apresControle(e, r.donnees));
+        // Une réponse qui ne correspond plus à la fiche affichée n'est pas appliquée.
+        setEtat((e) => appliquerSiCourant(e, envoye, r.donnees));
         return null;
       }
       if (r.code === 'ERR_ASSISTANT_RESERVE_MANAGER') oublierDisponibilite();
@@ -239,6 +248,8 @@ export function EcranAssistant() {
       return e.ok ? null : e;
     } finally {
       clearTimeout(minuteur);
+      verificationEnCours.current = false;
+      setVerification(false);
     }
   };
 
@@ -373,7 +384,7 @@ export function EcranAssistant() {
             + Capture d’écran
           </Bouton>
           {reduction ? <span className="text-sm text-ink-2">Préparation des captures…</span> : null}
-          <Bouton type="submit" variante="principal" disabled={envoi || reduction} className="w-full sm:ml-auto sm:w-auto">
+          <Bouton type="submit" variante="principal" disabled={envoi || reduction || verification} className="w-full sm:ml-auto sm:w-auto">
             Envoyer
           </Bouton>
         </div>
@@ -408,6 +419,8 @@ export function EcranAssistant() {
                   occupe={envoi}
                   onConfirmer={(cle) => setEtat((e) => basculerConfirmation(e, cle))}
                   onModifier={modifier}
+                  verification={verification}
+                  onProfilManager={ouvrirSelecteur}
                   onOuvrir={() => ouvrirBrouillon(f.fiche)}
                   onCorriger={(phrase) => void envoyer(phrase)}
                   onEcarter={ecarter}

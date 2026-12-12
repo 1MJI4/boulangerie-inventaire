@@ -57,7 +57,7 @@ export function PaveEntier({
   return (
     <CadrePave
       {...communes}
-      libelleAccessible={`${communes.libelle}, en ${libelleUnite}`}
+      libelleAccessible={libelleUnite === '' ? communes.libelle : `${communes.libelle}, en ${libelleUnite}`}
       texte={texte}
       aRemplacer={aRemplacer}
       suffixe={<span className="text-xl font-medium text-ink-2">{libelleUnite}</span>}

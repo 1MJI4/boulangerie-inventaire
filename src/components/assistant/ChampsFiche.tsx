@@ -48,7 +48,7 @@ export function BoutonChamp({
       onClick={onClick}
       disabled={disabled}
       aria-label={manque ? vide : `${libelle} : ${valeur}. Toucher pour changer`}
-      className={`min-h-11 rounded-xl border-2 px-3 text-left text-[15px] disabled:opacity-60 ${
+      className={`min-h-11 min-w-0 break-words rounded-xl border-2 px-3 text-left text-[15px] disabled:opacity-60 ${
         manque ? 'border-dashed border-accent bg-accent-doux/40 font-semibold text-accent' : 'border-transparent bg-segment-fond text-ink'
       } ${className}`}
     >
@@ -57,7 +57,7 @@ export function BoutonChamp({
       ) : (
         <>
           <span className="block text-xs leading-tight text-ink-2">{libelle}</span>
-          <span className="font-semibold">{valeur}</span>
+          <span className="break-words font-semibold">{valeur}</span>
         </>
       )}
     </button>
@@ -73,6 +73,7 @@ export function FenetreChamp({
   onFermer,
   refus,
   onReessayer,
+  sortie,
   occupe,
   children,
 }: {
@@ -80,7 +81,10 @@ export function FenetreChamp({
   onFermer: () => void;
   /** Panne du réseau ou du serveur pendant la vérification : montrée ICI, valeur saisie gardée. */
   refus: Echec | null;
-  onReessayer: () => void;
+  /** Absent quand réessayer ne peut rien changer : `sortie` est alors proposée à la place. */
+  onReessayer: (() => void) | null;
+  sortie?: ReactNode;
+  /** Vérification en cours : la fenêtre ne se ferme pas (rien ne s'applique dans le dos du manager). */
   occupe: boolean;
   children: ReactNode;
 }) {
@@ -94,8 +98,11 @@ export function FenetreChamp({
       ref={fenetre}
       aria-label={titre}
       onClose={onFermer}
+      onCancel={(e) => {
+        if (occupe) e.preventDefault();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) e.currentTarget.close();
+        if (e.target === e.currentTarget && !occupe) e.currentTarget.close();
       }}
       className="fixed inset-0 mx-auto mb-auto mt-6 w-[calc(100%-1.5rem)] max-w-xl border-0 bg-transparent p-0 text-ink backdrop:bg-voile"
     >
@@ -110,15 +117,20 @@ export function FenetreChamp({
         {refus ? (
           <div className="space-y-2">
             <Alerte>{refus.message}</Alerte>
-            <Bouton variante="principal" onClick={onReessayer} className="w-full sm:w-auto">
-              Réessayer
-            </Bouton>
+            {onReessayer ? (
+              <Bouton variante="principal" onClick={onReessayer} className="w-full sm:w-auto">
+                Réessayer
+              </Bouton>
+            ) : (
+              sortie
+            )}
           </div>
         ) : null}
         <button
           type="button"
           onClick={() => fenetre.current?.close()}
-          className="min-h-12 w-full rounded-2xl bg-segment-fond text-base font-semibold text-ink"
+          disabled={occupe}
+          className="min-h-12 w-full rounded-2xl bg-segment-fond text-base font-semibold text-ink disabled:opacity-60"
         >
           Fermer
         </button>
@@ -263,7 +275,7 @@ export function ContenuQuantite({
     <PaveEntier
       libelle={ligne.libelle}
       contexte="commande"
-      libelleUnite={ligne.uniteQuantite ?? 'pièces'}
+      libelleUnite={ligne.uniteQuantite}
       quantite={valeur}
       onChange={setValeur}
       onValider={(q) => onValider({ champ: 'quantite', ligne: index, valeur: q })}
