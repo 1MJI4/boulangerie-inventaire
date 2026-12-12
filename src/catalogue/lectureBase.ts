@@ -85,6 +85,8 @@ export interface LignePrixBase {
   minimumParSymbole: number | null;
   maximum: number | null;
   versionCode: string | null;
+  /** Origine de la version (nom du tarif importé, ou « reglages » : posée par le manager). Facultatif à la lecture : absent = pas une version du manager. */
+  source?: string | null;
 }
 
 export type ProduitAvecPrixBase = LigneProduitBase & { prix: LignePrixBase[] };

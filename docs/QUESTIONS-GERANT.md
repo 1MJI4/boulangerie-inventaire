@@ -738,3 +738,72 @@ l'avez pas confirmé ici.
      arrivée à 13h10 doit-elle alerter ?** *(en attendant : oui — l'heure retenue est celle
      où la commande arrive au serveur, puisque c'est à ce moment-là que le manager peut
      l'apprendre.)*
+
+137. **Sur votre iPhone ou votre Mac reconnu comme « appareil manager », faut-il aussi
+     supprimer le code pour annuler une commande ?** Aujourd'hui, **non** : le code est
+     redemandé à chaque annulation, même sur votre appareil. Une réponse en une phrase
+     suffit : « Oui, plus de code pour annuler » ou « Non, gardez le code ». *(en attendant :
+     code à chaque fois — c'est le comportement le plus sûr, décidé le 11/11/2026.)*
+
+138. **Un nouveau tarif déjà prévu pour plus tard est-il bien remplacé par le prix que le
+     manager tape ?** Exemple : un tarif arrive pour le mois prochain, puis vous changez le prix
+     d'un produit aujourd'hui. Aujourd'hui, **oui** : votre prix vaut dès demain et ne revient
+     pas au prix du fichier. Attention : ce sont alors **les minimums du changement prévu** (et sa
+     TVA) qui entrent en vigueur **dès demain**, pas seulement à la date prévue. Une réponse en
+     une phrase suffit : « Oui, mon prix remplace » ou « Non, gardez le prix du fichier prévu ». *(en attendant : le prix du manager remplace.)*
+
+139. **Un produit dont le manager a changé le prix ne suit plus les fichiers de tarif : est-ce
+     voulu pour toujours, ou seulement jusqu'au tarif suivant ?** Aujourd'hui, **pour toujours** :
+     les fichiers suivants n'y touchent plus. L'application le signale à l'import **seulement si**
+     le prix ou un minimum du fichier est différent. Pour revenir au prix du fichier, on change le
+     prix dans l'application. En attendant votre réponse, deux choix ont été faits : **les
+     minimums, le maximum et l'unité de prix du fichier sont ignorés** pour ce produit (avec un
+     avertissement à l'import) ; **un fichier qui retire le produit du tarif le retire bien** (votre
+     prix s'arrête à la date du fichier, avec un avertissement). Une réponse en une phrase
+     suffit : « Pour toujours » ou « Jusqu'au prochain tarif ». *(en attendant : pour toujours.)*
+
+140. **Un produit au prix changé par le manager, puis retiré par un tarif : deux cas rares restent
+     à décider.** (a) Si un tarif suivant **remet** ce produit, l'application ne lui redonne pas de
+     prix toute seule : il reste hors vente tant qu'on ne s'en occupe pas à la main. (b) Si vous
+     changez un prix et qu'on importe **le même jour** un tarif qui retire ce produit dès le
+     lendemain, l'import est **refusé en entier** ; la sortie est d'enlever ce produit du fichier
+     puis de relancer l'import. Une réponse en une phrase suffit : « Laissez comme ça » ou
+     « Corrigez les deux cas ». *(en attendant : comportement le plus sûr — rien n'est vendu à un
+     prix non voulu.)*
+
+### Assistant du manager (12/12/2026)
+
+141. ~~Un client demande un gâteau du tarif pour « 10 personnes » : faut-il que l'assistant
+     le comprenne ?~~ **Répondu par le propriétaire (12/12/2026) : oui.** « 10 personnes » =
+     10 parts ; la fiche de l'assistant écrit « 10 personnes », comme le bon (décision du
+     19/11/2026 : jamais « 10 parts »). Plus de message « je ne sais pas faire » pour cela.
+
+142. **60 demandes par jour et par appareil, gardées 6 mois : ce sont les bons chiffres ?**
+     Les demandes ratées comptent aussi. Au-delà de 60, l'assistant s'arrête jusqu'au lendemain
+     et propose le formulaire habituel. Les demandes (sans nom ni téléphone) sont effacées après
+     6 mois. Une réponse en une phrase suffit : « Gardez » ou « Mettez N par jour / N mois ».
+     *(en attendant : 60 par jour, 6 mois.)*
+
+143. **L'entrée « Assistant » est rangée sous « Plus », juste après « Brouillons » : où la
+     voulez-vous ?** Par exemple dans les onglets du bas, pour un toucher de moins. Une réponse
+     en une phrase suffit : « Laissez » ou « Dans les onglets du bas ». *(en attendant : sous
+     « Plus ».)*
+
+144. **Les clients doivent-ils être prévenus que leur discussion est lue par une IA ?** La
+     discussion collée est envoyée au fournisseur d'IA pour être lue, puis **n'est pas gardée**
+     par l'application. Mais les libellés des lignes libres sont gardés **tels que vous les
+     avez écrits**, avec le mot d'unité de la ligne (« personnes », « pièces »…), et peuvent contenir un prénom (« Gâteau pour Yasmine »). Une réponse en une
+     phrase suffit : « J'informe les clients, gardez les libellés » ou « Masquez les libellés ».
+     L'inscription au registre RGPD reste à faire par vous. *(en attendant : discussion non
+     gardée, libellés gardés tels quels pendant 6 mois.)*
+
+145. **Une ligne libre proposée sans unité s'affiche avec le nombre seul (« 8 », pas « 8
+     pièces ») tant que vous n'avez pas choisi l'unité : est-ce bien ce que vous voulez ?**
+     L'assistant ne devine jamais l'unité : elle entre dans le formulaire seulement après votre
+     « Confirmer ». Une réponse en une phrase suffit : « Oui, c'est bien » ou « Écrivez
+     "unité à choisir" ». *(en attendant : le nombre seul.)*
+
+146. **Sur la fiche, un seul refus par ligne est montré à la fois : est-ce assez ?** Exemple : le
+     goût manquant n'apparaît qu'une fois la quantité remplie. Le formulaire, lui, redit tout
+     avant d'enregistrer. Une réponse en une phrase suffit : « Suffisant » ou « Montrez tous les
+     refus ». *(en attendant : un refus par ligne.)*

@@ -34,11 +34,11 @@ export type CommandePatch =
 
 type Objet = Record<string, unknown>;
 
-function invalide(champ: string, libelle: string) {
+export function invalide(champ: string, libelle: string) {
   return signaler('ERR_SAISIE_INVALIDE', { champLibelle: libelle }, { champ });
 }
 
-function objet(brut: unknown): Objet | null {
+export function objet(brut: unknown): Objet | null {
   return brut && typeof brut === 'object' && !Array.isArray(brut) ? (brut as Objet) : null;
 }
 
@@ -56,11 +56,11 @@ function entier(brut: unknown): number | null {
   return null;
 }
 
-function texte(brut: unknown): string | null {
+export function texte(brut: unknown): string | null {
   return typeof brut === 'string' && brut.trim() !== '' ? brut : null;
 }
 
-function par(o: Objet): Resultat<string> {
+export function par(o: Objet): Resultat<string> {
   const nom = nomDeclare(o.par);
   return nom ? succes(nom) : signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'nom du gérant' }, { champ: 'par' });
 }

@@ -8,6 +8,7 @@
 // s'affichent ICI, à côté du champ nommé, et leur bouton corrige le formulaire.
 
 import { useRef, useState } from 'react';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
@@ -47,7 +48,7 @@ export function FenetreGateau({
 }) {
   const [f, setF] = useState<FormGateau>(formulaireGateauVide);
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
-  const [par, setPar] = useState('');
+  const [par, setPar] = useState(usePrenomPreselectionne());
   /** Pavé ouvert : « taille-6 », « par » ou « minimum ». */
   const [pad, setPad] = useState<string | null>(null);
   const [refus, setRefus] = useState<Echec | null>(null);

@@ -9,6 +9,10 @@
 //              courte durée) : en plus, écritures tarifs, produits, gâteaux,
 //              réorganisation du catalogue.
 //
+// Un appareil manager reconnu (jeton « manager », cookie de 30 jours, posé après
+// le code gérant sur l'iPhone ou le Mac du manager — R82) compte comme un accès
+// gérant : ce n'est pas un troisième rôle, la garde le traite comme `gerant`.
+//
 // Un rôle plus étendu englobe les droits du rôle inférieur.
 
 export const ROLES = ['tablette', 'gerant'] as const;

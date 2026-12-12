@@ -85,6 +85,7 @@ export function ChampPrix({
   id,
   libelle,
   sousTitre,
+  suffixe,
   valeur,
   onChange,
   ouvert,
@@ -94,6 +95,8 @@ export function ChampPrix({
   id: string;
   libelle: string;
   sousTitre?: string;
+  /** Unité du prix sous le libellé (« € le kilo ») ; reprise en sous-titre du pavé. Facultatif. */
+  suffixe?: string;
   valeur: string;
   onChange: (texte: string) => void;
   ouvert: boolean;
@@ -112,7 +115,14 @@ export function ChampPrix({
           enErreur ? 'border-bloquant bg-surface' : ouvert ? 'border-accent bg-surface' : 'border-transparent bg-segment-fond'
         }`}
       >
-        <span className="text-sm text-ink-2">{libelle}</span>
+        {suffixe ? (
+          <span className="grid">
+            <span className="text-sm text-ink-2">{libelle}</span>
+            <span className="text-sm font-semibold text-ink">{suffixe}</span>
+          </span>
+        ) : (
+          <span className="text-sm text-ink-2">{libelle}</span>
+        )}
         <span className="chiffres text-xl font-semibold text-ink">
           {valeur.trim() === '' ? <span className="text-base font-normal text-ink-3">Toucher pour saisir</span> : lu !== null ? formaterEuros(lu) : valeur}
         </span>
@@ -121,7 +131,7 @@ export function ChampPrix({
         <div className="mt-2 grid max-w-72 gap-1">
           <PaveMontant
             libelle={libelle}
-            sousTitre={sousTitre}
+            sousTitre={sousTitre ?? suffixe}
             centimes={lu}
             onChange={(c) => onChange(c === null ? '' : texteDepuisCentimes(c))}
             libelleValider="Valider"
@@ -155,7 +165,8 @@ export function ChoixOuiNon({ libelle, valeur, onChange }: { libelle: string; va
 
 /**
  * Le prénom du manager qui enregistre : demandé à CHAQUE enregistrement, jamais
- * présélectionné ni retenu (la tablette est partagée). Même champ que « Qui autorise ? ».
+ * présélectionné ni retenu (la tablette est partagée) — sauf sur l'appareil manager
+ * reconnu, où l'écran appelant le présélectionne (modifiable). Même champ que « Qui autorise ? ».
  */
 export function ChampPar({ valeur, onChange, enErreur = false }: { valeur: string; onChange: (v: string) => void; enErreur?: boolean }) {
   return (

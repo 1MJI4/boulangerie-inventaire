@@ -1,0 +1,158 @@
+// src/components/assistant/etat.test.ts — mémoire de session de l'écran Assistant.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ETAT_VIDE,
+  apresControle,
+  appliquerSiCourant,
+  apresReponse,
+  basculerConfirmation,
+  consigneAvecReponses,
+  lireEtat,
+  reponsesAEnvoyer,
+  sansFiches,
+  type EtatAssistant,
+} from './etat.ts';
+import type { FicheAssistant } from '../../assistant/harnais.ts';
+import { horsPortee, type PropositionBrouillon } from '../../domaine/assistant.ts';
+
+const PROPOSITION: PropositionBrouillon = {
+  client: 'Client', telephone: null, dateRetrait: null, dateDite: null, heureRetrait: null, remarques: null,
+  lignes: [{
+    type: 'libre', libelle: 'Plateau fruits', quantite: 8, gateau: null,
+    unite: { valeur: 'personnes', origine: 'propose' }, postes: null, prixDicteCentimes: null, gout: null, ecriture: null, note: null,
+  }],
+};
+
+const QUESTION: FicheAssistant = {
+  type: 'question', sujet: 'date_retrait', question: 'Pour quel jour ?',
+  choix: [{ libelle: 'Samedi', consigne: 'Pour quel jour ? Réponse : Samedi.' }],
+};
+const HORS_PORTEE: FicheAssistant = { type: 'hors_portee', motif: 'autre', ...horsPortee('autre') };
+
+test('apresReponse : remplace les fiches (jamais d’empilement) et vide les confirmations', () => {
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [QUESTION], proposition: null, demandeId: 3, confirmes: ['0.unite'], reponses: [] };
+  const apres = apresReponse(avant, { demandeId: 4, fiches: [HORS_PORTEE], proposition: PROPOSITION });
+  assert.deepEqual(apres.fiches, [HORS_PORTEE]);
+  assert.deepEqual(apres.confirmes, []);
+  assert.equal(apres.demandeId, 4);
+  assert.deepEqual(apres.proposition, PROPOSITION);
+  assert.equal(apres.texte, 'bonjour', 'la discussion collée reste');
+});
+
+test('basculerConfirmation : ajoute puis retire', () => {
+  const une = basculerConfirmation(ETAT_VIDE, '0.unite');
+  assert.deepEqual(une.confirmes, ['0.unite']);
+  const deux = basculerConfirmation(une, '2.postes');
+  assert.deepEqual(deux.confirmes, ['0.unite', '2.postes']);
+  assert.deepEqual(basculerConfirmation(deux, '0.unite').confirmes, ['2.postes']);
+});
+
+test('lireEtat : illisible ou absent → ETAT_VIDE', () => {
+  assert.deepEqual(lireEtat('{'), ETAT_VIDE);
+  assert.deepEqual(lireEtat(null), ETAT_VIDE);
+  assert.deepEqual(lireEtat('[]'), ETAT_VIDE);
+});
+
+test('lireEtat : relit ce qui a été écrit', () => {
+  const etat: EtatAssistant = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: ['0.unite'], reponses: ['R1', 'R2'] };
+  assert.deepEqual(lireEtat(JSON.stringify(etat)), etat);
+});
+
+test('lireEtat : proposition invalide → oubliée (jamais renvoyée au serveur), fiche inconnue → écartée', () => {
+  const brut = JSON.stringify({ texte: 'x', fiches: [{ type: 'autre' }, QUESTION], proposition: { client: 'X' }, demandeId: 7, confirmes: [1, 'a'] });
+  const lu = lireEtat(brut);
+  assert.equal(lu.proposition, null);
+  assert.deepEqual(lu.fiches, [QUESTION]);
+  assert.equal(lu.demandeId, 7);
+  assert.deepEqual(lu.confirmes, ['a']);
+});
+
+test('lireEtat : demande illisible → fiches, proposition et confirmations oubliées, la discussion reste', () => {
+  for (const demandeId of [-1, 0, 1.5, 'x', null]) {
+    const brut: string = JSON.stringify({ texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId, confirmes: ['0.unite'] });
+    assert.deepEqual(lireEtat(brut), { ...ETAT_VIDE, texte: 'x' }, String(demandeId));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Réponses aux questions (essai réel du 12/12/2026 : la 1re question revenait)
+// ---------------------------------------------------------------------------
+
+const BROUILLON: FicheAssistant = {
+  type: 'brouillon',
+  fiche: {
+    client: null, telephone: null, dateRetrait: null, dateEnToutesLettres: null, dateDite: null, heureRetrait: null,
+    remarques: null, lignes: [], blocages: [], aCompleter: [],
+  },
+};
+const etatQuestion = (reponses: string[]): EtatAssistant => ({ ...ETAT_VIDE, texte: 'discussion', fiches: [QUESTION], demandeId: 2, reponses });
+
+test('consigneAvecReponses : une réponse par ligne, la plus ancienne d’abord', () => {
+  const reponses = reponsesAEnvoyer(etatQuestion(['Mini burgers : le produit A.']), 'Croissants : le produit B.');
+  assert.deepEqual(reponses, ['Mini burgers : le produit A.', 'Croissants : le produit B.']);
+  assert.equal(consigneAvecReponses(reponses), 'Mini burgers : le produit A.\nCroissants : le produit B.');
+  assert.equal(consigneAvecReponses(reponsesAEnvoyer(etatQuestion([]), 'Seule.')), 'Seule.');
+});
+
+test('réponses : gardées tant que l’assistant pose des questions', () => {
+  const apres = apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [QUESTION], proposition: null }, ['R1', 'R2']);
+  assert.deepEqual(apres.reponses, ['R1', 'R2']);
+});
+
+test('réponses : vidées par un « Envoyer » simple, par l’arrivée d’un brouillon, par « Écarter »', () => {
+  assert.deepEqual(apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [QUESTION], proposition: null }).reponses, []);
+  assert.deepEqual(apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [BROUILLON], proposition: PROPOSITION }, ['R1', 'R2']).reponses, []);
+  const ecarte = sansFiches(etatQuestion(['R1']));
+  assert.deepEqual(ecarte, { ...ETAT_VIDE, texte: 'discussion' });
+});
+
+test('réponses : gardées à la sauvegarde et relues', () => {
+  const e = etatQuestion(['R1', 'R2']);
+  assert.deepEqual(lireEtat(JSON.stringify(e)).reponses, ['R1', 'R2']);
+  assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: [1, 'R2'] })).reponses, ['R2']);
+  assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: undefined })).reponses, []);
+});
+
+test('apresControle : fiches et proposition remplacées, tout le reste gardé (confirmations, demande, réponses, texte)', () => {
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [HORS_PORTEE], proposition: null, demandeId: 5, confirmes: ['0.unite'], reponses: ['Samedi'] };
+  const apres = apresControle(avant, { fiches: [QUESTION], proposition: PROPOSITION });
+  assert.deepEqual(apres.fiches, [QUESTION]);
+  assert.deepEqual(apres.proposition, PROPOSITION);
+  assert.equal(apres.demandeId, 5);
+  assert.deepEqual(apres.confirmes, ['0.unite']);
+  assert.deepEqual(apres.reponses, ['Samedi']);
+  assert.equal(apres.texte, 'bonjour');
+});
+
+test('mémoire de session : la proposition modifiée sur la fiche est celle relue (et renvoyée en `precedente`)', () => {
+  const modifiee: PropositionBrouillon = { ...PROPOSITION, client: 'Sarah', telephone: '0470 12 34 56', dateRetrait: '2026-12-18', heureRetrait: '10:00' };
+  const etat = apresControle(
+    { texte: 't', fiches: [], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] },
+    { fiches: [], proposition: modifiee },
+  );
+  const relu = lireEtat(JSON.stringify(etat));
+  assert.deepEqual(relu.proposition, modifiee);
+  assert.equal(relu.demandeId, 5);
+});
+
+test('appliquerSiCourant : appliquée si la fiche est celle qui a été envoyée, ignorée sinon', () => {
+  const etat: EtatAssistant = { texte: '', fiches: [HORS_PORTEE], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] };
+  const reponse = { fiches: [QUESTION], proposition: { ...PROPOSITION, client: 'Sarah' } };
+  const envoye = { proposition: structuredClone(PROPOSITION), demandeId: 5 };
+  assert.deepEqual(appliquerSiCourant(etat, envoye, reponse).proposition, reponse.proposition);
+  // Autre demande, autre proposition (une modification est passée entre-temps), fiche écartée : état rendu tel quel.
+  assert.equal(appliquerSiCourant(etat, { ...envoye, demandeId: 6 }, reponse), etat);
+  assert.equal(appliquerSiCourant(etat, { ...envoye, proposition: { ...PROPOSITION, client: 'Autre' } }, reponse), etat);
+  // Fiche écartée entre-temps (plus de demande) : rien n'est appliqué.
+  const ecartee = { ...etat, demandeId: null, proposition: null };
+  assert.equal(appliquerSiCourant(ecartee, { proposition: null, demandeId: null }, reponse), ecartee);
+});
+
+test('lireEtat : une fiche sans uniteQuantite (session d’avant) est écartée, jamais corrigée avec le mauvais pavé', () => {
+  const sans: FicheAssistant = { type: 'brouillon', fiche: { lignes: [{ quantite: 2 }], aCompleter: [] } as never };
+  const avec: FicheAssistant = { type: 'brouillon', fiche: { lignes: [{ quantite: 2, uniteQuantite: 'kg' }], aCompleter: [] } as never };
+  const brut = (f: FicheAssistant) => JSON.stringify({ texte: '', fiches: [f], proposition: null, demandeId: 3, confirmes: [], reponses: [] });
+  assert.deepEqual(lireEtat(brut(sans)).fiches, []);
+  assert.equal(lireEtat(brut(avec)).fiches.length, 1);
+});

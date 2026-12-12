@@ -5,9 +5,9 @@
 
 import { echecReseau, lireReponse } from '@/components/commande/modele';
 import type { Resultat } from '@/domaine/resultat';
-import type { ProduitAjouteVue } from '@/catalogue/produitsAjoutesBase';
+import type { LignePrixTarif, PrixChange, ProduitAjouteVue } from '@/catalogue/produitsAjoutesBase';
 
-export type { ProduitAjouteVue };
+export type { LignePrixTarif, PrixChange, ProduitAjouteVue };
 
 /** GET : produits ajoutés, rayons où un produit simple peut entrer, tailles standard. */
 export type ListeProduits = { produits: ProduitAjouteVue[]; rayons: string[]; taillesStandard: number[] };
@@ -26,6 +26,28 @@ export async function ecrireProduit(methode: 'POST' | 'PATCH', corps: Record<str
   try {
     return await lireReponse<ProduitAjouteVue>(
       await fetch(URL_PRODUITS, { method: methode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }),
+    );
+  } catch {
+    return echecReseau();
+  }
+}
+
+const URL_PRIX = '/api/catalogue/prix';
+
+/** GET « Prix du tarif » (R81) : tous les produits du catalogue de commande, chacun une fois. */
+export async function lirePrixTarif(): Promise<Resultat<{ produits: LignePrixTarif[] }>> {
+  try {
+    return await lireReponse<{ produits: LignePrixTarif[] }>(await fetch(URL_PRIX, { cache: 'no-store' }));
+  } catch {
+    return echecReseau();
+  }
+}
+
+/** PATCH « Prix du tarif » : prix tel que tapé (le serveur le lit), prénom du manager. */
+export async function changerPrixTarif(corps: { cleCatalogue: string; prix: string; par: string }): Promise<Resultat<PrixChange>> {
+  try {
+    return await lireReponse<PrixChange>(
+      await fetch(URL_PRIX, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }),
     );
   } catch {
     return echecReseau();

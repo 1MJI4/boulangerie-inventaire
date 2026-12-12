@@ -1,0 +1,13 @@
+{
+  "nom": "02 layer cake de 12 parts, sous le minimum",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Salut ! Il me faudrait un layer cake au chocolat pour 12 personnes, vendredi vers 16h. Vous le faites à combien ? J'ai vu 45 € sur une affiche mais je ne sais plus pour quoi.",
+  "attendu": {
+    "genre": "brouillon",
+    "dateRetrait": "2026-12-18",
+    "heureRetrait": "16:00",
+    "lignes": [{ "libelle": "Layer Cake", "quantite": 12, "gouts": ["Chocolat"] }],
+    "blocages": ["ERR_QUANTITE_MIN"]
+  }
+}

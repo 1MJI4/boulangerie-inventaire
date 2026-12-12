@@ -139,3 +139,38 @@ test('code gestion : 6 caractères acceptés ; code tablette : toujours 8 minimu
   assert.equal(cleDeSignature('gerant', secret, '48291'), null);
   assert.equal(cleDeSignature('tablette', secret, '482915'), null);
 });
+
+test('jeton manager : valide 29 jours sans servir, refusé à 30 jours', () => {
+  const cle = cleDeSignature('manager', SECRET, CODE_G)!;
+  const t0 = 1_800_000_000_000;
+  const brut = signerJeton(creerJeton('manager', 'appareil-test-01', t0), cle);
+  assert.ok(verifierJeton(brut, cle, 'manager', t0 + 29 * JOUR));
+  assert.equal(verifierJeton(brut, cle, 'manager', t0 + 30 * JOUR), null);
+});
+
+test('jeton manager : pas de durée maximale tant qu’il sert', () => {
+  const cle = cleDeSignature('manager', SECRET, CODE_G)!;
+  const t0 = 1_800_000_000_000;
+  const prolonge = prolonger(creerJeton('manager', 'appareil-test-01', t0), t0 + 400 * JOUR);
+  assert.ok(verifierJeton(signerJeton(prolonge, cle), cle, 'manager', t0 + 401 * JOUR));
+});
+
+test('jeton manager : le cookie prolongé dure 30 jours', () => {
+  const t = 1_800_000_000_000 + 400 * JOUR;
+  const prolonge = prolonger(creerJeton('manager', 'appareil-test-01', 1_800_000_000_000), t);
+  assert.equal(dureeCookieSecondes(prolonge, t), 30 * 86400);
+});
+
+test('jeton manager : changer le code gérant l’invalide', () => {
+  const avant = cleDeSignature('manager', SECRET, CODE_G)!;
+  const apres = cleDeSignature('manager', SECRET, 'nouveau-code-99')!;
+  const t0 = 1_800_000_000_000;
+  const brut = signerJeton(creerJeton('manager', 'appareil-test-01', t0), avant);
+  assert.equal(verifierJeton(brut, apres, 'manager', t0), null);
+});
+
+test('clés manager et gérant distinctes ; code de 6 caractères accepté pour manager', () => {
+  assert.notDeepEqual(cleDeSignature('manager', SECRET, '123456'), cleDeSignature('gerant', SECRET, '123456'));
+  assert.ok(cleDeSignature('manager', SECRET, '123456'));
+  assert.equal(cleDeSignature('manager', SECRET, '12345'), null);
+});

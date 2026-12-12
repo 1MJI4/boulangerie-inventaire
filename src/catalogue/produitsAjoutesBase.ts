@@ -16,6 +16,11 @@
 //   3. un P2002 (clé déjà prise, ex. deux tablettes en même temps) devient
 //      ERR_PRODUIT_DEJA_AU_TARIF ; toute autre panne passe par `diagnostiquer`.
 //
+// R81 (12/12/2026) : le PRIX de tout produit du catalogue de commande (importé ou
+// ajouté) se change aussi ici — `changerPrixDuTarif`, règle pure dans
+// src/domaine/changementPrix.ts. Seul le prix : nom, rayon, unité, régime d'un
+// produit importé restent ceux de l'import (renommer / retirer : refusé).
+//
 // Rien n'est jamais supprimé : « retirer » = actif false. La clé ne change jamais.
 // Périodes de prix incluses aux deux bornes : un changement de prix prend effet
 // DEMAIN (la version en cours est fermée aujourd'hui, la nouvelle commence demain).
@@ -44,17 +49,29 @@ import {
   type FicheACreer,
   type GateauAjoute,
 } from "./produitsAjoutes.ts";
-import type { DateISO } from "./types.ts";
+import { CATEGORIE_FAVORIS } from "./controles.ts";
+import { estSupplement } from "./familles.ts";
+import { grilleDuRegime, prixEstPlancherDepuisBase } from "./lectureBase.ts";
+import { planifierChangementPrix, type OperationPrix } from "../domaine/changementPrix.ts";
+import type { BasePrix, DateISO, RegimePrix, Unite } from "./types.ts";
 
 // ------------------------------------------------------------ Accès base
 
 export interface VersionPrixBase {
   id: number;
   prixCentimes: number;
-  basePrix: "piece" | "personne";
+  basePrix: BasePrix;
   valideDu: DateISO;
   valideAu: DateISO | null;
   minimum: number | null;
+  /** Seuils et TVA de la version (NULL = aucun / à confirmer) : recopiés tels quels par un changement de prix (R81). */
+  minimumParSymbole: number | null;
+  maximum: number | null;
+  /** TVA en points de base (600 = 6 %). */
+  tauxTvaEmporterPb: number | null;
+  tauxTvaSurPlacePb: number | null;
+  /** Origine : nom du fichier importé, ou SOURCE_PRIX_REGLAGES pour une version posée par le manager. */
+  source: string | null;
 }
 
 /** Ce que le dépôt dit d'une fiche pour choisir un rayon ; `prixEnVigueur` : un prix couvre `jour`. */
@@ -72,9 +89,11 @@ export interface FicheBase {
   nom: string;
   categorie: string;
   sousCategorie: string | null;
-  regimePrix: "A" | "C";
+  regimePrix: RegimePrix;
+  /** LOI 2 : « kg » pour les 4 produits au poids, jamais déduit du nom. */
+  unite: Unite;
   actif: boolean;
-  /** NULL = produit importé des fichiers : jamais touché ici. */
+  /** NULL = produit importé des fichiers (seul son prix peut changer ici, R81). */
   ajoutePar: string | null;
   prix: VersionPrixBase[];
 }
@@ -104,6 +123,23 @@ export interface EnteteVersion {
 }
 
 export const SOURCE_PRIX_REGLAGES = "reglages";
+
+/** Contenu d'une version à créer : prix, base, début, fin, seuils et TVA. */
+export interface VersionAInserer {
+  prixCentimes: number;
+  basePrix: BasePrix;
+  valideDu: DateISO;
+  /**
+   * Fin déjà prévue de la version remplacée (R81 : un changement de prix la garde) ;
+   * absente ou null = version ouverte, sans fin.
+   */
+  valideAu?: DateISO | null;
+  minimum: number | null;
+  minimumParSymbole: number | null;
+  maximum: number | null;
+  tauxTvaEmporterPb: number | null;
+  tauxTvaSurPlacePb: number | null;
+}
 
 /** Fiche neuve + sa première version de prix (source « reglages », sans versionCode ni TVA). */
 export interface NouvelleFiche extends FicheACreer, EnteteVersion {
@@ -146,7 +182,14 @@ export interface DepotProduitsAjoutes {
   fermerVersion(versionId: number, valideAu: DateISO): Promise<void>;
   /** Version PAS ENCORE en vigueur seulement. */
   modifierVersionFuture(versionId: number, champs: { prixCentimes: number; minimum: number | null }): Promise<void>;
-  insererVersion(cle: string, v: { prixCentimes: number; basePrix: "piece" | "personne"; valideDu: DateISO; minimum: number | null } & EnteteVersion): Promise<void>;
+  /**
+   * Version PAS ENCORE en vigueur seulement (R81) : nouveau prix, date de début
+   * avancée (`valideDu`, null = inchangée), et elle devient celle du manager
+   * (source « reglages », sans code de version, signée). Seuils, base et TVA inchangés.
+   */
+  reprendreVersionFuture(versionId: number, champs: { prixCentimes: number; valideDu: DateISO | null } & EnteteVersion): Promise<void>;
+  /** Nouvelle version : valideAu tel que reçu (absent = NULL, ouverte). Seuils et TVA écrits tels que reçus (NULL pour un produit ajouté). */
+  insererVersion(cle: string, v: VersionAInserer & EnteteVersion): Promise<void>;
   /** Exécute `travail` dans une transaction : tout est écrit, ou rien. */
   transaction<T>(travail: (tx: DepotProduitsAjoutes) => Promise<T>): Promise<T>;
 }
@@ -186,7 +229,39 @@ export interface ProduitAjouteVue {
   prix: PrixAjouteVue[];
 }
 
+/** Une ligne de l'écran « Prix du tarif » (R81) : un produit du catalogue de commande, importé ou ajouté. */
+export interface LignePrixTarif {
+  cleCatalogue: string;
+  /** Libellé à la lettre (LOI 5). */
+  nom: string;
+  rayon: string;
+  sousCategorie: string | null;
+  unite: "piece" | "kg";
+  regimePrix: "A" | "B" | "C";
+  basePrix: "piece" | "kg" | "personne" | "forfait";
+  /** true = prix « à partir de » (plancher du régime C), false = prix fixe. */
+  plancher: boolean;
+  /** En vigueur aujourd'hui. */
+  prixCentimes: number;
+  /** Prix de la prochaine version prévue, s'il diffère ; sinon null. */
+  prochainPrixCentimes: number | null;
+  /** Début (AAAA-MM-JJ) de la prochaine version prévue ; null s'il n'y en a pas. */
+  prochainPrixLe: DateISO | null;
+  /** true = ajouté par le manager (R77), false = importé. */
+  ajoute: boolean;
+}
+
+/** Réponse d'un changement de prix : la ligne relue, la date d'effet et le prix prévu remplacé. */
+export interface PrixChange extends LignePrixTarif {
+  effetLe: string;
+  remplacePrixPrevuCentimes: number | null;
+}
+
 export interface ProduitsAjoutesBase {
+  /** Produits actifs au tarif du jour, chacun UNE fois (LOI 4), triés rayon puis nom. Jamais l'inventaire (LOI 10). */
+  listerPrixDuTarif(): Promise<Resultat<LignePrixTarif[]>>;
+  /** R81 : nouveau prix dès demain, pour un produit importé ou ajouté ; seuils, base et TVA recopiés. */
+  changerPrixDuTarif(cleCatalogue: string, prixCentimes: number, par: string): Promise<Resultat<PrixChange>>;
   ajouterProduitSimple(s: SaisieProduitSimple, par: string): Promise<Resultat<ProduitAjouteVue>>;
   ajouterGateau(s: SaisieGateau, par: string): Promise<Resultat<ProduitAjouteVue>>;
   listerProduitsAjoutes(): Promise<Resultat<ProduitAjouteVue[]>>;
@@ -294,6 +369,12 @@ function vueDuGateauBase(g: GateauBase): GateauAjoute {
   };
 }
 
+/** Un produit ajouté est à la pièce ou par personne (creerFiche) : jamais au kilo ni au forfait. */
+function baseDuProduitAjoute(f: FicheBase, v: VersionPrixBase): "piece" | "personne" {
+  if (v.basePrix === "piece" || v.basePrix === "personne") return v.basePrix;
+  throw new Error(`Produit ajouté avec une base de prix inattendue (${v.basePrix}) : ${f.cle}.`);
+}
+
 function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateISO, parts: number | null = null): PrixAjouteVue {
   const v = enVigueur(f, jour) ?? prochaine(f, jour) ?? f.prix[f.prix.length - 1];
   if (!v) throw new Error(`Produit ajouté sans aucun prix : ${f.cle}.`);
@@ -301,7 +382,7 @@ function prixDeFiche(f: FicheBase, libelle: string, actif: boolean, jour: DateIS
   return {
     libelle,
     cleCatalogue: f.cle,
-    base: v.basePrix,
+    base: baseDuProduitAjoute(f, v),
     parts,
     prixCentimes: v.prixCentimes,
     prochainPrixCentimes: suivante && suivante.id !== v.id ? suivante.prixCentimes : null,
@@ -330,6 +411,31 @@ function vueGateau(g: GateauBase, fiches: ReadonlyMap<string, FicheBase>, jour: 
     actif: g.actif,
     ajoutePar: g.creePar,
     prix,
+  };
+}
+
+/**
+ * Ligne « Prix du tarif » d'une fiche ; null si aucun prix ne couvre `jour`.
+ * `plancher` : même règle que la lecture du catalogue (régime + base + supplément), jamais le nom seul.
+ */
+function lignePrixTarif(f: FicheBase, jour: DateISO): LignePrixTarif | null {
+  const v = enVigueur(f, jour);
+  if (!v) return null;
+  const suivante = prochaine(f, jour);
+  return {
+    cleCatalogue: f.cle,
+    nom: f.nom,
+    rayon: f.categorie,
+    sousCategorie: f.sousCategorie,
+    unite: f.unite,
+    regimePrix: f.regimePrix,
+    basePrix: v.basePrix,
+    plancher: prixEstPlancherDepuisBase(f.regimePrix, v.basePrix, estSupplement(grilleDuRegime(f.regimePrix), f.categorie, f.nom)),
+    prixCentimes: v.prixCentimes,
+    prochainPrixCentimes: suivante && suivante.prixCentimes !== v.prixCentimes ? suivante.prixCentimes : null,
+    prochainPrixLe: suivante ? suivante.valideDu : null,
+    // Seul un vrai nom de manager dit « ajouté » : NULL ou champ absent = importé.
+    ajoute: typeof f.ajoutePar === "string",
   };
 }
 
@@ -463,7 +569,49 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
     const min = minimum === undefined ? (base?.minimum ?? null) : minimum;
     if (courante && courante.prixCentimes === prixCentimes && courante.minimum === min) return;
     if (courante) await tx.fermerVersion(courante.id, jour);
-    await tx.insererVersion(f.cle, { prixCentimes, basePrix: base?.basePrix ?? "piece", valideDu: lendemain(jour), minimum: min, ...enteteVersion(par) });
+    // Produit ajouté : seuils par symbole / maximum et TVA à NULL, comme toujours.
+    await tx.insererVersion(f.cle, {
+      prixCentimes,
+      basePrix: base?.basePrix ?? "piece",
+      valideDu: lendemain(jour),
+      minimum: min,
+      minimumParSymbole: null,
+      maximum: null,
+      tauxTvaEmporterPb: null,
+      tauxTvaSurPlacePb: null,
+      ...enteteVersion(par),
+    });
+  }
+
+  /**
+   * R81 : applique, DANS L'ORDRE REÇU, les opérations de `planifierChangementPrix`.
+   * Une version insérée recopie base, seuils et TVA de la version `copierDe`, et garde
+   * la fin déjà prévue de la version en cours (`valideAu` de l'opération) ;
+   * l'unité et le régime (sur la fiche) ne changent jamais.
+   */
+  async function appliquerPlan(tx: DepotProduitsAjoutes, f: FicheBase, operations: readonly OperationPrix[], par: string): Promise<void> {
+    for (const op of operations) {
+      if (op.type === "fermer") {
+        await tx.fermerVersion(op.versionId, op.valideAu);
+      } else if (op.type === "reprendre") {
+        await tx.reprendreVersionFuture(op.versionId, { prixCentimes: op.prixCentimes, valideDu: op.valideDu, ...enteteVersion(par) });
+      } else {
+        const modele = f.prix.find((v) => v.id === op.copierDe);
+        if (!modele) throw new Error(`Version à recopier introuvable (${op.copierDe}) : ${f.cle}.`);
+        await tx.insererVersion(f.cle, {
+          prixCentimes: op.prixCentimes,
+          valideDu: op.valideDu,
+          valideAu: op.valideAu,
+          basePrix: modele.basePrix,
+          minimum: modele.minimum,
+          minimumParSymbole: modele.minimumParSymbole,
+          maximum: modele.maximum,
+          tauxTvaEmporterPb: modele.tauxTvaEmporterPb,
+          tauxTvaSurPlacePb: modele.tauxTvaSurPlacePb,
+          ...enteteVersion(par),
+        });
+      }
+    }
   }
 
   async function creerFichesDuGateau(tx: DepotProduitsAjoutes, fiches: FicheACreer[], par: string, actif: boolean): Promise<void> {
@@ -476,6 +624,45 @@ export function creerProduitsAjoutes(depot: DepotProduitsAjoutes, options: Optio
   }
 
   return {
+    listerPrixDuTarif: () =>
+      proteger("", async () => {
+        const jour = options.aujourdhui();
+        // Le catalogue de COMMANDE seulement (ProduitCatalogue) : jamais la liste d'inventaire (LOI 10).
+        const actives = (await depot.identitesDesFiches()).filter((i) => i.actif && i.categorie !== CATEGORIE_FAVORIS).map((i) => i.cle);
+        const lignes = new Map<string, LignePrixTarif>();
+        for (const f of await depot.lireFiches([...new Set(actives)])) {
+          // LOI 4 : une clé = une ligne. Un rayon « Favoris » (jamais créé par l'import) n'ajoute rien.
+          if (!f.actif || f.categorie === CATEGORIE_FAVORIS || lignes.has(f.cle)) continue;
+          const l = lignePrixTarif(f, jour);
+          if (l) lignes.set(f.cle, l);
+        }
+        return succes([...lignes.values()].sort((a, b) => a.rayon.localeCompare(b.rayon, "fr") || a.nom.localeCompare(b.nom, "fr") || (a.cleCatalogue < b.cleCatalogue ? -1 : 1)));
+      }),
+
+    changerPrixDuTarif: (cleCatalogue, prixCentimes, par) =>
+      proteger("", () =>
+        depot.transaction(async (tx) => {
+          const sansPar = refusPar(par);
+          if (sansPar) return sansPar;
+          if (typeof cleCatalogue !== "string") return refusInconnu();
+          const f = (await tx.lireFiches([cleCatalogue]))[0];
+          // Produit retiré : son prix ne se change plus (il reste lisible dans les commandes passées).
+          if (!f || f.actif === false) return refusInconnu();
+          const jour = options.aujourdhui();
+          const plan = planifierChangementPrix(
+            f.prix.map((v) => ({ id: v.id, prixCentimes: v.prixCentimes, valideDu: v.valideDu, valideAu: v.valideAu, duManager: v.source === SOURCE_PRIX_REGLAGES })),
+            jour,
+            prixCentimes,
+          );
+          if (!plan.ok) return plan;
+          await appliquerPlan(tx, f, plan.donnees.operations, par.trim());
+          const apres = (await tx.lireFiches([cleCatalogue]))[0];
+          const ligne = apres ? lignePrixTarif(apres, jour) : null;
+          if (!ligne) throw new Error(`Prix du jour introuvable après changement : ${cleCatalogue}.`);
+          return succes({ ...ligne, effetLe: plan.donnees.effetLe, remplacePrixPrevuCentimes: plan.donnees.remplacePrixPrevuCentimes });
+        }),
+      ),
+
     contexteAjout: () => proteger("", async () => succes(await construireContexte(depot, await options.taillesStandard()))),
 
     ajouterProduitSimple: (s, par) =>

@@ -53,17 +53,43 @@ interface Journal {
   insertionsVersion: string[];
   modificationsFutures: number[];
   fichesCreees: string[];
+  reprises: number[];
 }
 
+/** Déclencheur PrixProduit_controler : deux versions d'une fiche ne se chevauchent jamais (bornes incluses). */
+function sansChevauchement(f: FicheBase): void {
+  const fin = (v: VersionPrixBase) => v.valideAu ?? "9999-12-31";
+  for (const a of f.prix) {
+    for (const b of f.prix) {
+      if (a.id < b.id && a.valideDu <= fin(b) && b.valideDu <= fin(a)) throw new Error(`ERR_TARIF_CHEVAUCHEMENT ${f.cle}`);
+    }
+  }
+}
+
+/** Source d'une version importée (nom du fichier du tarif). */
+const SOURCE_IMPORT = "catalogue_prix_2026-09.csv";
+
 function version(id: number, prixCentimes: number, valideDu: string, minimum: number | null = null): VersionPrixBase {
-  return { id, prixCentimes, basePrix: "piece", valideDu, valideAu: null, minimum };
+  return {
+    id,
+    prixCentimes,
+    basePrix: "piece",
+    valideDu,
+    valideAu: null,
+    minimum,
+    minimumParSymbole: null,
+    maximum: null,
+    tauxTvaEmporterPb: null,
+    tauxTvaSurPlacePb: null,
+    source: SOURCE_IMPORT,
+  };
 }
 
 /** Catalogue de départ : un produit importé par rayon, dont « Favoris » et le rayon par personne. */
 function tableDepart(): Table {
   const fiches = new Map<string, FicheBase>();
   const importee = (cle: string, categorie: string, id: number): void => {
-    fiches.set(cle, { cle, nom: cle, categorie, sousCategorie: null, regimePrix: "A", actif: true, ajoutePar: null, prix: [version(id, PRIX_PIECE, "2026-09-01")] });
+    fiches.set(cle, { cle, nom: cle, categorie, sousCategorie: null, regimePrix: "A", unite: "piece", actif: true, ajoutePar: null, prix: [version(id, PRIX_PIECE, "2026-09-01")] });
   };
   importee("viennoiserie/croissant", RAYON_COMPTOIR_SIMPLE, 1);
   importee("favoris/croissant", "Favoris", 2);
@@ -90,7 +116,7 @@ function copie<T>(x: T): T {
 }
 
 function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCreerFiche?: unknown } = {}): { depot: DepotProduitsAjoutes; j: Journal } {
-  const j: Journal = { fermetures: [], insertionsVersion: [], modificationsFutures: [], fichesCreees: [] };
+  const j: Journal = { fermetures: [], insertionsVersion: [], modificationsFutures: [], fichesCreees: [], reprises: [] };
   const fiche = (cle: string): FicheBase => {
     const f = table.fiches.get(cle);
     if (!f) throw new Error(`fiche absente ${cle}`);
@@ -139,9 +165,24 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
         categorie: n.categorie,
         sousCategorie: n.sousCategorie,
         regimePrix: n.regimePrix,
+        unite: "piece",
         actif: n.actif,
         ajoutePar: n.ajoutePar,
-        prix: [{ id: table.compteur.version + 1, prixCentimes: n.prixCentimes, basePrix: n.basePrix, valideDu: n.valideDu, valideAu: null, minimum: n.minimum }],
+        prix: [
+          {
+            id: table.compteur.version + 1,
+            prixCentimes: n.prixCentimes,
+            basePrix: n.basePrix,
+            valideDu: n.valideDu,
+            valideAu: null,
+            minimum: n.minimum,
+            minimumParSymbole: null,
+            maximum: null,
+            tauxTvaEmporterPb: null,
+            tauxTvaSurPlacePb: null,
+            source: n.source,
+          },
+        ],
       });
       table.meta.set(++table.compteur.version, { source: n.source, versionCode: n.versionCode, creePar: n.creePar });
     },
@@ -177,6 +218,22 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     async fermerVersion(id, valideAu) {
       j.fermetures.push({ id, valideAu });
       for (const f of table.fiches.values()) for (const v of f.prix) if (v.id === id) v.valideAu = valideAu;
+      for (const f of table.fiches.values()) sansChevauchement(f);
+    },
+    async reprendreVersionFuture(id, champs) {
+      j.reprises.push(id);
+      for (const f of table.fiches.values()) {
+        for (const v of f.prix) {
+          if (v.id !== id) continue;
+          // Déclencheur : une version commencée ne change que par sa date de fin.
+          if (v.valideDu <= AUJOURDHUI) throw new Error("ERR_TARIF_IMMUABLE");
+          v.prixCentimes = champs.prixCentimes;
+          if (champs.valideDu !== null) v.valideDu = champs.valideDu;
+          v.source = champs.source;
+          table.meta.set(id, { source: champs.source, versionCode: champs.versionCode, creePar: champs.creePar });
+        }
+        sansChevauchement(f);
+      }
     },
     async modifierVersionFuture(id, champs) {
       j.modificationsFutures.push(id);
@@ -185,8 +242,24 @@ function fauxDepot(table: Table, options: { panneCreerGateau?: unknown; panneCre
     async insererVersion(cle, v) {
       j.insertionsVersion.push(cle);
       if (fiche(cle).prix.some((x) => x.valideDu === v.valideDu)) unique();
+      // Déclencheur : un prix au kilo pour un produit au kilo, et seulement lui (LOI 2).
+      if ((v.basePrix === "kg") !== (fiche(cle).unite === "kg")) throw new Error("ERR_UNITE_INCOHERENTE");
       table.meta.set(table.compteur.version + 1, { source: v.source, versionCode: v.versionCode, creePar: v.creePar });
-      fiche(cle).prix.push({ id: ++table.compteur.version, prixCentimes: v.prixCentimes, basePrix: v.basePrix, valideDu: v.valideDu, valideAu: null, minimum: v.minimum });
+      fiche(cle).prix.push({
+        id: ++table.compteur.version,
+        prixCentimes: v.prixCentimes,
+        basePrix: v.basePrix,
+        valideDu: v.valideDu,
+        // Comme le vrai dépôt : la fin reçue est écrite (absente = ouverte).
+        valideAu: v.valideAu ?? null,
+        minimum: v.minimum,
+        minimumParSymbole: v.minimumParSymbole,
+        maximum: v.maximum,
+        tauxTvaEmporterPb: v.tauxTvaEmporterPb,
+        tauxTvaSurPlacePb: v.tauxTvaSurPlacePb,
+        source: v.source,
+      });
+      sansChevauchement(fiche(cle));
     },
     async transaction(travail) {
       // Tout ou rien : l'état d'avant est rétabli si le travail échoue.
@@ -864,6 +937,7 @@ function avecPainAuChocolatImporte(): Table {
     categorie: RAYON_COMPTOIR_SIMPLE,
     sousCategorie: null,
     regimePrix: "A",
+    unite: "piece",
     actif: true,
     ajoutePar: null,
     prix: [version(9, PRIX_PIECE, "2026-09-01")],
@@ -974,4 +1048,329 @@ test("D4 : un gâteau renommé se complète toujours (ses propres fiches ne sont
   assert.ok((await s.renommerProduitAjoute("essai-a", "gateau", "Essai B")).ok);
   assert.ok((await s.completerGateau("essai-a", { parPersonne: { prixCentimes: PRIX_PERSONNE_BIS, minimum: null } }, PAR)).ok);
   assert.ok((await s.completerGateau("essai-a", { taille: { parts: 4, prixCentimes: PRIX_4P } }, PAR)).ok);
+});
+
+// ------------------------------------------------------------ R81 (12/12/2026) : prix de tout produit du tarif
+
+const PRIX_KILO = 2800;
+const PRIX_KILO_BIS = 2900;
+/** Taux de TVA en points de base (pas des prix) : 6 % et 12 %. */
+const TVA_EMPORTER_PB = 600;
+const TVA_SUR_PLACE_PB = 1200;
+const MINIMUM_PAR_SYMBOLE = 15;
+const MAXIMUM = 20;
+const DANS_DIX_JOURS = "2026-12-10";
+const VEILLE_DANS_DIX_JOURS = "2026-12-09";
+const CODE_TARIF_FUTUR = "tarif_2026-12";
+const CROISSANT = "viennoiserie/croissant";
+
+/** Ajoute à la table une fiche importée (ajoutePar NULL) avec ces versions. */
+function avecFicheImportee(table: Table, fiche: Omit<FicheBase, "actif" | "ajoutePar">): Table {
+  table.fiches.set(fiche.cle, { ...fiche, actif: true, ajoutePar: null });
+  for (const v of fiche.prix) table.meta.set(v.id, { source: v.source ?? "", versionCode: "tarif_2026-09", creePar: "" });
+  return table;
+}
+
+test("R81 changerPrixDuTarif, produit importé à la pièce : version en cours fermée aujourd'hui, nouvelle demain, signée, ancien prix intact", async () => {
+  const { s, table, j } = service();
+  const r = await s.changerPrixDuTarif(CROISSANT, PRIX_PIECE_BIS, `  ${PAR} `);
+  assert.ok(r.ok, JSON.stringify(r));
+  const prix = table.fiches.get(CROISSANT)!.prix;
+  assert.equal(prix.length, 2);
+  assert.deepEqual([prix[0].prixCentimes, prix[0].valideDu, prix[0].valideAu, prix[0].source], [PRIX_PIECE, "2026-09-01", AUJOURDHUI, SOURCE_IMPORT]);
+  assert.deepEqual([prix[1].prixCentimes, prix[1].valideDu, prix[1].valideAu, prix[1].source, prix[1].basePrix], [PRIX_PIECE_BIS, DEMAIN, null, "reglages", "piece"]);
+  assert.deepEqual(table.meta.get(prix[1].id), { source: "reglages", versionCode: null, creePar: PAR });
+  assert.equal(j.fermetures.length, 1);
+  assert.equal(j.insertionsVersion.length, 1);
+  assert.equal(r.donnees.cleCatalogue, CROISSANT);
+  assert.equal(r.donnees.prixCentimes, PRIX_PIECE, "aujourd'hui : l'ancien prix");
+  assert.equal(r.donnees.prochainPrixCentimes, PRIX_PIECE_BIS);
+  assert.equal(r.donnees.prochainPrixLe, DEMAIN, "la réponse dit quand commence le prochain prix");
+  assert.equal(r.donnees.effetLe, DEMAIN);
+  assert.equal(r.donnees.remplacePrixPrevuCentimes, null);
+  assert.deepEqual([r.donnees.ajoute, r.donnees.plancher, r.donnees.unite, r.donnees.regimePrix, r.donnees.basePrix], [false, false, "piece", "A", "piece"]);
+  // Nom, rayon, unité, régime : inchangés.
+  const f = table.fiches.get(CROISSANT)!;
+  assert.deepEqual([f.nom, f.categorie, f.unite, f.regimePrix, f.actif, f.ajoutePar], [CROISSANT, RAYON_COMPTOIR_SIMPLE, "piece", "A", true, null]);
+});
+
+test("R81 produit au kilo : la nouvelle version est au kilo (basePrix kg), l'unité ne change pas", async () => {
+  const cle = "oriental/corne-de-gazelle";
+  const table = avecFicheImportee(tableDepart(), {
+    cle,
+    nom: "Corne de gazelle",
+    categorie: "Oriental",
+    sousCategorie: null,
+    regimePrix: "A",
+    unite: "kg",
+    prix: [{ ...version(20, PRIX_KILO, "2026-09-01"), basePrix: "kg" }],
+  });
+  const { s } = service(table);
+  const r = await s.changerPrixDuTarif(cle, PRIX_KILO_BIS, PAR);
+  assert.ok(r.ok, JSON.stringify(r));
+  const nouvelle = table.fiches.get(cle)!.prix[1];
+  assert.equal(nouvelle.basePrix, "kg");
+  assert.equal(nouvelle.prixCentimes, PRIX_KILO_BIS);
+  assert.equal(r.donnees.unite, "kg");
+  assert.equal(r.donnees.basePrix, "kg");
+});
+
+test("R81 seuils et TVA renseignés : minimum, minimum par symbole, maximum, base et les deux taux recopiés à l'identique", async () => {
+  const cle = "gateaux-sur-commande/number-cake";
+  const table = avecFicheImportee(tableDepart(), {
+    cle,
+    nom: "Number Cake",
+    categorie: RAYON_GATEAUX_SUR_COMMANDE,
+    sousCategorie: null,
+    regimePrix: "C",
+    unite: "piece",
+    prix: [
+      {
+        ...version(21, PRIX_PERSONNE, "2026-09-01", MINIMUM),
+        basePrix: "personne",
+        minimumParSymbole: MINIMUM_PAR_SYMBOLE,
+        maximum: MAXIMUM,
+        tauxTvaEmporterPb: TVA_EMPORTER_PB,
+        tauxTvaSurPlacePb: TVA_SUR_PLACE_PB,
+      },
+    ],
+  });
+  const { s } = service(table);
+  assert.ok((await s.changerPrixDuTarif(cle, PRIX_PERSONNE_BIS, PAR)).ok);
+  const [ancienne, nouvelle] = table.fiches.get(cle)!.prix;
+  const six = (v: VersionPrixBase) => [v.basePrix, v.minimum, v.minimumParSymbole, v.maximum, v.tauxTvaEmporterPb, v.tauxTvaSurPlacePb];
+  assert.deepEqual(six(nouvelle), six(ancienne));
+  assert.deepEqual(six(nouvelle), ["personne", MINIMUM, MINIMUM_PAR_SYMBOLE, MAXIMUM, TVA_EMPORTER_PB, TVA_SUR_PLACE_PB]);
+});
+
+test("R81 régime C : plancher « à partir de », le prix changé est le prix par personne", async () => {
+  const cle = "gateaux-sur-commande/layer-cake";
+  const table = avecFicheImportee(tableDepart(), {
+    cle,
+    nom: "Layer Cake",
+    categorie: RAYON_GATEAUX_SUR_COMMANDE,
+    sousCategorie: null,
+    regimePrix: "C",
+    unite: "piece",
+    prix: [{ ...version(22, PRIX_PERSONNE, "2026-09-01", MINIMUM), basePrix: "personne" }],
+  });
+  const { s } = service(table);
+  const liste = await s.listerPrixDuTarif();
+  assert.ok(liste.ok);
+  const ligne = liste.donnees.find((l) => l.cleCatalogue === cle)!;
+  assert.deepEqual([ligne.plancher, ligne.basePrix, ligne.prixCentimes, ligne.regimePrix], [true, "personne", PRIX_PERSONNE, "C"]);
+  const r = await s.changerPrixDuTarif(cle, PRIX_PERSONNE_BIS, PAR);
+  assert.ok(r.ok);
+  assert.equal(r.donnees.plancher, true);
+  assert.equal(r.donnees.prochainPrixCentimes, PRIX_PERSONNE_BIS);
+  const nouvelle = table.fiches.get(cle)!.prix[1];
+  assert.deepEqual([nouvelle.basePrix, nouvelle.prixCentimes, nouvelle.minimum], ["personne", PRIX_PERSONNE_BIS, MINIMUM]);
+});
+
+test("R81 deux changements le même jour : une seule version future, le second dit quel prix prévu il remplace", async () => {
+  const { s, table, j } = service();
+  const un = await s.changerPrixDuTarif(CROISSANT, PRIX_PIECE_BIS, PAR);
+  assert.ok(un.ok);
+  const deux = await s.changerPrixDuTarif(CROISSANT, PRIX_PERSONNE_TER, PAR);
+  assert.ok(deux.ok);
+  const prix = table.fiches.get(CROISSANT)!.prix;
+  assert.equal(prix.length, 2, "une seule version future");
+  assert.equal(prix[1].prixCentimes, PRIX_PERSONNE_TER);
+  assert.equal(prix[1].valideDu, DEMAIN);
+  assert.equal(deux.donnees.remplacePrixPrevuCentimes, PRIX_PIECE_BIS);
+  assert.equal(deux.donnees.prochainPrixCentimes, PRIX_PERSONNE_TER);
+  assert.equal(j.fermetures.length, 1);
+  assert.equal(j.insertionsVersion.length, 1);
+  assert.equal(j.reprises.length, 1);
+});
+
+test("R81 version future importée (dans 10 jours) : elle commence demain, au prix du manager, plus rien à l'ancien prix prévu", async () => {
+  const cle = "viennoiserie/pain-au-raisin";
+  const table = avecFicheImportee(tableDepart(), {
+    cle,
+    nom: "Pain au raisin",
+    categorie: RAYON_COMPTOIR_SIMPLE,
+    sousCategorie: null,
+    regimePrix: "A",
+    unite: "piece",
+    prix: [{ ...version(30, PRIX_PIECE, "2026-09-01"), valideAu: VEILLE_DANS_DIX_JOURS }, version(31, PRIX_PIECE_BIS, DANS_DIX_JOURS)],
+  });
+  table.meta.set(31, { source: SOURCE_IMPORT, versionCode: CODE_TARIF_FUTUR, creePar: "" });
+  const { s } = service(table);
+  const r = await s.changerPrixDuTarif(cle, PRIX_PERSONNE_TER, PAR);
+  assert.ok(r.ok, JSON.stringify(r));
+  const prix = table.fiches.get(cle)!.prix;
+  assert.equal(prix.length, 2, "aucune version créée : la future est reprise");
+  assert.deepEqual([prix[0].id, prix[0].valideAu, prix[0].prixCentimes], [30, AUJOURDHUI, PRIX_PIECE]);
+  assert.deepEqual([prix[1].id, prix[1].valideDu, prix[1].prixCentimes, prix[1].source], [31, DEMAIN, PRIX_PERSONNE_TER, "reglages"]);
+  assert.deepEqual(table.meta.get(31), { source: "reglages", versionCode: null, creePar: PAR });
+  assert.ok(!prix.some((v) => v.prixCentimes === PRIX_PIECE_BIS), "plus aucune version à l'ancien prix prévu");
+  assert.equal(r.donnees.remplacePrixPrevuCentimes, PRIX_PIECE_BIS);
+  assert.equal(r.donnees.effetLe, DEMAIN);
+});
+
+test("R81 produit ajouté (R77) : changerPrixDuTarif écrit les mêmes versions que changerPrixAjoute", async () => {
+  const parAjoute = service();
+  const parTarif = service();
+  const a = await parAjoute.s.ajouterProduitSimple(BRIOCHE, PAR);
+  const b = await parTarif.s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(a.ok && b.ok);
+  for (const prix of [PRIX_PIECE_BIS, PRIX_PERSONNE_TER, PRIX_PIECE]) {
+    assert.ok((await parAjoute.s.changerPrixAjoute(a.donnees.cle, prix, PAR)).ok);
+    const r = await parTarif.s.changerPrixDuTarif(b.donnees.cle, prix, PAR);
+    assert.ok(r.ok);
+    assert.equal(r.donnees.ajoute, true);
+    const versionsA: VersionPrixBase[] = parAjoute.table.fiches.get(a.donnees.cle)!.prix;
+    const versionsB: VersionPrixBase[] = parTarif.table.fiches.get(b.donnees.cle)!.prix;
+    assert.deepEqual(versionsB, versionsA, String(prix));
+    assert.deepEqual(versionsB.map((v) => parTarif.table.meta.get(v.id)), versionsA.map((v) => parAjoute.table.meta.get(v.id)));
+  }
+});
+
+test("R81 refus : prénom vide, clé inconnue, produit retiré, prix invalide → rien d'écrit", async () => {
+  const table = tableDepart();
+  table.fiches.get("gateaux-et-tartes/fraisier/6p")!.actif = false;
+  const { s, j } = service(table);
+  const avant = JSON.stringify([...table.fiches.values()]);
+  const attendre = async (r: Promise<{ ok: boolean; code?: string }>, code: string, cas: string) => {
+    const x = await r;
+    assert.ok(!x.ok, cas);
+    assert.equal(x.code, code, cas);
+  };
+  await attendre(s.changerPrixDuTarif(CROISSANT, PRIX_PIECE_BIS, "  "), "ERR_CHAMP_OBLIGATOIRE", "prénom vide");
+  await attendre(s.changerPrixDuTarif("rien/du-tout", PRIX_PIECE_BIS, PAR), "ERR_PRODUIT_INCONNU", "clé inconnue");
+  await attendre(s.changerPrixDuTarif("gateaux-et-tartes/fraisier/6p", PRIX_PIECE_BIS, PAR), "ERR_PRODUIT_INCONNU", "retiré");
+  for (const prix of [0, -5, 1.5, Number.NaN, AU_DELA_DE_LA_COLONNE]) {
+    await attendre(s.changerPrixDuTarif(CROISSANT, prix, PAR), "ERR_PRIX_INVALIDE", String(prix));
+  }
+  assert.equal(JSON.stringify([...table.fiches.values()]), avant);
+  assert.deepEqual([j.fermetures.length, j.insertionsVersion.length, j.reprises.length, j.modificationsFutures.length], [0, 0, 0, 0]);
+});
+
+test("R81 changerPrixAjoute sur un produit importé reste refusé, renommer et retirer aussi (ERR_DROIT_INSUFFISANT)", async () => {
+  const { s, table } = service();
+  const prix = await s.changerPrixAjoute(CROISSANT, PRIX_PIECE_BIS, PAR);
+  assert.ok(!prix.ok && prix.code === "ERR_DROIT_INSUFFISANT");
+  const nom = await s.renommerProduitAjoute(CROISSANT, "simple", "Croissant beurre");
+  assert.ok(!nom.ok && nom.code === "ERR_DROIT_INSUFFISANT");
+  const retrait = await s.basculerProduitAjoute(CROISSANT, "simple", false);
+  assert.ok(!retrait.ok && retrait.code === "ERR_DROIT_INSUFFISANT");
+  assert.equal(table.fiches.get(CROISSANT)!.prix.length, 1);
+});
+
+test("R81 listerPrixDuTarif : chaque produit une fois, sans « Favoris », sans retiré, triés rayon puis nom, prochain prix après un changement ; ne lit que le catalogue", async () => {
+  const table = tableDepart();
+  table.fiches.get("gateaux-et-tartes/fraisier/6p")!.actif = false;
+  // Produit prévu seulement pour plus tard : pas encore au tarif du jour.
+  avecFicheImportee(table, { cle: "viennoiserie/nouveau", nom: "Nouveau", categorie: RAYON_COMPTOIR_SIMPLE, sousCategorie: null, regimePrix: "A", unite: "piece", prix: [version(40, PRIX_PIECE, DANS_DIX_JOURS)] });
+  avecFicheImportee(table, { cle: "viennoiserie/brioche", nom: "Brioche", categorie: RAYON_COMPTOIR_SIMPLE, sousCategorie: null, regimePrix: "A", unite: "piece", prix: [version(41, PRIX_PIECE, "2026-09-01")] });
+  const { depot } = fauxDepot(table);
+  const appels = new Set<string>();
+  const espion = new Proxy(depot, {
+    get(cible, nom: string) {
+      const valeur = cible[nom as keyof DepotProduitsAjoutes];
+      if (typeof valeur !== "function") return valeur;
+      return (...args: unknown[]) => {
+        appels.add(nom);
+        return (valeur as (...a: unknown[]) => unknown).apply(cible, args);
+      };
+    },
+  });
+  const s = creerProduitsAjoutes(espion, { aujourdhui: () => AUJOURDHUI, taillesStandard: async () => TAILLES });
+  assert.ok((await s.changerPrixDuTarif(CROISSANT, PRIX_PIECE_BIS, PAR)).ok);
+  appels.clear();
+
+  const r = await s.listerPrixDuTarif();
+  assert.ok(r.ok);
+  const cles = r.donnees.map((l) => l.cleCatalogue);
+  assert.equal(new Set(cles).size, cles.length, "un produit, une ligne (LOI 4)");
+  assert.ok(!r.donnees.some((l) => l.rayon === "Favoris"));
+  assert.ok(!cles.includes("gateaux-et-tartes/fraisier/6p"), "produit retiré absent");
+  assert.ok(!cles.includes("viennoiserie/nouveau"), "pas encore au tarif");
+  assert.deepEqual(cles, ["gateaux-sur-commande/bavarois", "viennoiserie/brioche", CROISSANT]);
+  const croissant = r.donnees.find((l) => l.cleCatalogue === CROISSANT)!;
+  assert.deepEqual([croissant.prixCentimes, croissant.prochainPrixCentimes, croissant.ajoute], [PRIX_PIECE, PRIX_PIECE_BIS, false]);
+  assert.equal(croissant.prochainPrixLe, DEMAIN);
+  const brioche = r.donnees.find((l) => l.cleCatalogue === "viennoiserie/brioche")!;
+  assert.equal(brioche.prochainPrixCentimes, null);
+  assert.equal(brioche.prochainPrixLe, null, "aucune version prévue : pas de date");
+  // LOI 10 : seules les fiches du catalogue de commande sont lues.
+  assert.deepEqual([...appels].sort(), ["identitesDesFiches", "lireFiches"]);
+});
+
+test("R81 listerPrixDuTarif : un produit ajouté y figure, marqué « ajouté », libellé à la lettre", async () => {
+  const { s } = service();
+  const cree = await s.ajouterProduitSimple(BRIOCHE, PAR);
+  assert.ok(cree.ok);
+  const r = await s.listerPrixDuTarif();
+  assert.ok(r.ok);
+  const l = r.donnees.find((x) => x.cleCatalogue === cree.donnees.cle)!;
+  assert.deepEqual([l.nom, l.ajoute, l.prixCentimes, l.rayon], [cree.donnees.nom, true, PRIX_PIECE, RAYON_COMPTOIR_SIMPLE]);
+});
+
+// ------------------------------------------------------------ Fin déjà prévue gardée (R81, I3) et date du prochain prix (M1)
+
+const TARIF_FIN_PREVUE = "viennoiserie/pain-de-saison";
+
+/** Produit importé en vente aujourd'hui, dont la fin est déjà prévue le `fin`, rien après. */
+function avecFinPrevue(fin: string): Table {
+  return avecFicheImportee(tableDepart(), {
+    cle: TARIF_FIN_PREVUE,
+    nom: "Pain de saison",
+    categorie: RAYON_COMPTOIR_SIMPLE,
+    sousCategorie: null,
+    regimePrix: "A",
+    unite: "piece",
+    prix: [{ ...version(50, PRIX_PIECE, "2026-09-01"), valideAu: fin }],
+  });
+}
+
+test("R81 fin déjà prévue dans 10 jours : la nouvelle version commence demain et garde cette fin", async () => {
+  const table = avecFinPrevue(DANS_DIX_JOURS);
+  const { s } = service(table);
+  const r = await s.changerPrixDuTarif(TARIF_FIN_PREVUE, PRIX_PIECE_BIS, PAR);
+  assert.ok(r.ok, JSON.stringify(r));
+  const prix = table.fiches.get(TARIF_FIN_PREVUE)!.prix;
+  assert.deepEqual(prix.map((v) => [v.prixCentimes, v.valideDu, v.valideAu]), [
+    [PRIX_PIECE, "2026-09-01", AUJOURDHUI],
+    [PRIX_PIECE_BIS, DEMAIN, DANS_DIX_JOURS],
+  ]);
+  assert.equal(r.donnees.prochainPrixLe, DEMAIN);
+});
+
+test("R81 fin déjà prévue demain : version d'un seul jour, demain", async () => {
+  const table = avecFinPrevue(DEMAIN);
+  const { s } = service(table);
+  const r = await s.changerPrixDuTarif(TARIF_FIN_PREVUE, PRIX_PIECE_BIS, PAR);
+  assert.ok(r.ok, JSON.stringify(r));
+  const nouvelle = table.fiches.get(TARIF_FIN_PREVUE)!.prix[1];
+  assert.deepEqual([nouvelle.valideDu, nouvelle.valideAu, nouvelle.prixCentimes], [DEMAIN, DEMAIN, PRIX_PIECE_BIS]);
+});
+
+test("R81 fin déjà prévue aujourd'hui : refus ERR_PRODUIT_INCONNU, rien d'écrit", async () => {
+  const table = avecFinPrevue(AUJOURDHUI);
+  const { s, j } = service(table);
+  const avant = JSON.stringify(table.fiches.get(TARIF_FIN_PREVUE));
+  const r = await s.changerPrixDuTarif(TARIF_FIN_PREVUE, PRIX_PIECE_BIS, PAR);
+  assert.ok(!r.ok && r.code === "ERR_PRODUIT_INCONNU", JSON.stringify(r));
+  assert.equal(JSON.stringify(table.fiches.get(TARIF_FIN_PREVUE)), avant);
+  assert.deepEqual([j.fermetures.length, j.insertionsVersion.length, j.reprises.length], [0, 0, 0]);
+});
+
+test("R81 listerPrixDuTarif : date du prochain prix = début de la version prévue (dans 10 jours)", async () => {
+  const cle = "viennoiserie/pain-au-raisin";
+  const table = avecFicheImportee(tableDepart(), {
+    cle,
+    nom: "Pain au raisin",
+    categorie: RAYON_COMPTOIR_SIMPLE,
+    sousCategorie: null,
+    regimePrix: "A",
+    unite: "piece",
+    prix: [{ ...version(60, PRIX_PIECE, "2026-09-01"), valideAu: VEILLE_DANS_DIX_JOURS }, version(61, PRIX_PIECE_BIS, DANS_DIX_JOURS)],
+  });
+  const { s } = service(table);
+  const r = await s.listerPrixDuTarif();
+  assert.ok(r.ok);
+  const l = r.donnees.find((x) => x.cleCatalogue === cle)!;
+  assert.deepEqual([l.prochainPrixCentimes, l.prochainPrixLe], [PRIX_PIECE_BIS, DANS_DIX_JOURS]);
 });

@@ -14,7 +14,9 @@ import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts
 import { libelleCorrection, signaler } from '../../domaine/messages.ts';
 import { sortieDe } from '../commande/sorties.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
-import type { ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
+import { dateEnTexte } from '../../catalogue/normaliser.ts';
+import { lendemain } from '../../domaine/changementPrix.ts';
+import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
 
 export type FormSimple = { nom: string; rayon: string | null; prix: string; enGrille: boolean };
 export type TailleSaisie = { parts: number; prix: string };
@@ -287,6 +289,47 @@ export function corpsBasculerTaille(p: ProduitAjouteVue, parts: number, retirer:
 
 export function corpsParPersonne(p: ProduitAjouteVue, prix: string, minimum: string, par: string) {
   return { action: 'parPersonne' as const, cle: p.cle, prix, minimum: minimum.trim() === '' ? null : minimum.trim(), par };
+}
+
+// ------------------------------------------------------------ Prix du tarif (R81)
+
+/** Minuscules, sans accents, espaces resserrés : « Éclair » et « eclair » se trouvent. */
+function cleRecherche(texte: string): string {
+  return texte.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Produits dont le nom OU le rayon contient la recherche, casse et accents ignorés ; [] sous 2 caractères. */
+export function filtrerPrixTarif(produits: readonly LignePrixTarif[], recherche: string): LignePrixTarif[] {
+  const cible = cleRecherche(recherche);
+  if (cible.length < 2) return [];
+  return produits.filter((p) => cleRecherche(p.nom).includes(cible) || cleRecherche(p.rayon).includes(cible));
+}
+
+const LIBELLE_BASE: Readonly<Record<LignePrixTarif['basePrix'], string>> = {
+  piece: 'la pièce',
+  kg: 'le kilo',
+  personne: 'par personne',
+  forfait: 'forfait',
+};
+
+/**
+ * « la pièce » · « le kilo » · « par personne » · « forfait », suivi de « , à partir de »
+ * pour un prix plancher (LOI 6), quelle que soit la base (« la pièce, à partir de »).
+ * D'après la base du prix et le drapeau plancher renvoyés par la route, jamais le nom.
+ */
+export function libelleDuPrix(ligne: Pick<LignePrixTarif, 'basePrix' | 'plancher'>): string {
+  const base = LIBELLE_BASE[ligne.basePrix];
+  return ligne.plancher ? `${base}, à partir de` : base;
+}
+
+/**
+ * Quand vaut le prochain prix d'une ligne : « Demain » seulement si sa version commence
+ * le lendemain de `aujourdhui` (date du magasin, donnée par l'écran), sinon
+ * « À partir du JJ/MM/AAAA ». null : aucune version prévue.
+ */
+export function quandProchainPrix(prochainPrixLe: string | null, aujourdhui: string): string | null {
+  if (prochainPrixLe === null) return null;
+  return prochainPrixLe === lendemain(aujourdhui) ? 'Demain' : `À partir du ${dateEnTexte(prochainPrixLe)}`;
 }
 
 // ------------------------------------------------------------ Récapitulatif

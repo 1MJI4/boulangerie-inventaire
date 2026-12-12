@@ -923,3 +923,46 @@ model AlerteFournil {
 
   @@index([traiteeLe, journee])
 }
+
+// ============================================================================
+// R80 (propriétaire, 04/12/2026) — « Fermez le garage » : demande lancée par le
+// manager d'un toucher. Les tablettes des vendeurs la disent à voix haute et
+// l'affichent jusqu'à « J'ai appuyé » (vuLe). Sans réponse, elle s'éteint seule
+// (durée : src/domaine/garage.ts). Gardée 30 jours.
+// ============================================================================
+model AlerteGarage {
+  id     Int       @id @default(autoincrement())
+  creeLe DateTime  @default(now())
+  /// Un vendeur a touché « J'ai appuyé » (null : pas encore).
+  vuLe   DateTime?
+}
+
+// ============================================================================
+// ASSISTANT DU MANAGER (propriétaire, 12/12/2026, conception §8.1) — une ligne par demande.
+// JAMAIS de donnée client (nom, téléphone, texte ou image de la discussion). Gardée 6 mois.
+// Contraintes en base (migration 20261212100000) : genre et issue dans la liste connue,
+// unités et tours >= 0.
+// ============================================================================
+/// Demandes faites à l'assistant du manager (12/12/2026, conception §8.1). JAMAIS de donnée
+/// client : ni nom, ni téléphone, ni texte de la discussion. Conservation : 6 mois.
+model DemandeAssistant {
+  id             Int       @id @default(autoincrement())
+  creeLe         DateTime  @default(now())
+  /// Identifiant de l'appareil (jeton tablette) : plafond de demandes par appareil et par jour.
+  appareil       String
+  genre          String    // brouillon | question | hors_portee | echec | produit | prix | autre
+  /// Résumé sans donnée client (ResumeDemande de src/domaine/assistant.ts).
+  resume         Json
+  libellesLibres String[]
+  issue          String?   // confirmee | confirmee_corrigee | abandonnee | remplacee | hors_portee ; NULL = sans suite
+  champsCorriges String[]
+  issueLe        DateTime?
+  fournisseur    String
+  modele         String
+  unitesEntree   Int       @default(0)
+  unitesSortie   Int       @default(0)
+  tours          Int       @default(0)
+
+  @@index([appareil, creeLe])
+  @@index([creeLe])
+}

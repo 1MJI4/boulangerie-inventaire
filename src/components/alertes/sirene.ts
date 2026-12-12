@@ -50,3 +50,26 @@ export function jouerAlarme(urgente: boolean): void {
     /* tablette sans vibration */
   }
 }
+
+/**
+ * R80 — dit une phrase à voix haute avec la voix de la tablette (aucun fichier,
+ * aucun réseau). Renvoie false si la tablette ne sait pas parler : la sirène et
+ * l'alerte à l'écran restent.
+ */
+export function direPhrase(texte: string): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    const synthese = window.speechSynthesis;
+    const parole = new SpeechSynthesisUtterance(texte);
+    parole.lang = 'fr-FR';
+    parole.rate = 0.9;
+    parole.volume = 1;
+    const voix = synthese.getVoices().find((v) => v.lang.toLowerCase().startsWith('fr'));
+    if (voix) parole.voice = voix;
+    synthese.cancel();
+    synthese.speak(parole);
+    return true;
+  } catch {
+    return false;
+  }
+}

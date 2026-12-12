@@ -543,6 +543,7 @@ export function statutHttp(echec: Pick<Echec, 'code'>): number {
   switch (echec.code) {
     case 'ERR_SERVEUR_INDISPONIBLE':
     case 'ERR_CATALOGUE_ABSENT':
+    case 'ERR_ASSISTANT_INDISPONIBLE':
       return 503;
     case 'ERR_CONFIGURATION_SERVEUR':
     case 'ERR_INATTENDUE':
@@ -552,8 +553,10 @@ export function statutHttp(echec: Pick<Echec, 'code'>): number {
     case 'ERR_DROIT_INSUFFISANT':
     case 'ERR_CODE_INCORRECT':
     case 'ERR_ORIGINE_REFUSEE':
+    case 'ERR_ASSISTANT_RESERVE_MANAGER':
       return 403;
     case 'ERR_TROP_DE_TENTATIVES':
+    case 'ERR_ASSISTANT_PLAFOND':
       return 429;
     case 'ERR_DONNEE_INTROUVABLE':
       return 404;

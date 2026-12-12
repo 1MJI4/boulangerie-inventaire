@@ -7,6 +7,7 @@
 // Les refus du serveur s'affichent ICI, à côté du champ nommé, avec leur sortie.
 
 import { useRef, useState } from 'react';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
@@ -30,7 +31,7 @@ export function FenetreProduitSimple({
 }) {
   const [f, setF] = useState<FormSimple>(formulaireSimpleVide);
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
-  const [par, setPar] = useState('');
+  const [par, setPar] = useState(usePrenomPreselectionne());
   const [padPrix, setPadPrix] = useState(false);
   const [refus, setRefus] = useState<Echec | null>(null);
   const [occupe, setOccupe] = useState(false);

@@ -102,6 +102,11 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     POST: { role: 'gerant', action: 'ajouter un produit' },
     PATCH: { role: 'gerant', action: 'modifier un produit ajouté' },
   },
+  // Prix de tous les produits du tarif (R81) : lecture et changement réservés au gérant.
+  'src/app/api/catalogue/prix/route.ts': {
+    GET: { role: 'gerant', action: 'consulter les prix du tarif' },
+    PATCH: { role: 'gerant', action: 'changer le prix d\'un produit' },
+  },
   'src/app/api/gateaux/route.ts': {
     GET: { role: 'tablette', action: 'consulter les gâteaux' },
     POST: { role: 'gerant', action: 'ajouter une option de gâteau' },
@@ -111,6 +116,7 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
   // cookie gérant ; il ne peut donc pas lui-même exiger le rôle gérant.
   // DELETE referme l'accès gérant de la tablette.
   'src/app/api/gestion/route.ts': {
+    GET: { role: 'tablette', action: "voir l'accès manager" },
     POST: { role: 'tablette', action: 'ouvrir le profil manager' },
     DELETE: { role: 'tablette', action: 'fermer le profil manager' },
   },
@@ -129,12 +135,26 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     GET: { role: 'tablette', action: 'consulter les alertes du fournil' },
     PATCH: { role: 'tablette', action: 'marquer le fournil comme corrigé' },
   },
+  // R80 (04/12/2026) — « Fermez le garage » : le manager demande, les vendeurs répondent
+  // « J'ai appuyé ». Le profil « manager » est le filtre d'écran, comme pour ses autres écrans.
+  'src/app/api/garage/route.ts': {
+    GET: { role: 'tablette', action: 'consulter l’alerte du garage' },
+    POST: { role: 'tablette', action: 'demander de fermer le garage' },
+    PATCH: { role: 'tablette', action: 'répondre à l’alerte du garage' },
+  },
   // Brouillons de commande WhatsApp (21/11/2026) : écran du profil Manager ; pas de code gérant à chaque
   // action (décision du propriétaire) — la protection est celle des autres écrans du manager.
   'src/app/api/brouillons/route.ts': {
     GET: { role: 'tablette', action: 'consulter les brouillons' },
     POST: { role: 'tablette', action: 'créer un brouillon de commande' },
     PATCH: { role: 'tablette', action: 'modifier un brouillon de commande' },
+  },
+  // Assistant du manager (12/12/2026) : le jeton manager est exigé dans la route
+  // (`appareilManagerActif`) : une élévation gérant de 30 min ne suffit pas.
+  'src/app/api/assistant/route.ts': {
+    GET: { role: 'tablette', action: 'voir si l’assistant est disponible' },
+    POST: { role: 'tablette', action: 'demander à l’assistant' },
+    PATCH: { role: 'tablette', action: 'noter la suite d’une demande' },
   },
   // Photos des clients (29/11/2026). La tablette ouvre le dépôt et lit les photos ;
   // le client, lui, n'a pas de session : il passe par la route à jeton ci-dessous.

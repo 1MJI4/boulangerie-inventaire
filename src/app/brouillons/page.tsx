@@ -16,6 +16,7 @@ import { lireReponse, echecReseau } from '@/components/commande/modele';
 import { formaterEuros } from '@/domaine/argent';
 import { formaterCompteARebours, secondesRestantes } from '@/domaine/brouillons';
 import { formatDateLong } from '@/lib/dateProduction';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { useEquipe } from '@/lib/vendeurs';
 import type { BrouillonVue } from '@/lib/serveur/brouillons';
 import type { Echec } from '@/domaine/resultat';
@@ -70,7 +71,10 @@ export default function Brouillons() {
   const [onglet, setOnglet] = useState<Onglet>('attente');
   const [refus, setRefus] = useState<Echec | null>(null);
   const [occupe, setOccupe] = useState<number | null>(null);
-  const [par, setPar] = useState('');
+  // Appareil manager reconnu : son prénom est présélectionné, modifiable d'un toucher.
+  const prenomManager = usePrenomPreselectionne();
+  const [parChoisi, setPar] = useState<string | null>(null);
+  const par = parChoisi ?? prenomManager;
   const [copie, setCopie] = useState<number | null>(null);
   const [copieEchec, setCopieEchec] = useState<number | null>(null);
 

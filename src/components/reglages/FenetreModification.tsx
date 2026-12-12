@@ -8,6 +8,7 @@
 // un refus s'affiche dans la fenêtre avec sa sortie, jamais en haut de page.
 
 import { useRef, useState } from 'react';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { Bouton } from '@/components/ui';
 import { formaterEuros } from '@/domaine/argent';
 import type { Echec } from '@/domaine/resultat';
@@ -73,7 +74,7 @@ const focaliser = (champ: string | undefined) => {
 
 export function FenetrePrix({ produit, ligne, onFermer, onFait, onAccesPerdu }: Commun & { ligne: ProduitAjouteVue['prix'][number] }) {
   const [prix, setPrix] = useState('');
-  const [par, setPar] = useState('');
+  const [par, setPar] = useState(usePrenomPreselectionne());
   const [pad, setPad] = useState(false);
   const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
   const valider = () => envoyer(corpsPrix(ligne.cleCatalogue, prix, par));
@@ -129,7 +130,7 @@ export function FenetrePrix({ produit, ligne, onFermer, onFait, onAccesPerdu }: 
 export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAccesPerdu }: Commun & { taillesStandard: number[] }) {
   const [parts, setParts] = useState<number | null>(null);
   const [prix, setPrix] = useState('');
-  const [par, setPar] = useState('');
+  const [par, setPar] = useState(usePrenomPreselectionne());
   const [pad, setPad] = useState(false);
   const { refus, setRefus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
 
@@ -207,7 +208,7 @@ export function FenetreTaille({ produit, taillesStandard, onFermer, onFait, onAc
 export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, onRecharger }: Commun & { onRecharger: () => void }) {
   const [prix, setPrix] = useState('');
   const [minimum, setMinimum] = useState('');
-  const [par, setPar] = useState('');
+  const [par, setPar] = useState(usePrenomPreselectionne());
   const [pad, setPad] = useState<'prix' | 'minimum' | null>(null);
   const { refus, setRefus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
   // Tailles retirées depuis cette fenêtre : la vue du gâteau est périmée tant que la liste n'est pas relue.

@@ -41,6 +41,9 @@ import {
   type SetStateAction,
 } from 'react';
 import { Bouton, Carte, Chargement, Entete } from '@/components/ui';
+import { usePrenomPreselectionne } from '@/components/AppareilManager';
+import { CLE_PREREMPLISSAGE, CLE_SESSION_ASSISTANT } from '@/components/assistant/etat';
+import { champsCorriges, lirePreremplissage, type Preremplissage } from '@/components/assistant/preremplissage';
 import { useEquipe } from '@/lib/vendeurs';
 import { NOM_CLIENT_WHATSAPP, surLesGateaux, type Commande, type ModePaiement, type Origine } from '@/lib/commandes';
 import type { OptionsGateau } from '@/lib/gateaux';
@@ -303,7 +306,11 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const router = useRouter();
   // Propriétaire, 14/11/2026 : le prénom se choisit à CHAQUE commande, au-dessus
   // de « Valider », jamais présélectionné ni retenu (voir src/lib/vendeurs.ts).
-  const { vendeur, prete, equipe, definirVendeur, ajouter } = useEquipe();
+  const { vendeur: vendeurChoisi, prete, equipe, definirVendeur, ajouter } = useEquipe();
+  // Exception (11/12/2026) : pour un BROUILLON WhatsApp pris sur l'appareil du manager, son prénom
+  // est présélectionné (modifiable d'un toucher). Commande ordinaire : jamais.
+  const prenomManager = usePrenomPreselectionne();
+  const vendeur = vendeurChoisi ?? (brouillon && prenomManager ? prenomManager : null);
   const blocVendeur = useRef<HTMLDivElement>(null);
   const modification = commande !== undefined;
 
@@ -534,6 +541,34 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
     setTentative(true);
     if (c.refus) setRefusServeur(echecDuServeur(c.refus));
   }, [commande?.id, setLignes]);
+
+  // Assistant du manager (12/12/2026) : « Ouvrir le brouillon » arrive ici prérempli
+  // (« ?assistant=1 »). Seuls le nom, le téléphone, le retrait, les remarques et les
+  // lignes sont posés ; acompte, origine, prise et accords restent ceux d'un brouillon
+  // neuf, et le formulaire contrôle tout comme à la main. Le préremplissage est gardé
+  // pour noter, une fois le brouillon créé, ce que le manager y a changé.
+  const preremplissage = useRef<Preremplissage | null>(null);
+  useEffect(() => {
+    if (!brouillon || modification) return;
+    if (new URLSearchParams(window.location.search).get('assistant') !== '1') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    let brut: string | null = null;
+    try {
+      brut = window.sessionStorage.getItem(CLE_PREREMPLISSAGE);
+    } catch {
+      /* mémoire de session indisponible : formulaire vide */
+    }
+    const p = lirePreremplissage(brut);
+    if (!p) return;
+    preremplissage.current = p;
+    setClient(p.client);
+    setTelephone(p.telephone);
+    setDateRetrait(p.dateRetrait);
+    setHeureRetrait(p.heureRetrait);
+    setRemarques(p.remarques);
+    setLignes(p.lignes);
+    setEtape(2);
+  }, [brouillon, modification, setLignes]);
 
   // --- Domaine ---------------------------------------------------------------
   // Gâteaux au bon (R7, compté par le domaine sur les données, jamais par le
@@ -1370,6 +1405,25 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         if (!r.ok) {
           setRefusServeur(r);
           return;
+        }
+        // Brouillon venu de l'assistant : sa suite est notée sans attendre (une panne ici
+        // ne touche jamais le brouillon, déjà créé), puis sa mémoire de session est effacée.
+        const p = preremplissage.current;
+        if (p) {
+          preremplissage.current = null;
+          try {
+            const corriges = champsCorriges(p, { client, telephone, dateRetrait, heureRetrait, remarques, lignes });
+            fetch('/api/assistant', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: p.demandeId, issue: corriges.length === 0 ? 'confirmee' : 'confirmee_corrigee', champsCorriges: corriges }),
+              keepalive: true,
+            }).catch(() => {});
+            window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+            window.sessionStorage.removeItem(CLE_SESSION_ASSISTANT);
+          } catch {
+            /* rien à faire : le brouillon est créé */
+          }
         }
         router.push('/brouillons');
         return;

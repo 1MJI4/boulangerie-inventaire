@@ -6,11 +6,20 @@ import { useProfil } from '@/components/ProfilAppareil';
 import { AlarmeSalle } from './AlarmeSalle';
 import { NotificationsManager } from './NotificationsManager';
 import { BandeauFournil } from './BandeauFournil';
+import { AlerteGarage } from './AlerteGarage';
 
 export function Alertes() {
   const { profil, prete } = useProfil();
   if (!prete) return null;
-  if (profil === 'vendeur') return <AlarmeSalle />;
+  if (profil === 'vendeur') {
+    return (
+      <>
+        <AlarmeSalle />
+        {/* R80 : « Fermez le garage », demandé par le manager. */}
+        <AlerteGarage />
+      </>
+    );
+  }
   if (profil === 'manager') {
     return (
       <>

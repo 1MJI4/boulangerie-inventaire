@@ -16,7 +16,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useProfil } from './ProfilAppareil';
-import { DEFINITIONS, LIBELLES_ECRANS } from '@/lib/profils';
+import { useAssistantDisponible } from './assistant/useAssistantDisponible';
+import { DEFINITIONS, LIBELLES_ECRANS, ecransVisibles } from '@/lib/profils';
 
 const TRAIT = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
@@ -69,6 +70,13 @@ const ICONES: Record<string, ReactNode> = {
     </>
   ),
   '/dashboard': <path d="M5 20V11M12 20V5M19 20v-7" />,
+  // Assistant du manager (12/12/2026) : une bulle de discussion.
+  '/assistant': (
+    <>
+      <path d="M5 5.500h14a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500H11l-4.500 3.500V16.500H5A1.500 1.500 0 0 1 3.500 15V7A1.500 1.500 0 0 1 5 5.500z" />
+      <path d="M8 10h8M8 13h5" />
+    </>
+  ),
 };
 
 const PAR_DEFAUT = <circle cx="12" cy="12" r="7.500" />;
@@ -97,6 +105,7 @@ export function BarreOnglets() {
   const { profil, prete } = useProfil();
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [reduite, setReduite] = useState(false);
+  const assistantDisponible = useAssistantDisponible();
   const enSaisie = SAISIE_COMMANDE.test(chemin);
 
   // Sans la barre, la page retrouve sa marge basse d'avant (voir globals.css).
@@ -129,8 +138,10 @@ export function BarreOnglets() {
   if (!prete || !profil || enSaisie) return null;
 
   const def = DEFINITIONS[profil];
+  // Sans assistant configuré sur le serveur, son entrée n'apparaît pas.
+  const ecrans = ecransVisibles(profil, assistantDisponible);
   // L'accueil est un onglet quand il n'est pas déjà l'un des écrans du profil.
-  const tous = def.ecrans.includes(def.accueil) ? def.ecrans : [def.accueil, ...def.ecrans];
+  const tous = ecrans.includes(def.accueil) ? ecrans : [def.accueil, ...ecrans];
   const trop = tous.length > MAX_ONGLETS;
   const visibles = trop ? tous.slice(0, MAX_ONGLETS - 1) : tous;
   const autres = trop ? tous.slice(MAX_ONGLETS - 1) : [];

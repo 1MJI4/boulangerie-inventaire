@@ -1,0 +1,171 @@
+// src/components/assistant/etat.ts
+//
+// Mémoire de l'écran « Assistant » (assistant du manager, 12/12/2026) : ce qui
+// survit à un aller-retour vers le formulaire, dans la mémoire de SESSION du
+// navigateur (`sessionStorage`) — jamais `localStorage`, jamais l'adresse. Les
+// captures d'écran n'y entrent pas : elles restent dans la mémoire de la page.
+// Propriétaire : `design-ux`. Fonctions pures, testées par `node --test`.
+//
+// La proposition gardée ici est renvoyée au serveur (`precedente`) pour une
+// correction par une phrase ; le serveur la relit et refuse une proposition
+// invalide. Une proposition illisible à la relecture est donc oubliée ici.
+
+import { lireProposition, type PropositionBrouillon } from '../../domaine/assistant.ts';
+import type { FicheAssistant } from '../../assistant/harnais.ts';
+
+/** Au-delà, la zone de texte montre son compteur (la limite est LIMITE_TEXTE_ASSISTANT). */
+export const SEUIL_COMPTEUR_TEXTE = 18_000;
+
+export const CLE_SESSION_ASSISTANT = 'boulangerie:assistant';
+export const CLE_PREREMPLISSAGE = 'boulangerie:assistant:preremplissage';
+
+/**
+ * Profil Manager quitté, ou appareil plus reconnu : la discussion collée (nom, téléphone du client)
+ * et le préremplissage ne restent pas dans la mémoire de session.
+ */
+export function oublierSessionAssistant(): void {
+  try {
+    window.sessionStorage.removeItem(CLE_SESSION_ASSISTANT);
+    window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+  } catch {
+    /* rien à oublier */
+  }
+}
+
+export type EtatAssistant = {
+  texte: string;
+  fiches: FicheAssistant[];
+  proposition: PropositionBrouillon | null;
+  demandeId: number | null;
+  /** Champs « proposés » que le manager a confirmés : « 0.unite », « 2.postes », « 1.prix »… */
+  confirmes: string[];
+  /**
+   * Réponses et corrections du manager depuis le dernier « Envoyer » simple, la plus
+   * ancienne d'abord. Tant qu'aucun brouillon n'existe, l'IA ne voit pas les réponses
+   * passées autrement : elles repartent toutes avec chaque nouvelle réponse
+   * (`consigneAvecReponses`). Vidée par « Envoyer », « Écarter » et l'arrivée d'un brouillon
+   * (la proposition, renvoyée en `precedente`, porte alors l'état).
+   */
+  reponses: string[];
+};
+
+export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, demandeId: null, confirmes: [], reponses: [] };
+
+/**
+ * Une nouvelle réponse REMPLACE les fiches (jamais d'empilement) et vide les confirmations.
+ * `reponsesEnvoyees` : les réponses parties avec la demande ([] pour un « Envoyer » simple) ;
+ * gardées pour la suivante, sauf si un brouillon arrive.
+ */
+export function apresReponse(
+  etat: EtatAssistant,
+  r: { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+  reponsesEnvoyees: readonly string[] = [],
+): EtatAssistant {
+  const brouillon = r.fiches.some((f) => f.type === 'brouillon');
+  return {
+    texte: etat.texte,
+    fiches: r.fiches,
+    proposition: r.proposition,
+    demandeId: r.demandeId,
+    confirmes: [],
+    reponses: brouillon ? [] : [...reponsesEnvoyees],
+  };
+}
+
+/**
+ * Fiche revérifiée par le serveur après une modification sur la fiche : nouvelles fiches et
+ * proposition (la suivante partira en `precedente` d'une correction par phrase). Le reste est gardé :
+ * texte, confirmations (les lignes gardent leur numéro), réponses, demande.
+ */
+export function apresControle(
+  etat: EtatAssistant,
+  r: { fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+): EtatAssistant {
+  return { ...etat, fiches: r.fiches, proposition: r.proposition };
+}
+
+/**
+ * Réponse d'un contrôle : appliquée seulement si la fiche à l'écran est encore CELLE qui a été
+ * envoyée (même demande, même proposition). Sinon (fiche remplacée, écartée, autre modification
+ * passée entre-temps) l'état est rendu tel quel : une réponse en retard ne remplace rien.
+ */
+export function appliquerSiCourant(
+  etat: EtatAssistant,
+  envoye: { proposition: PropositionBrouillon | null; demandeId: number | null },
+  r: { fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+): EtatAssistant {
+  const courant =
+    envoye.demandeId !== null &&
+    etat.demandeId === envoye.demandeId &&
+    JSON.stringify(etat.proposition) === JSON.stringify(envoye.proposition);
+  return courant ? apresControle(etat, r) : etat;
+}
+
+/** Réponses à envoyer avec une nouvelle réponse : les précédentes, puis la nouvelle. */
+export function reponsesAEnvoyer(etat: EtatAssistant, nouvelle: string): string[] {
+  return [...etat.reponses, nouvelle];
+}
+
+/** La consigne envoyée au serveur : une réponse par ligne, la plus ancienne d'abord. */
+export function consigneAvecReponses(reponses: readonly string[]): string {
+  return reponses.join('\n');
+}
+
+/** « Écarter », proposition refusée par le serveur : fiches, proposition et réponses oubliées, la discussion reste. */
+export function sansFiches(etat: EtatAssistant): EtatAssistant {
+  return { ...ETAT_VIDE, texte: etat.texte };
+}
+
+/** « Confirmer » sur un champ proposé : touché une fois il est confirmé, une seconde fois il ne l'est plus. */
+export function basculerConfirmation(etat: EtatAssistant, cle: string): EtatAssistant {
+  const confirmes = etat.confirmes.includes(cle) ? etat.confirmes.filter((c) => c !== cle) : [...etat.confirmes, cle];
+  return { ...etat, confirmes };
+}
+
+type Objet = Record<string, unknown>;
+
+function estObjet(v: unknown): v is Objet {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Forme minimale d'une fiche (elle a été écrite par cet écran, à partir d'une réponse du serveur). */
+function estFiche(v: unknown): v is FicheAssistant {
+  if (!estObjet(v)) return false;
+  // `uniteQuantite` : une fiche d'avant (sans elle) serait corrigée avec le mauvais pavé (kg compté en pièces) : écartée.
+  if (v.type === 'brouillon') {
+    return (
+      estObjet(v.fiche) &&
+      Array.isArray(v.fiche.lignes) &&
+      Array.isArray(v.fiche.aCompleter) &&
+      v.fiche.lignes.every((l) => estObjet(l) && typeof l.uniteQuantite === 'string')
+    );
+  }
+  if (v.type === 'question') return typeof v.question === 'string' && Array.isArray(v.choix);
+  if (v.type === 'hors_portee') return estObjet(v.information) && typeof v.information.message === 'string';
+  return false;
+}
+
+/** Relit la mémoire de session ; illisible ou absente → ETAT_VIDE. */
+export function lireEtat(brut: string | null): EtatAssistant {
+  if (brut === null) return ETAT_VIDE;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    return ETAT_VIDE;
+  }
+  if (!estObjet(v)) return ETAT_VIDE;
+  const lue = v.proposition === null || v.proposition === undefined ? null : lireProposition(v.proposition);
+  const demandeId = typeof v.demandeId === 'number' && Number.isSafeInteger(v.demandeId) && v.demandeId > 0 ? v.demandeId : null;
+  // Fiches sans leur demande : « Ouvrir le brouillon » ne pourrait rien faire. Elles
+  // sont oubliées (la discussion reste, à renvoyer d'un toucher).
+  if (demandeId === null) return { ...ETAT_VIDE, texte: typeof v.texte === 'string' ? v.texte : '' };
+  return {
+    texte: typeof v.texte === 'string' ? v.texte : '',
+    fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche) : [],
+    proposition: lue?.ok ? lue.proposition : null,
+    demandeId,
+    confirmes: Array.isArray(v.confirmes) ? v.confirmes.filter((c): c is string => typeof c === 'string') : [],
+    reponses: Array.isArray(v.reponses) ? v.reponses.filter((c): c is string => typeof c === 'string') : [],
+  };
+}

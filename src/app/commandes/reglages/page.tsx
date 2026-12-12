@@ -209,7 +209,7 @@ export default function ReglagesCommandes() {
     <>
       <Entete
         titre="Réglages des commandes"
-        sousTitre="Les prix du tarif importé ne se changent pas ici ; ceux des produits ajoutés, si."
+        sousTitre="Le prix de tout produit se change dans Produits, « Prix du tarif » (dès le lendemain). Le nom d’un produit du tarif importé ne se change pas ici, et il ne se retire pas ici."
         actions={
           <>
             {message ? <Puce ton="ok">{message}</Puce> : null}

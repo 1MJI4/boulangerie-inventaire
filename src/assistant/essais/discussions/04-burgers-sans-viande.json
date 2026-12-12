@@ -1,0 +1,13 @@
+{
+  "nom": "04 mini burgers sans viande précisée",
+  "aujourdhui": "2026-12-14",
+  "heure": "10:00",
+  "texte": "Hello, 20 mini burgers pour samedi midi svp, c'est pour un anniversaire. On passe les chercher à 12h.",
+  "attendu": {
+    "genre": "brouillon",
+    "dateRetrait": "2026-12-19",
+    "heureRetrait": "12:00",
+    "lignes": [{ "libelle": "Mini burger", "quantite": 20 }],
+    "blocages": ["ERR_VIANDE_MANQUANTE"]
+  }
+}
