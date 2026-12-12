@@ -102,6 +102,11 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     POST: { role: 'gerant', action: 'ajouter un produit' },
     PATCH: { role: 'gerant', action: 'modifier un produit ajouté' },
   },
+  // Prix de tous les produits du tarif (R81) : lecture et changement réservés au gérant.
+  'src/app/api/catalogue/prix/route.ts': {
+    GET: { role: 'gerant', action: 'consulter les prix du tarif' },
+    PATCH: { role: 'gerant', action: 'changer le prix d\'un produit' },
+  },
   'src/app/api/gateaux/route.ts': {
     GET: { role: 'tablette', action: 'consulter les gâteaux' },
     POST: { role: 'gerant', action: 'ajouter une option de gâteau' },
