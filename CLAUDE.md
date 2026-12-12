@@ -217,6 +217,20 @@ vitrine = 31,00 €. Le même commandé en régime C = 4,50 €/pers minimum, pr
   minimum n'existe que pour un gâteau vendu seulement par personne. Doublon = même **nom affiché**
   dans le rayon (casse et accents ignorés, retirés compris), pas seulement la même clé. Règles :
   `src/domaine/ajoutProduit.ts` ; tuiles et correspondances : `src/catalogue/produitsAjoutes.ts`.
+→ Prix de tous les produits (décision du propriétaire, 11/12/2026, R81) : depuis Réglages →
+  « Produits » → **« Prix du tarif »** (code gérant), le manager **cherche** un produit du catalogue
+  de commande — importé ou ajouté (R77) — et en change le prix : prix en centimes **> 0**
+  (`ERR_PRIX_INVALIDE`), **signé du prénom** (`ERR_CHAMP_OBLIGATOIRE`), effet **dès le lendemain**.
+  L'ancienne version est **fermée, jamais écrasée** (LOI 1). La nouvelle version **recopie** base de
+  prix, TVA, minimum, minimum par symbole et maximum. **L'unité et le régime ne changent jamais** :
+  produit au kilo → prix au kilo ; régime C → plancher par personne. Un changement **déjà prévu** pour
+  plus tard est **remplacé** par le prix du manager (**à trancher**, question 138). **À l'import d'un
+  tarif, le manager gagne** : son prix est gardé (`INFO_PRIX_MANAGER_GARDE`), le reste de l'import
+  s'applique ; le produit ne suit plus les fichiers de tarif (**à trancher**, question 139 ; pour
+  revenir au prix du fichier, on le change dans l'application). **Renommer ou retirer un produit
+  importé reste refusé.** Règles : `src/domaine/changementPrix.ts` ; écriture :
+  `src/catalogue/produitsAjoutesBase.ts` (`changerPrixDuTarif`, `listerPrixDuTarif`),
+  `src/catalogue/ecritureBase.ts` ; route : `src/app/api/catalogue/prix/route.ts`.
 
 ## LOI N°7 — Tous les minimums sont BLOQUANTS
 

@@ -744,3 +744,15 @@ l'avez pas confirmé ici.
      redemandé à chaque annulation, même sur votre appareil. Une réponse en une phrase
      suffit : « Oui, plus de code pour annuler » ou « Non, gardez le code ». *(en attendant :
      code à chaque fois — c'est le comportement le plus sûr, décidé le 11/11/2026.)*
+
+138. **Un nouveau tarif déjà prévu pour plus tard est-il bien remplacé par le prix que le
+     manager tape ?** Exemple : un tarif arrive pour le mois prochain, puis vous changez le prix
+     d'un produit aujourd'hui. Aujourd'hui, **oui** : votre prix vaut dès demain et ne revient
+     pas au prix du fichier. Une réponse en une phrase suffit : « Oui, mon prix remplace » ou
+     « Non, gardez le prix du fichier prévu ». *(en attendant : le prix du manager remplace.)*
+
+139. **Un produit dont le manager a changé le prix ne suit plus les fichiers de tarif : est-ce
+     voulu pour toujours, ou seulement jusqu'au tarif suivant ?** Aujourd'hui, **pour toujours** :
+     les fichiers suivants n'y touchent plus, l'application le signale à chaque import. Pour
+     revenir au prix du fichier, on change le prix dans l'application. Une réponse en une phrase
+     suffit : « Pour toujours » ou « Jusqu'au prochain tarif ». *(en attendant : pour toujours.)*
