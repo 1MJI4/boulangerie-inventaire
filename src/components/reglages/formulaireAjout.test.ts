@@ -446,3 +446,8 @@ test('libellé du prix : les cinq cas', () => {
   assert.equal(libelleDuPrix({ basePrix: 'personne', plancher: false }), 'par personne');
   assert.equal(libelleDuPrix({ basePrix: 'forfait', plancher: false }), 'forfait');
 });
+
+test('libellé du prix : un plancher à la pièce dit « à partir de » (jamais présenté comme un prix fixe)', () => {
+  assert.equal(libelleDuPrix({ basePrix: 'piece', plancher: true }), 'la pièce, à partir de');
+  assert.notEqual(libelleDuPrix({ basePrix: 'piece', plancher: true }), libelleDuPrix({ basePrix: 'piece', plancher: false }));
+});

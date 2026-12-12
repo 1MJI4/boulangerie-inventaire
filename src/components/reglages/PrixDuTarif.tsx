@@ -36,7 +36,17 @@ function PrixLigne({ centimes, ligne, grand = false }: { centimes: number; ligne
   );
 }
 
-export function PrixDuTarif({ onAccesPerdu: accesPerduParent }: { onAccesPerdu: () => void }) {
+export function PrixDuTarif({
+  onAccesPerdu: accesPerduParent,
+  onPrixChange,
+  version = 0,
+}: {
+  onAccesPerdu: () => void;
+  /** Après un changement réussi : le parent relit sa propre liste (produits ajoutés). */
+  onPrixChange?: (r: PrixChange) => void;
+  /** Change quand la liste des produits ajoutés a été modifiée : la liste des prix est relue. */
+  version?: number;
+}) {
   // Même patron que la liste des produits ajoutés : la fonction du parent change à chaque affichage.
   const parent = useRef(accesPerduParent);
   useEffect(() => {
@@ -69,7 +79,8 @@ export function PrixDuTarif({ onAccesPerdu: accesPerduParent }: { onAccesPerdu: 
     return () => {
       annule = true;
     };
-  }, [charger]);
+    // `version` : relire après une modification faite dans la liste des produits ajoutés (recherche gardée).
+  }, [charger, version]);
 
   // Note de succès : visible quelques secondes, au premier plan.
   useEffect(() => {
@@ -96,13 +107,21 @@ export function PrixDuTarif({ onAccesPerdu: accesPerduParent }: { onAccesPerdu: 
         ? `Prix changé — valable dès demain. Il remplace le prix prévu de ${formaterEuros(r.remplacePrixPrevuCentimes)}.`
         : 'Prix changé — valable dès demain',
     );
+    onPrixChange?.(r);
+  };
+
+  // « Réessayer » : retour immédiat à l'état de chargement, puis nouvelle lecture.
+  const reessayer = () => {
+    setEchec(null);
+    setProduits(null);
+    void charger();
   };
 
   const trouves = produits ? filtrerPrixTarif(produits, recherche) : [];
   const assezDeLettres = recherche.trim().length >= 2;
 
   return (
-    <section className="mt-8 border-t border-line pt-6">
+    <section className="mb-8 border-b border-line pb-6">
       <h2 className="text-base font-semibold text-ink">Prix du tarif</h2>
       <p className="mb-3 mt-0.5 text-sm text-ink-2">Cherchez un produit pour changer son prix. Le nouveau prix vaut dès demain.</p>
 
@@ -110,7 +129,7 @@ export function PrixDuTarif({ onAccesPerdu: accesPerduParent }: { onAccesPerdu: 
         <Signalement
           signalement={echec}
           autreSortie={
-            <Bouton variante="principal" onClick={() => void charger()}>
+            <Bouton variante="principal" onClick={reessayer}>
               Réessayer
             </Bouton>
           }
@@ -202,6 +221,15 @@ function FenetrePrixTarif({
   const [refus, setRefus] = useState<Echec | null>(null);
   const [occupe, setOccupe] = useState(false);
   const enCours = useRef(false);
+  // Un refus disparaît dès que le prix ou le prénom est modifié : il ne reste jamais affiché à tort.
+  const changerPrix = (texte: string) => {
+    setPrix(texte);
+    setRefus(null);
+  };
+  const changerPar = (texte: string) => {
+    setPar(texte);
+    setRefus(null);
+  };
 
   const valider = async () => {
     if (enCours.current) return; // deux touchers = un seul envoi
@@ -254,7 +282,7 @@ function FenetrePrixTarif({
             libelle="Nouveau prix"
             suffixe={`€ ${libelleDuPrix(ligne)}`}
             valeur={prix}
-            onChange={setPrix}
+            onChange={changerPrix}
             ouvert={pad}
             onOuvrir={setPad}
             enErreur={refus?.champ === 'prix' || refus?.champ === 'prixCentimes'}
@@ -263,7 +291,7 @@ function FenetrePrixTarif({
           <p className="mt-2 text-base font-semibold text-ink">Le nouveau prix s’appliquera à partir de demain.</p>
         </div>
         <div>
-          <ChampPar valeur={par} onChange={setPar} enErreur={refus?.champ === 'par'} />
+          <ChampPar valeur={par} onChange={changerPar} enErreur={refus?.champ === 'par'} />
           {refusDe(['par'])}
         </div>
         {refusDe(['prix', 'prixCentimes', 'par'], true)}

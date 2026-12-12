@@ -303,21 +303,21 @@ export function filtrerPrixTarif(produits: readonly LignePrixTarif[], recherche:
   return produits.filter((p) => cleRecherche(p.nom).includes(cible) || cleRecherche(p.rayon).includes(cible));
 }
 
+const LIBELLE_BASE: Readonly<Record<LignePrixTarif['basePrix'], string>> = {
+  piece: 'la pièce',
+  kg: 'le kilo',
+  personne: 'par personne',
+  forfait: 'forfait',
+};
+
 /**
- * « la pièce » · « le kilo » · « par personne, à partir de » · « par personne » · « forfait ».
+ * « la pièce » · « le kilo » · « par personne » · « forfait », suivi de « , à partir de »
+ * pour un prix plancher (LOI 6), quelle que soit la base (« la pièce, à partir de »).
  * D'après la base du prix et le drapeau plancher renvoyés par la route, jamais le nom.
  */
 export function libelleDuPrix(ligne: Pick<LignePrixTarif, 'basePrix' | 'plancher'>): string {
-  switch (ligne.basePrix) {
-    case 'kg':
-      return 'le kilo';
-    case 'personne':
-      return ligne.plancher ? 'par personne, à partir de' : 'par personne';
-    case 'forfait':
-      return 'forfait';
-    case 'piece':
-      return 'la pièce';
-  }
+  const base = LIBELLE_BASE[ligne.basePrix];
+  return ligne.plancher ? `${base}, à partir de` : base;
 }
 
 // ------------------------------------------------------------ Récapitulatif
