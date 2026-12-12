@@ -1,0 +1,141 @@
+// node --test src/assistant/catalogue.test.ts
+//
+// Recherche au catalogue offerte à l'IA (assistant du manager, 12/12/2026), sur
+// le VRAI catalogue (data/) : aucune clé devinée, aucun prix écrit en dur (LOI 1).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { chargerCatalogueDepuisDossier } from '../catalogue/chargerFichiers.ts';
+import { creerApiCatalogue } from '../catalogue/catalogue.ts';
+import { GOUTS_SUR_COMMANDE } from '../catalogue/goutsSurCommande.ts';
+import {
+  RESULTATS_MAX_RECHERCHE,
+  chercherAuCatalogue,
+  lectureDepuisRayons,
+  produitDeLaLecture,
+} from './catalogue.ts';
+
+const charge = chargerCatalogueDepuisDossier();
+const api = creerApiCatalogue(charge.catalogue);
+const AUJOURDHUI = '2026-12-12';
+const rayons = api.listerParCategorie(AUJOURDHUI);
+const lecture = lectureDepuisRayons(AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE);
+
+test('le catalogue se charge (pré-requis de ce fichier)', () => {
+  assert.equal(charge.ok, true);
+  assert.ok(lecture.produits.length > 100);
+  assert.equal(lecture.date, AUJOURDHUI);
+});
+
+test('« croissant » trouve Croissant en tête', () => {
+  const r = chercherAuCatalogue(lecture, 'croissant');
+  assert.equal(r[0]?.libelle, 'Croissant');
+});
+
+test('« CROISSANTS » (majuscules, pluriel) trouve aussi Croissant en tête', () => {
+  const r = chercherAuCatalogue(lecture, 'CROISSANTS');
+  assert.equal(r[0]?.libelle, 'Croissant');
+});
+
+test('accents et ponctuation ignorés : « gâteau » et « gateau, » donnent les mêmes résultats', () => {
+  const a = chercherAuCatalogue(lecture, 'gâteau').map((p) => p.cle);
+  const b = chercherAuCatalogue(lecture, 'gateau,').map((p) => p.cle);
+  assert.ok(a.length > 0);
+  assert.deepEqual(a, b);
+});
+
+test('tous les mots présents passent avant un seul mot trouvé', () => {
+  const r = chercherAuCatalogue(lecture, 'pain chocolat');
+  assert.ok(r.length > 0);
+  const premier = r[0].libelle.toLowerCase();
+  assert.ok(premier.includes('pain') && premier.includes('chocolat'), r[0].libelle);
+});
+
+test('« bûche framboise » trouve une bûche : le goût est dans sa liste fermée', () => {
+  const r = chercherAuCatalogue(lecture, 'bûche framboise');
+  assert.ok(r[0]?.libelle.startsWith('Bûche'), r[0]?.libelle);
+  assert.ok(r[0].choix?.valeurs?.includes('Framboise'));
+});
+
+test('« layer » trouve le Layer Cake : minimum 20, un goût à choisir', () => {
+  const layer = chercherAuCatalogue(lecture, 'layer').find((p) => p.libelle === 'Layer Cake');
+  assert.ok(layer);
+  assert.equal(layer.minimum, 20);
+  assert.equal(layer.choix?.objet, 'gout');
+  assert.equal(layer.regime, 'C');
+  assert.equal(layer.prixEstPlancher, true);
+});
+
+test('un burger demande une viande, parmi trois', () => {
+  const burger = chercherAuCatalogue(lecture, 'burger').find((p) => p.choix?.objet === 'viande');
+  assert.ok(burger);
+  assert.equal(burger.choix?.valeurs?.length, 3);
+});
+
+test('le Beignet demande une sorte, liste fermée', () => {
+  const beignet = chercherAuCatalogue(lecture, 'beignet').find((p) => p.cle === 'viennoiserie/beignet');
+  assert.ok(beignet);
+  assert.equal(beignet.choix?.objet, 'sorte');
+  assert.ok((beignet.choix?.valeurs?.length ?? 0) >= 2);
+});
+
+test('la Crème fraîche sur commande porte son goût par défaut', () => {
+  const p = produitDeLaLecture(lecture, 'gateaux-sur-commande/creme-fraiche');
+  assert.ok(p);
+  assert.equal(p.choix?.parDefaut, 'Vanille');
+});
+
+test('un produit au kilo a unite === « kg »', () => {
+  const kg = lecture.produits.filter((p) => p.unite === 'kg');
+  assert.ok(kg.length > 0);
+  const premier = chercherAuCatalogue(lecture, kg[0].libelle)[0];
+  assert.equal(premier.unite, 'kg');
+});
+
+test('recherche vide ou d’une lettre → aucun résultat', () => {
+  assert.deepEqual(chercherAuCatalogue(lecture, ''), []);
+  assert.deepEqual(chercherAuCatalogue(lecture, '   '), []);
+  assert.deepEqual(chercherAuCatalogue(lecture, 'c'), []);
+  assert.deepEqual(chercherAuCatalogue(lecture, ' é '), []);
+});
+
+test(`jamais plus de ${RESULTATS_MAX_RECHERCHE} résultats`, () => {
+  for (const q of ['gateau', 'chocolat', 'mini', 'pain', 'p6']) {
+    assert.ok(chercherAuCatalogue(lecture, q).length <= RESULTATS_MAX_RECHERCHE, q);
+  }
+  assert.equal(RESULTATS_MAX_RECHERCHE, 12);
+});
+
+test('aucune clé en double, ni dans la lecture ni dans les résultats (LOI 4)', () => {
+  const cles = lecture.produits.map((p) => p.cle);
+  assert.equal(new Set(cles).size, cles.length);
+  const r = chercherAuCatalogue(lecture, 'croissant').map((p) => p.cle);
+  assert.equal(new Set(r).size, r.length);
+  // Un rayon passé deux fois (favori listé deux fois par erreur) ne double rien.
+  const double = lectureDepuisRayons(AUJOURDHUI, [...rayons, ...rayons], GOUTS_SUR_COMMANDE);
+  assert.equal(double.produits.length, lecture.produits.length);
+});
+
+test('aucun produit de la famille « supplement », aucun produit retiré', () => {
+  const supplements = rayons.flatMap((r) => r.produits).filter((p) => p.produit.famille === 'supplement');
+  assert.ok(supplements.length > 0, 'le catalogue a des suppléments (pré-requis)');
+  for (const s of supplements) assert.equal(produitDeLaLecture(lecture, s.produit.id), null);
+
+  const premier = rayons[0].produits[0];
+  const avecRetire = [{ categorie: rayons[0].categorie, produits: [{ ...premier, produit: { ...premier.produit, retire: true } }] }];
+  assert.equal(lectureDepuisRayons(AUJOURDHUI, avecRetire, GOUTS_SUR_COMMANDE).produits.length, 0);
+});
+
+test('prixCentimes égal à celui de getPrix pour la même clé et la même date', () => {
+  for (const p of lecture.produits) {
+    const prix = api.getPrix(p.cle, AUJOURDHUI);
+    assert.ok(prix.ok, p.cle);
+    assert.equal(p.prixCentimes, prix.donnees.prixCentimes, p.cle);
+    assert.equal(p.basePrix, prix.donnees.basePrix, p.cle);
+  }
+});
+
+test('produitDeLaLecture : clé inconnue → null', () => {
+  assert.equal(produitDeLaLecture(lecture, 'viennoiserie/inexistant'), null);
+  assert.equal(produitDeLaLecture(lecture, lecture.produits[0].cle)?.cle, lecture.produits[0].cle);
+});
