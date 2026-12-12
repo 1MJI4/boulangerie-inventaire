@@ -748,11 +748,16 @@ l'avez pas confirmé ici.
 138. **Un nouveau tarif déjà prévu pour plus tard est-il bien remplacé par le prix que le
      manager tape ?** Exemple : un tarif arrive pour le mois prochain, puis vous changez le prix
      d'un produit aujourd'hui. Aujourd'hui, **oui** : votre prix vaut dès demain et ne revient
-     pas au prix du fichier. Une réponse en une phrase suffit : « Oui, mon prix remplace » ou
-     « Non, gardez le prix du fichier prévu ». *(en attendant : le prix du manager remplace.)*
+     pas au prix du fichier. Attention : ce sont alors **les minimums du changement prévu** (et sa
+     TVA) qui entrent en vigueur **dès demain**, pas seulement à la date prévue. Une réponse en
+     une phrase suffit : « Oui, mon prix remplace » ou « Non, gardez le prix du fichier prévu ». *(en attendant : le prix du manager remplace.)*
 
 139. **Un produit dont le manager a changé le prix ne suit plus les fichiers de tarif : est-ce
      voulu pour toujours, ou seulement jusqu'au tarif suivant ?** Aujourd'hui, **pour toujours** :
-     les fichiers suivants n'y touchent plus, l'application le signale à chaque import. Pour
-     revenir au prix du fichier, on change le prix dans l'application. Une réponse en une phrase
+     les fichiers suivants n'y touchent plus. L'application le signale à l'import **seulement si**
+     le prix ou un minimum du fichier est différent. Pour revenir au prix du fichier, on change le
+     prix dans l'application. En attendant votre réponse, deux choix ont été faits : **les
+     minimums, le maximum et l'unité de prix du fichier sont ignorés** pour ce produit (avec un
+     avertissement à l'import) ; **un fichier qui retire le produit du tarif le retire bien** (votre
+     prix s'arrête à la date du fichier, avec un avertissement). Une réponse en une phrase
      suffit : « Pour toujours » ou « Jusqu'au prochain tarif ». *(en attendant : pour toujours.)*
