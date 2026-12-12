@@ -26,16 +26,52 @@ export type EtatAssistant = {
   demandeId: number | null;
   /** Champs « proposés » que le manager a confirmés : « 0.unite », « 2.postes », « 1.prix »… */
   confirmes: string[];
+  /**
+   * Réponses et corrections du manager depuis le dernier « Envoyer » simple, la plus
+   * ancienne d'abord. Tant qu'aucun brouillon n'existe, l'IA ne voit pas les réponses
+   * passées autrement : elles repartent toutes avec chaque nouvelle réponse
+   * (`consigneAvecReponses`). Vidée par « Envoyer », « Écarter » et l'arrivée d'un brouillon
+   * (la proposition, renvoyée en `precedente`, porte alors l'état).
+   */
+  reponses: string[];
 };
 
-export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, demandeId: null, confirmes: [] };
+export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, demandeId: null, confirmes: [], reponses: [] };
 
-/** Une nouvelle réponse REMPLACE les fiches (jamais d'empilement) et vide les confirmations. */
+/**
+ * Une nouvelle réponse REMPLACE les fiches (jamais d'empilement) et vide les confirmations.
+ * `reponsesEnvoyees` : les réponses parties avec la demande ([] pour un « Envoyer » simple) ;
+ * gardées pour la suivante, sauf si un brouillon arrive.
+ */
 export function apresReponse(
   etat: EtatAssistant,
   r: { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+  reponsesEnvoyees: readonly string[] = [],
 ): EtatAssistant {
-  return { texte: etat.texte, fiches: r.fiches, proposition: r.proposition, demandeId: r.demandeId, confirmes: [] };
+  const brouillon = r.fiches.some((f) => f.type === 'brouillon');
+  return {
+    texte: etat.texte,
+    fiches: r.fiches,
+    proposition: r.proposition,
+    demandeId: r.demandeId,
+    confirmes: [],
+    reponses: brouillon ? [] : [...reponsesEnvoyees],
+  };
+}
+
+/** Réponses à envoyer avec une nouvelle réponse : les précédentes, puis la nouvelle. */
+export function reponsesAEnvoyer(etat: EtatAssistant, nouvelle: string): string[] {
+  return [...etat.reponses, nouvelle];
+}
+
+/** La consigne envoyée au serveur : une réponse par ligne, la plus ancienne d'abord. */
+export function consigneAvecReponses(reponses: readonly string[]): string {
+  return reponses.join('\n');
+}
+
+/** « Écarter », proposition refusée par le serveur : fiches, proposition et réponses oubliées, la discussion reste. */
+export function sansFiches(etat: EtatAssistant): EtatAssistant {
+  return { ...ETAT_VIDE, texte: etat.texte };
 }
 
 /** « Confirmer » sur un champ proposé : touché une fois il est confirmé, une seconde fois il ne l'est plus. */
@@ -80,5 +116,6 @@ export function lireEtat(brut: string | null): EtatAssistant {
     proposition: lue?.ok ? lue.proposition : null,
     demandeId,
     confirmes: Array.isArray(v.confirmes) ? v.confirmes.filter((c): c is string => typeof c === 'string') : [],
+    reponses: Array.isArray(v.reponses) ? v.reponses.filter((c): c is string => typeof c === 'string') : [],
   };
 }

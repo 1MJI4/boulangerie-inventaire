@@ -128,13 +128,19 @@ function libelleAffiche(cle: string, deps: DependancesHarnais): string {
 
 function ficheQuestion(q: QuestionProposee, deps: DependancesHarnais): Extract<FicheAssistant, { type: 'question' }> {
   if (q.genre === 'candidats') {
+    const libelles = q.candidats.map((cle) => libelleAffiche(cle, deps));
     return {
       type: 'question',
       sujet: 'produit',
       question: texteQuestion('produit', q.pour),
-      choix: q.candidats.map((cle) => {
-        const libelle = libelleAffiche(cle, deps);
-        return { libelle, consigne: `Pour « ${q.pour} », prendre le produit du tarif « ${libelle} » (${cle}).` };
+      choix: q.candidats.map((cle, i) => {
+        const libelle = libelles[i];
+        // Deux boutons au même libellé (« Croissant » en Viennoiserie et en Boulangerie) :
+        // le rayon du catalogue (une donnée, jamais tirée de la clé) les distingue.
+        const jumeau = libelles.some((l, j) => j !== i && l === libelle);
+        const rayon = jumeau ? produitDeLaLecture(deps.lecture, cle)?.rayon : undefined;
+        const bouton = rayon ? `${libelle} · ${rayon}` : libelle;
+        return { libelle: bouton, consigne: `Pour « ${q.pour} », prendre le produit du tarif « ${bouton} » (${cle}).` };
       }),
     };
   }

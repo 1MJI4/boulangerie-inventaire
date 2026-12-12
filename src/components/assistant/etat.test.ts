@@ -1,7 +1,16 @@
 // src/components/assistant/etat.test.ts — mémoire de session de l'écran Assistant.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ETAT_VIDE, apresReponse, basculerConfirmation, lireEtat, type EtatAssistant } from './etat.ts';
+import {
+  ETAT_VIDE,
+  apresReponse,
+  basculerConfirmation,
+  consigneAvecReponses,
+  lireEtat,
+  reponsesAEnvoyer,
+  sansFiches,
+  type EtatAssistant,
+} from './etat.ts';
 import type { FicheAssistant } from '../../assistant/harnais.ts';
 import { horsPortee, type PropositionBrouillon } from '../../domaine/assistant.ts';
 
@@ -20,7 +29,7 @@ const QUESTION: FicheAssistant = {
 const HORS_PORTEE: FicheAssistant = { type: 'hors_portee', motif: 'autre', ...horsPortee('autre') };
 
 test('apresReponse : remplace les fiches (jamais d’empilement) et vide les confirmations', () => {
-  const avant: EtatAssistant = { texte: 'bonjour', fiches: [QUESTION], proposition: null, demandeId: 3, confirmes: ['0.unite'] };
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [QUESTION], proposition: null, demandeId: 3, confirmes: ['0.unite'], reponses: [] };
   const apres = apresReponse(avant, { demandeId: 4, fiches: [HORS_PORTEE], proposition: PROPOSITION });
   assert.deepEqual(apres.fiches, [HORS_PORTEE]);
   assert.deepEqual(apres.confirmes, []);
@@ -44,7 +53,7 @@ test('lireEtat : illisible ou absent → ETAT_VIDE', () => {
 });
 
 test('lireEtat : relit ce qui a été écrit', () => {
-  const etat: EtatAssistant = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: ['0.unite'] };
+  const etat: EtatAssistant = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: ['0.unite'], reponses: ['R1', 'R2'] };
   assert.deepEqual(lireEtat(JSON.stringify(etat)), etat);
 });
 
@@ -62,4 +71,43 @@ test('lireEtat : demande illisible → fiches, proposition et confirmations oubl
     const brut: string = JSON.stringify({ texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId, confirmes: ['0.unite'] });
     assert.deepEqual(lireEtat(brut), { ...ETAT_VIDE, texte: 'x' }, String(demandeId));
   }
+});
+
+// ---------------------------------------------------------------------------
+// Réponses aux questions (essai réel du 12/12/2026 : la 1re question revenait)
+// ---------------------------------------------------------------------------
+
+const BROUILLON: FicheAssistant = {
+  type: 'brouillon',
+  fiche: {
+    client: null, telephone: null, dateRetrait: null, dateEnToutesLettres: null, dateDite: null, heureRetrait: null,
+    remarques: null, lignes: [], blocages: [], aCompleter: [],
+  },
+};
+const etatQuestion = (reponses: string[]): EtatAssistant => ({ ...ETAT_VIDE, texte: 'discussion', fiches: [QUESTION], demandeId: 2, reponses });
+
+test('consigneAvecReponses : une réponse par ligne, la plus ancienne d’abord', () => {
+  const reponses = reponsesAEnvoyer(etatQuestion(['Mini burgers : le produit A.']), 'Croissants : le produit B.');
+  assert.deepEqual(reponses, ['Mini burgers : le produit A.', 'Croissants : le produit B.']);
+  assert.equal(consigneAvecReponses(reponses), 'Mini burgers : le produit A.\nCroissants : le produit B.');
+  assert.equal(consigneAvecReponses(reponsesAEnvoyer(etatQuestion([]), 'Seule.')), 'Seule.');
+});
+
+test('réponses : gardées tant que l’assistant pose des questions', () => {
+  const apres = apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [QUESTION], proposition: null }, ['R1', 'R2']);
+  assert.deepEqual(apres.reponses, ['R1', 'R2']);
+});
+
+test('réponses : vidées par un « Envoyer » simple, par l’arrivée d’un brouillon, par « Écarter »', () => {
+  assert.deepEqual(apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [QUESTION], proposition: null }).reponses, []);
+  assert.deepEqual(apresReponse(etatQuestion(['R1']), { demandeId: 3, fiches: [BROUILLON], proposition: PROPOSITION }, ['R1', 'R2']).reponses, []);
+  const ecarte = sansFiches(etatQuestion(['R1']));
+  assert.deepEqual(ecarte, { ...ETAT_VIDE, texte: 'discussion' });
+});
+
+test('réponses : gardées à la sauvegarde et relues', () => {
+  const e = etatQuestion(['R1', 'R2']);
+  assert.deepEqual(lireEtat(JSON.stringify(e)).reponses, ['R1', 'R2']);
+  assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: [1, 'R2'] })).reponses, ['R2']);
+  assert.deepEqual(lireEtat(JSON.stringify({ ...e, reponses: undefined })).reponses, []);
 });

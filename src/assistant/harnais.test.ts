@@ -278,6 +278,27 @@ test('8. question « candidats » à trois clés : trois boutons aux libellés d
   assert.equal(new Set(f.choix.map((c) => c.libelle)).size, 3);
 });
 
+test('question « candidats » : deux produits au même libellé → le rayon du catalogue les distingue', async () => {
+  // Essai réel du 12/12/2026 : « Croissant » en Viennoiserie et un « Croissant » en Boulangerie
+  // (produit de la base). Le second est recopié ici dans la lecture, rayon compris.
+  const vien = CROISSANT;
+  const boul = { ...vien, cle: 'boulangerie/croissant', rayon: 'Boulangerie' };
+  const lectureJumeaux = { ...lecture, produits: [...lecture.produits, boul] };
+  const q = { genre: 'candidats', pour: 'croissants', candidats: [vien.cle, boul.cle, BAVAROIS[0].cle] };
+  const r = await traiterDemande(entree(), { ...deps([{ appels: [questionner(q)] }]), lecture: lectureJumeaux });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const f = seul(r.fiches, 'question');
+  const affiche = (p: { libelle: string; sousCategorie: string }) => [p.libelle, p.sousCategorie].filter((x) => x !== '').join(' ');
+  assert.equal(affiche(vien), affiche(boul), 'même libellé affiché (pré-requis)');
+  assert.equal(f.choix[0].libelle, `${affiche(vien)} · ${vien.rayon}`);
+  assert.equal(f.choix[1].libelle, `${affiche(boul)} · ${boul.rayon}`);
+  assert.notEqual(vien.rayon, boul.rayon);
+  // Un libellé sans jumeau reste tel quel.
+  assert.equal(f.choix[2].libelle, affiche(BAVAROIS[0]));
+  assert.equal(f.choix[0].consigne, `Pour « croissants », prendre le produit du tarif « ${f.choix[0].libelle} » (${vien.cle}).`);
+});
+
 test('question « autre » : la question est la nôtre, chaque choix devient un bouton', async () => {
   const q = { genre: 'autre', sujet: 'heure_retrait', objet: null, choix: ['10:00', '16:00'] };
   const r = await traiterDemande(entree(), deps([{ appels: [questionner(q)] }]));

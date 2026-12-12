@@ -32,6 +32,9 @@ import {
   ETAT_VIDE,
   SEUIL_COMPTEUR_TEXTE,
   apresReponse,
+  consigneAvecReponses,
+  reponsesAEnvoyer,
+  sansFiches,
   basculerConfirmation,
   lireEtat,
   type EtatAssistant,
@@ -124,10 +127,14 @@ export function EcranAssistant() {
   useEffect(() => () => capturesCourantes.current.forEach((c) => URL.revokeObjectURL(c.apercu)), []);
 
   const envoyer = useCallback(
-    async (consigne: string | null) => {
+    /** `reponse` : réponse à une question ou correction ; null pour un « Envoyer » simple. */
+    async (reponse: string | null) => {
       if (envoi) return;
       setRefusCapture(null);
       const texte = etat.texte;
+      // Toutes les réponses depuis le dernier « Envoyer » repartent ensemble (voir `etat.ts`).
+      const reponses = reponse === null ? [] : reponsesAEnvoyer(etat, reponse);
+      const consigne = reponse === null ? null : consigneAvecReponses(reponses);
       if (texte.trim() === '' && captures.length === 0 && consigne === null) {
         setRefus({ echec: signaler('ERR_CHAMP_OBLIGATOIRE', { champLibelle: 'discussion' }, { champ: 'texte' }) });
         return;
@@ -157,10 +164,10 @@ export function EcranAssistant() {
           }),
         );
         if (r.ok) {
-          setEtat((e) => apresReponse(e, r.donnees));
+          setEtat((e) => apresReponse(e, r.donnees, reponses));
         } else if (r.code === 'ERR_SAISIE_INVALIDE' && r.champ === 'precedente') {
           // Proposition gardée refusée : oubliée, la demande est à refaire depuis la discussion.
-          setEtat((e) => ({ ...e, fiches: [], proposition: null, demandeId: null, confirmes: [] }));
+          setEtat(sansFiches);
           setRefus({ echec: r, recommencer: true });
         } else {
           // Appareil plus reconnu comme manager : la disponibilité retenue est redemandée.
@@ -233,7 +240,7 @@ export function EcranAssistant() {
     oublierPreremplissage();
     if (etat.demandeId !== null) noterAbandon(etat.demandeId);
     setRefus(null);
-    setEtat((e) => ({ ...e, fiches: [], proposition: null, demandeId: null, confirmes: [] }));
+    setEtat(sansFiches);
   };
 
   const longueur = etat.texte.length;
@@ -351,7 +358,7 @@ export function EcranAssistant() {
                   question={f.question}
                   choix={f.choix}
                   occupe={envoi}
-                  onRepondre={(consigne) => void envoyer(consigne)}
+                  onRepondre={(reponse) => void envoyer(reponse)}
                 />
               ) : (
                 <FicheHorsPorteeVue key={`${etat.demandeId}-${i}`} information={f.information} chemin={f.chemin} />
