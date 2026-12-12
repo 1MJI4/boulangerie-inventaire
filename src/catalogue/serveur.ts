@@ -9,6 +9,7 @@
 //   listerPhotosModeles / categoriesPhotosModeles / getPhotoModele,
 //   creerPhotoModele / modifierPhotoModele / masquerPhotoModele /
 //   deplacerPhotoModele                 → galerie de photos (table PhotoModele)
+//   listerPrixDuTarif / changerPrixDuTarif → prix de tout produit (R81, effet demain)
 //
 // RÈGLE DU PROPRIÉTAIRE (15/10/2026) : le catalogue de COMMANDE (CSV +
 // affiches) et les produits d'INVENTAIRE sont deux mondes séparés. Ce module
@@ -43,6 +44,8 @@ import {
   type DepotProduitsAjoutes,
   type FicheBase,
   type GateauBase,
+  type LignePrixTarif,
+  type PrixChange,
   type ProduitAjouteVue,
   type ProduitsAjoutesBase,
   type VersionPrixBase,
@@ -411,14 +414,30 @@ const CHAMPS_FICHE_AJOUTEE = {
   categorie: true,
   sousCategorie: true,
   regimePrix: true,
+  unite: true,
   actif: true,
   ajoutePar: true,
-  prix: { select: { id: true, prixCentimes: true, basePrix: true, valideDu: true, valideAu: true, minimum: true }, orderBy: { valideDu: "asc" } },
+  prix: {
+    select: {
+      id: true,
+      prixCentimes: true,
+      basePrix: true,
+      valideDu: true,
+      valideAu: true,
+      minimum: true,
+      minimumParSymbole: true,
+      maximum: true,
+      tauxTvaEmporterPb: true,
+      tauxTvaSurPlacePb: true,
+      source: true,
+    },
+    orderBy: { valideDu: "asc" },
+  },
 } as const;
 
 type LigneFicheAjoutee = Omit<FicheBase, "cle" | "prix"> & {
   cleCatalogue: string;
-  prix: { id: number; prixCentimes: number; basePrix: "piece" | "personne"; valideDu: Date; valideAu: Date | null; minimum: number | null }[];
+  prix: (Omit<VersionPrixBase, "valideDu" | "valideAu"> & { valideDu: Date; valideAu: Date | null })[];
 };
 
 function ficheDepuisBase(l: LigneFicheAjoutee): FicheBase {
@@ -429,8 +448,23 @@ function ficheDepuisBase(l: LigneFicheAjoutee): FicheBase {
     valideDu: dateBaseVersIso(v.valideDu),
     valideAu: v.valideAu === null ? null : dateBaseVersIso(v.valideAu),
     minimum: v.minimum,
+    minimumParSymbole: v.minimumParSymbole,
+    maximum: v.maximum,
+    tauxTvaEmporterPb: v.tauxTvaEmporterPb,
+    tauxTvaSurPlacePb: v.tauxTvaSurPlacePb,
+    source: v.source,
   }));
-  return { cle: l.cleCatalogue, nom: l.nom, categorie: l.categorie, sousCategorie: l.sousCategorie, regimePrix: l.regimePrix, actif: l.actif, ajoutePar: l.ajoutePar, prix };
+  return {
+    cle: l.cleCatalogue,
+    nom: l.nom,
+    categorie: l.categorie,
+    sousCategorie: l.sousCategorie,
+    regimePrix: l.regimePrix,
+    unite: l.unite,
+    actif: l.actif,
+    ajoutePar: l.ajoutePar,
+    prix,
+  };
 }
 
 /**
@@ -566,7 +600,21 @@ export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transact
     async modifierVersionFuture(versionId, champs) {
       await client.prixProduit.update({ where: { id: versionId }, data: { prixCentimes: champs.prixCentimes, minimum: champs.minimum } });
     },
+    async reprendreVersionFuture(versionId, champs) {
+      // Version pas encore en vigueur : le déclencheur PrixProduit_controler l'autorise (et refuse une version commencée).
+      await client.prixProduit.update({
+        where: { id: versionId },
+        data: {
+          prixCentimes: champs.prixCentimes,
+          ...(champs.valideDu === null ? {} : { valideDu: dateIsoVersBase(champs.valideDu) }),
+          source: champs.source,
+          versionCode: champs.versionCode,
+          creePar: champs.creePar,
+        },
+      });
+    },
     async insererVersion(cle, v) {
+      // Seuils et TVA tels que reçus : recopiés de la version en cours (R81), NULL pour un produit ajouté.
       await client.prixProduit.create({
         data: {
           produit: { connect: { cleCatalogue: cle } },
@@ -575,10 +623,12 @@ export function depotProduitsAjoutesPrisma(client: ClientPrismaAjoutes, transact
           valideDu: dateIsoVersBase(v.valideDu),
           valideAu: null,
           minimum: v.minimum,
+          minimumParSymbole: v.minimumParSymbole,
+          maximum: v.maximum,
           versionCode: v.versionCode,
           source: v.source,
-          tauxTvaEmporterPb: null,
-          tauxTvaSurPlacePb: null,
+          tauxTvaEmporterPb: v.tauxTvaEmporterPb,
+          tauxTvaSurPlacePb: v.tauxTvaSurPlacePb,
           creePar: v.creePar,
         },
       });
@@ -624,7 +674,7 @@ async function avecProduitsAjoutes<T>(travail: (p: ProduitsAjoutesBase) => Promi
   return "ok" in p ? p : travail(p);
 }
 
-export type { ProduitAjouteVue };
+export type { LignePrixTarif, PrixChange, ProduitAjouteVue };
 
 /** Ajout d'un produit simple (régime A, à la pièce) par le manager. */
 export function ajouterProduitSimple(s: SaisieProduitSimple, par: string): Promise<Resultat<ProduitAjouteVue>> {
@@ -654,6 +704,23 @@ export function contexteAjout(): Promise<Resultat<ContexteAjout>> {
 /** Nouveau prix à partir de demain (produit ajouté seulement ; un produit importé change par l'import). */
 export function changerPrixAjoute(cleCatalogue: string, prixCentimes: number, par: string): Promise<Resultat<ProduitAjouteVue>> {
   return avecProduitsAjoutes((p) => p.changerPrixAjoute(cleCatalogue, prixCentimes, par));
+}
+
+/**
+ * R81 — écran « Prix du tarif » : produits actifs du catalogue de commande au tarif
+ * du jour (importés et ajoutés), chacun une fois, triés rayon puis nom. Sans cache.
+ */
+export function listerPrixDuTarif(): Promise<Resultat<LignePrixTarif[]>> {
+  return avecProduitsAjoutes((p) => p.listerPrixDuTarif());
+}
+
+/**
+ * R81 — nouveau prix de tout produit du catalogue de commande, effet DEMAIN (version
+ * en cours fermée aujourd'hui) ; seuils, base et TVA recopiés. Visible tout de suite
+ * par `getPrixServeur(cle, demain)` : le lecteur partagé ne garde aucune donnée.
+ */
+export function changerPrixDuTarif(cleCatalogue: string, prixCentimes: number, par: string): Promise<Resultat<PrixChange>> {
+  return avecProduitsAjoutes((p) => p.changerPrixDuTarif(cleCatalogue, prixCentimes, par));
 }
 
 /** Retirer (false) ou remettre (true) un produit ajouté. Rien n'est supprimé. */

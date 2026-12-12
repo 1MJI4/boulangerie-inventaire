@@ -38,6 +38,7 @@ import {
 } from "./lectureBase.ts";
 import { clientEcriturePrisma, connaitProduitCatalogue, sourcePrisma, SOURCE_SANS_CATALOGUE, type ClientPrismaAvecTransaction } from "./serveur.ts";
 import { veille } from "./normaliser.ts";
+import { lendemain } from "../domaine/changementPrix.ts";
 import type { Catalogue, DateISO, VersionTarif } from "./types.ts";
 
 const charge = chargerCatalogueDepuisDossier();
@@ -728,4 +729,41 @@ test("identifiants corrigés : panne pendant le renommage → rien n'est écrit"
   base.echouerA = base.ecritures + 5;
   await assert.rejects(ecrireCatalogueEnBase(base.client(), CAT, { aujourdhui: AUJOURDHUI }));
   assert.equal(JSON.stringify(base.produits), avant);
+});
+
+// ------------------------------------------------------------ R81 (12/12/2026) : version posée par le manager, sans code de version
+
+/** Écart d'essai entre l'ancien et le nouveau prix (le prix lui-même est relu dans le catalogue). */
+const HAUSSE_ESSAI_CENTIMES = 10;
+/** Jour du changement : après le dernier tarif comptoir des fichiers (version ouverte, valideAu NULL). */
+const JOUR_CHANGEMENT = "2026-12-12";
+
+test("R81 : produit importé dont la version de demain n'a pas de versionCode → aujourd'hui l'ancien prix, demain le nouveau, présent dans la liste de demain", async () => {
+  const base = await baseRemplie();
+  const demain = lendemain(JOUR_CHANGEMENT);
+  // Une version à la pièce en vigueur aujourd'hui, ouverte, d'un produit importé.
+  const enCours = base.prix.find(
+    (l) => l.basePrix === "piece" && l.valideAu === null && dateBaseVersIso(l.valideDu) <= JOUR_CHANGEMENT && base.produits.some((x) => x.id === l.produitId && x.ajoutePar === null),
+  );
+  assert.ok(enCours, "version en cours d'un produit importé");
+  const p = base.produits.find((x) => x.id === enCours.produitId)!;
+  const ancien = enCours.prixCentimes;
+  const nouveau = ancien + HAUSSE_ESSAI_CENTIMES;
+  // Ce qu'écrit changerPrixDuTarif : version en cours fermée aujourd'hui, nouvelle version demain sans code.
+  enCours.valideAu = new Date(`${JOUR_CHANGEMENT}T00:00:00.000Z`);
+  base.prix.push({ ...enCours, id: 999_999, prixCentimes: nouveau, valideDu: new Date(`${demain}T00:00:00.000Z`), valideAu: null, versionCode: null });
+
+  const lecteur = creerLecteurBase(base.source());
+  const auj = await lecteur.getPrix(p.cleCatalogue, JOUR_CHANGEMENT);
+  const dem = await lecteur.getPrix(p.cleCatalogue, demain);
+  assert.ok(auj.ok && dem.ok);
+  assert.equal(auj.donnees.prixCentimes, ancien);
+  assert.equal(dem.donnees.prixCentimes, nouveau);
+  assert.equal(dem.donnees.versionCode, "", "sans code de version : lu comme une chaîne vide, jamais un refus");
+  assert.equal(dem.donnees.prixProduitId, 999_999);
+  const liste = await lecteur.listerParCategorie(demain);
+  assert.ok(liste.ok);
+  const lignes = liste.donnees.flatMap((r) => r.produits).filter((x) => x.produit.id === p.cleCatalogue);
+  assert.equal(lignes.length, 1, "une seule fois dans la liste de demain");
+  assert.equal(lignes[0].prix.prixCentimes, nouveau);
 });
