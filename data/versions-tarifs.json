@@ -38,6 +38,12 @@
       "code": "tarif_2026-12-07",
       "fichier": "catalogue_prix_2026-12-07.csv",
       "valideDu": "2026-12-07"
+    },
+    {
+      "grille": "comptoir",
+      "code": "tarif_2026-12-12",
+      "fichier": "catalogue_prix_2026-12-12.csv",
+      "valideDu": "2026-12-12"
     }
   ]
 }

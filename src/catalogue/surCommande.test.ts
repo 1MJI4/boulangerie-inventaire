@@ -30,7 +30,8 @@ test("le dossier data/ se charge sans blocage (comptoir + sur commande)", () => 
   // · tarif_2026-11 (comptoir, 4 prix, en vigueur le 19/11/2026)
   // · tarif_2026-11-21 (comptoir, + Couque au chocolat double 1,90 €, en vigueur le 21/11/2026)
   // · tarif_2026-12-07 (comptoir, Bûchette et Petit Cœurs + trois Croûtes 10P, en vigueur le 07/12/2026).
-  assert.equal(cat.versions.length, 6);
+  // · tarif_2026-12-12 (comptoir, + Matadi chocolat individuel 4,80 €, en vigueur le 12/12/2026).
+  assert.equal(cat.versions.length, 7);
 });
 
 test("chaque produit sur commande porte un régime B ou C explicite", () => {

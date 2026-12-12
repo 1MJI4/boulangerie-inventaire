@@ -37,7 +37,7 @@ import {
   type TuileRaccourci,
 } from './modele.ts';
 
-const DATE = '2026-12-07';
+const DATE = '2026-12-12';
 const T = CORRESPONDANCES_COMPTOIR;
 const BAV = 'gateaux-sur-commande/bavarois';
 const api = creerApiCatalogue(chargerCatalogueDepuisDossier().catalogue);
@@ -374,6 +374,8 @@ test('bûches : deux bûchettes de goûts différents font deux lignes, comptée
 // --- Individuel sous la tuile d'un gâteau (propriétaire, 12/12/2026) ---
 
 const INDIVIDUELS: Readonly<Record<string, string>> = {
+  // Ajouté au tarif du 12/12/2026 (propriétaire : « 4,80 € comme les autres »).
+  'matadi-chocolat': 'individuelle/matadi-chocolat',
   'mousse-chocolat': 'individuelle/mousse-chocolat',
   'foret-noire': 'individuelle/foret-noire',
   'bavarois-framboise': 'individuelle/bavarois-framboise',
@@ -396,8 +398,8 @@ test('individuel : seuls les gâteaux qui ont vraiment un individuel au tarif po
     assert.equal(t.individuelle?.prix.prixCentimes, prix.donnees.prixCentimes);
     assert.equal((f.produit as unknown as { produit: string }).produit, t.raccourci.libelle);
   }
-  // Fraisier, Matadi chocolat… : pas d'individuel au tarif, donc pas de bouton.
-  for (const cle of ['fraisier', 'matadi-chocolat', 'bavarois-mangue', 'bavarois-fraise']) {
+  // Fraisier… : pas d'individuel au tarif, donc pas de bouton.
+  for (const cle of ['fraisier', 'bavarois-mangue', 'bavarois-fraise']) {
     assert.equal(tuiles.find((t) => t.raccourci.cle === cle)?.individuelle, null, cle);
   }
 });
