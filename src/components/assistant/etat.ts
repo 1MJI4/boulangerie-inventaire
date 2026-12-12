@@ -1,0 +1,81 @@
+// src/components/assistant/etat.ts
+//
+// Mémoire de l'écran « Assistant » (assistant du manager, 12/12/2026) : ce qui
+// survit à un aller-retour vers le formulaire, dans la mémoire de SESSION du
+// navigateur (`sessionStorage`) — jamais `localStorage`, jamais l'adresse. Les
+// captures d'écran n'y entrent pas : elles restent dans la mémoire de la page.
+// Propriétaire : `design-ux`. Fonctions pures, testées par `node --test`.
+//
+// La proposition gardée ici est renvoyée au serveur (`precedente`) pour une
+// correction par une phrase ; le serveur la relit et refuse une proposition
+// invalide. Une proposition illisible à la relecture est donc oubliée ici.
+
+import { lireProposition, type PropositionBrouillon } from '../../domaine/assistant.ts';
+import type { FicheAssistant } from '../../assistant/harnais.ts';
+
+/** Au-delà, la zone de texte montre son compteur (la limite est LIMITE_TEXTE_ASSISTANT). */
+export const SEUIL_COMPTEUR_TEXTE = 18_000;
+
+export const CLE_SESSION_ASSISTANT = 'boulangerie:assistant';
+export const CLE_PREREMPLISSAGE = 'boulangerie:assistant:preremplissage';
+
+export type EtatAssistant = {
+  texte: string;
+  fiches: FicheAssistant[];
+  proposition: PropositionBrouillon | null;
+  demandeId: number | null;
+  /** Champs « proposés » que le manager a confirmés : « 0.unite », « 2.postes », « 1.prix »… */
+  confirmes: string[];
+};
+
+export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, demandeId: null, confirmes: [] };
+
+/** Une nouvelle réponse REMPLACE les fiches (jamais d'empilement) et vide les confirmations. */
+export function apresReponse(
+  etat: EtatAssistant,
+  r: { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+): EtatAssistant {
+  return { texte: etat.texte, fiches: r.fiches, proposition: r.proposition, demandeId: r.demandeId, confirmes: [] };
+}
+
+/** « Confirmer » sur un champ proposé : touché une fois il est confirmé, une seconde fois il ne l'est plus. */
+export function basculerConfirmation(etat: EtatAssistant, cle: string): EtatAssistant {
+  const confirmes = etat.confirmes.includes(cle) ? etat.confirmes.filter((c) => c !== cle) : [...etat.confirmes, cle];
+  return { ...etat, confirmes };
+}
+
+type Objet = Record<string, unknown>;
+
+function estObjet(v: unknown): v is Objet {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Forme minimale d'une fiche (elle a été écrite par cet écran, à partir d'une réponse du serveur). */
+function estFiche(v: unknown): v is FicheAssistant {
+  if (!estObjet(v)) return false;
+  if (v.type === 'brouillon') return estObjet(v.fiche) && Array.isArray(v.fiche.lignes) && Array.isArray(v.fiche.aCompleter);
+  if (v.type === 'question') return typeof v.question === 'string' && Array.isArray(v.choix);
+  if (v.type === 'hors_portee') return estObjet(v.information) && typeof v.information.message === 'string';
+  return false;
+}
+
+/** Relit la mémoire de session ; illisible ou absente → ETAT_VIDE. */
+export function lireEtat(brut: string | null): EtatAssistant {
+  if (brut === null) return ETAT_VIDE;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    return ETAT_VIDE;
+  }
+  if (!estObjet(v)) return ETAT_VIDE;
+  const lue = v.proposition === null || v.proposition === undefined ? null : lireProposition(v.proposition);
+  const demandeId = typeof v.demandeId === 'number' && Number.isSafeInteger(v.demandeId) && v.demandeId > 0 ? v.demandeId : null;
+  return {
+    texte: typeof v.texte === 'string' ? v.texte : '',
+    fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche) : [],
+    proposition: lue?.ok ? lue.proposition : null,
+    demandeId,
+    confirmes: Array.isArray(v.confirmes) ? v.confirmes.filter((c): c is string => typeof c === 'string') : [],
+  };
+}

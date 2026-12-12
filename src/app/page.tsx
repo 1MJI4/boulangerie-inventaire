@@ -14,7 +14,8 @@ import { useEffect } from 'react';
 import { useProfil } from '@/components/ProfilAppareil';
 import { dateDuJour, formatDateLong } from '@/lib/dateProduction';
 import { useJourneeProduction } from '@/lib/useJourneeProduction';
-import { DEFINITIONS, LIBELLES_ECRANS } from '@/lib/profils';
+import { DEFINITIONS, LIBELLES_ECRANS, ecransVisibles } from '@/lib/profils';
+import { useAssistantDisponible } from '@/components/assistant/useAssistantDisponible';
 import { CarteCommandes } from '@/components/CarteCommandes';
 import { AccueilVendeur } from '@/components/AccueilVendeur';
 
@@ -41,6 +42,7 @@ const DESCRIPTIONS: Record<string, { description: string; moment?: string }> = {
   '/commandes/reglages': { description: 'Heures d’ouverture, tailles et goûts des gâteaux, photos modèles.' },
   '/inventaire': { description: 'Demandé, produit, restant et vendu sur une journée.' },
   '/dashboard': { description: 'Quoi produire : ce qui reste chaque soir, produit par produit.' },
+  '/assistant': { description: 'Coller une discussion du client : l’assistant prépare le brouillon.' },
 };
 
 /** Les quatre écrans qui forment le tour de la journée, dans l'ordre. */
@@ -94,6 +96,7 @@ export default function Accueil() {
   const [journee] = useJourneeProduction();
   const aujourdhui = dateDuJour();
   const routeur = useRouter();
+  const assistantDisponible = useAssistantDisponible();
   // Le manager n'a pas d'autre accueil que les commandes.
   const versAccueil = prete && profil === 'manager' ? DEFINITIONS.manager.accueil : null;
   useEffect(() => {
@@ -110,9 +113,11 @@ export default function Accueil() {
   if (profil === 'vendeur') {
     return <AccueilVendeur libelleProfil={definition.libelle} onChangerProfil={ouvrirSelecteur} />;
   }
-  const deroule = definition.ecrans.filter((e) => DEROULE.includes(e));
-  const consultation = definition.ecrans.filter((e) => !DEROULE.includes(e) && e !== '/commandes');
-  const voitLesCommandes = definition.ecrans.includes('/commandes');
+  // Sans assistant configuré sur le serveur, son entrée n'apparaît pas.
+  const ecrans = ecransVisibles(profil, assistantDisponible);
+  const deroule = ecrans.filter((e) => DEROULE.includes(e));
+  const consultation = ecrans.filter((e) => !DEROULE.includes(e) && e !== '/commandes');
+  const voitLesCommandes = ecrans.includes('/commandes');
 
   return (
     <div className="mx-auto max-w-3xl">

@@ -68,6 +68,9 @@ export const DEFINITIONS: Record<Profil, DefinitionProfil> = {
       '/saisie-vendeur',
       // Brouillons de commande WhatsApp (21/11/2026) : réservés au manager, sous « Plus ».
       '/brouillons',
+      // Assistant du manager (12/12/2026) : sous « Plus », retiré de la barre quand il
+      // n'est pas configuré sur le serveur (`ecransVisibles`).
+      '/assistant',
       '/inventaire',
       '/dashboard',
       '/saisie-production',
@@ -88,6 +91,7 @@ export const LIBELLES_ECRANS: Record<string, string> = {
   '/commandes/reglages': 'Réglages commandes',
   '/commandes/nouvelle': 'Nouvelle commande',
   '/brouillons': 'Brouillons',
+  '/assistant': 'Assistant',
   '/saisie-prevue': 'Prévisions',
   '/planification-demain': 'Fournil',
   '/saisie-production': 'Production',
@@ -100,6 +104,19 @@ export const LIBELLES_ECRANS: Record<string, string> = {
 
 export function estProfil(valeur: string | null | undefined): valeur is Profil {
   return !!valeur && (PROFILS as readonly string[]).includes(valeur);
+}
+
+/** Écran de l'assistant du manager (12/12/2026). */
+export const ECRAN_ASSISTANT = '/assistant';
+
+/**
+ * Les écrans du profil, sans l'assistant quand il n'est pas disponible (clé absente
+ * sur le serveur) : l'entrée n'apparaît pas. `ecranAutorise` ne change pas : la page
+ * ouverte quand même dit que l'assistant manque, avec la sortie vers le formulaire.
+ */
+export function ecransVisibles(profil: Profil, assistantDisponible: boolean): string[] {
+  const ecrans = DEFINITIONS[profil].ecrans;
+  return assistantDisponible ? [...ecrans] : ecrans.filter((e) => e !== ECRAN_ASSISTANT);
 }
 
 /** L'accueil reste ouvert à tous : c'est de là qu'on change de profil. */
