@@ -124,13 +124,17 @@ export function champsCorriges(initial: Preremplissage, final: Omit<Preremplissa
   if (t(initial.heureRetrait) !== t(final.heureRetrait)) s.add('heure');
   if (t(initial.remarques) !== t(final.remarques)) s.add('remarques');
 
-  const finales = final.lignes.filter((l) => l.supplementAuto !== true);
-  for (const a of initial.lignes) {
+  // Supplément posé d'office (d'un côté OU de l'autre, même clé) : écarté des DEUX côtés,
+  // sinon une ligne proposée que l'écran a ensuite marquée d'office compterait comme retirée.
+  const auto = new Set([...initial.lignes, ...final.lignes].filter((l) => l.supplementAuto === true).map((l) => l.cle));
+  const initiales = initial.lignes.filter((l) => !auto.has(l.cle));
+  const finales = final.lignes.filter((l) => !auto.has(l.cle));
+  for (const a of initiales) {
     const b = finales.find((l) => l.cle === a.cle);
     if (b) changementsDeLigne(a, b, s);
     else s.add('ligne_retiree');
   }
-  if (finales.some((b) => !initial.lignes.some((a) => a.cle === b.cle))) s.add('ligne_ajoutee');
+  if (finales.some((b) => !initiales.some((a) => a.cle === b.cle))) s.add('ligne_ajoutee');
 
   return CHAMPS_CORRIGEABLES.filter((c) => s.has(c));
 }

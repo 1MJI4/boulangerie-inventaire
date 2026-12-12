@@ -14,9 +14,10 @@
 import { succes, type Resultat } from '@/domaine/resultat';
 import { COTE_MAX_ENVOI, QUALITE_ENVOI, dimensionsReduites, refusFormatPhoto } from './photosGestion';
 
-type Decodee = { source: CanvasImageSource; largeur: number; hauteur: number; liberer: () => void };
+/** Image décodée, prête à dessiner (partagée avec les captures de l'assistant). */
+export type Decodee = { source: CanvasImageSource; largeur: number; hauteur: number; liberer: () => void };
 
-async function decoder(fichier: Blob): Promise<Decodee | null> {
+export async function decoder(fichier: Blob): Promise<Decodee | null> {
   if (typeof createImageBitmap === 'function') {
     try {
       const b = await createImageBitmap(fichier, { imageOrientation: 'from-image' });

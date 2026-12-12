@@ -41,6 +41,7 @@ import { reduireCapture, type CaptureReduite } from './reduireCapture';
 import { FicheBrouillonVue } from './FicheBrouillonVue';
 import { FicheQuestionVue } from './FicheQuestionVue';
 import { FicheHorsPorteeVue } from './FicheHorsPorteeVue';
+import { oublierDisponibilite } from './useAssistantDisponible';
 
 const FORMULAIRE = '/brouillons/nouveau';
 
@@ -54,6 +55,15 @@ type Refus = {
 
 function tropLongue(): Echec {
   return signaler('ERR_ASSISTANT_DEMANDE_TROP_LONGUE', { limiteTexte: LIMITE_TEXTE_ASSISTANT, limiteImages: LIMITE_IMAGES_ASSISTANT }, { champ: 'texte' });
+}
+
+/** Le préremplissage d'une fiche remplacée ou écartée (nom, téléphone du client) ne reste pas en mémoire. */
+function oublierPreremplissage() {
+  try {
+    window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+  } catch {
+    /* rien à oublier */
+  }
 }
 
 /** Suite d'une demande notée sans attendre : une panne ici ne gêne jamais l'écran. */
@@ -128,6 +138,8 @@ export function EcranAssistant() {
       }
       setRefus(null);
       setEnvoi(true);
+      // Les fiches vont être remplacées : leur préremplissage n'a plus lieu d'être.
+      oublierPreremplissage();
       try {
         const corps = {
           texte,
@@ -151,6 +163,8 @@ export function EcranAssistant() {
           setEtat((e) => ({ ...e, fiches: [], proposition: null, demandeId: null, confirmes: [] }));
           setRefus({ echec: r, recommencer: true });
         } else {
+          // Appareil plus reconnu comme manager : la disponibilité retenue est redemandée.
+          if (r.code === 'ERR_ASSISTANT_RESERVE_MANAGER') oublierDisponibilite();
           setRefus({ echec: r });
         }
       } catch {
@@ -201,17 +215,22 @@ export function EcranAssistant() {
     });
   };
 
-  const ouvrirBrouillon = (fiche: FicheBrouillon) => {
-    if (etat.demandeId === null) return;
+  /** Écrit le préremplissage puis ouvre le formulaire ; sinon le refus à montrer sous les boutons de la fiche. */
+  const ouvrirBrouillon = (fiche: FicheBrouillon): Echec | null => {
+    // Fiche sans sa demande, ou mémoire de session pleine ou refusée : plutôt qu'un
+    // formulaire vide, le refus et la sortie vers le formulaire habituel.
+    if (etat.demandeId === null) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
     try {
       window.sessionStorage.setItem(CLE_PREREMPLISSAGE, JSON.stringify(preremplir(etat.demandeId, fiche, etat.confirmes)));
     } catch {
-      /* mémoire de session indisponible : le formulaire s'ouvre vide */
+      return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
     }
     router.push(`${FORMULAIRE}?assistant=1`);
+    return null;
   };
 
   const ecarter = () => {
+    oublierPreremplissage();
     if (etat.demandeId !== null) noterAbandon(etat.demandeId);
     setRefus(null);
     setEtat((e) => ({ ...e, fiches: [], proposition: null, demandeId: null, confirmes: [] }));

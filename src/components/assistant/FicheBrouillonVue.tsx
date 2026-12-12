@@ -12,11 +12,12 @@
 // Propriétaire : `design-ux`.
 
 import { useState } from 'react';
-import { Alerte, Bouton, Carte, Puce } from '@/components/ui';
+import { Alerte, Bouton, Carte, LienBouton, Puce } from '@/components/ui';
 import { formaterEuros } from '@/domaine/argent';
 import { formaterHeure, lireHeure } from '@/domaine/reglement';
 import { motDuChoix } from '@/domaine/gouts';
 import type { FicheBrouillon, LigneFiche, OrigineChamp } from '@/domaine/assistant';
+import type { Echec } from '@/domaine/resultat';
 import { GOUTS_SUR_COMMANDE } from '@/catalogue/goutsSurCommande';
 import { CHOIX_POSTE_LIBRE } from '@/catalogue/postesProduction';
 import { cleConfirmation } from './preremplissage';
@@ -167,11 +168,13 @@ export function FicheBrouillonVue({
   confirmes: readonly string[];
   occupe: boolean;
   onConfirmer: (cle: string) => void;
-  onOuvrir: () => void;
+  /** Ouvre le formulaire prérempli ; rend le refus à montrer s'il ne peut pas l'être. */
+  onOuvrir: () => Echec | null;
   onCorriger: (phrase: string) => void;
   onEcarter: () => void;
 }) {
   const [correction, setCorrection] = useState(false);
+  const [refusOuverture, setRefusOuverture] = useState<Echec | null>(null);
   return (
     <Carte className="p-4 sm:p-5">
       <h2 className="text-lg font-semibold text-ink">Brouillon — à confirmer</h2>
@@ -205,7 +208,7 @@ export function FicheBrouillonVue({
       ) : null}
 
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Bouton variante="principal" onClick={onOuvrir} disabled={occupe} className="w-full sm:w-auto">
+        <Bouton variante="principal" onClick={() => setRefusOuverture(onOuvrir())} disabled={occupe} className="w-full sm:w-auto">
           Ouvrir le brouillon
         </Bouton>
         <Bouton
@@ -221,6 +224,14 @@ export function FicheBrouillonVue({
           Écarter
         </Bouton>
       </div>
+      {refusOuverture ? (
+        <div className="mt-3 space-y-2">
+          <Alerte>{refusOuverture.message}</Alerte>
+          <LienBouton href="/brouillons/nouveau" variante="principal" className="w-full sm:w-auto">
+            Ouvrir le formulaire
+          </LienBouton>
+        </div>
+      ) : null}
       {correction ? (
         <ChampPhrase libelle="Ce qu’il faut changer" bouton="Envoyer la correction" occupe={occupe} focusAuDebut onEnvoyer={onCorriger} />
       ) : null}

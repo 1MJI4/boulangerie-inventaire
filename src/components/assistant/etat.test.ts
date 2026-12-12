@@ -49,10 +49,17 @@ test('lireEtat : relit ce qui a été écrit', () => {
 });
 
 test('lireEtat : proposition invalide → oubliée (jamais renvoyée au serveur), fiche inconnue → écartée', () => {
-  const brut = JSON.stringify({ texte: 'x', fiches: [{ type: 'autre' }], proposition: { client: 'X' }, demandeId: -1, confirmes: [1, 'a'] });
+  const brut = JSON.stringify({ texte: 'x', fiches: [{ type: 'autre' }, QUESTION], proposition: { client: 'X' }, demandeId: 7, confirmes: [1, 'a'] });
   const lu = lireEtat(brut);
   assert.equal(lu.proposition, null);
-  assert.deepEqual(lu.fiches, []);
-  assert.equal(lu.demandeId, null);
+  assert.deepEqual(lu.fiches, [QUESTION]);
+  assert.equal(lu.demandeId, 7);
   assert.deepEqual(lu.confirmes, ['a']);
+});
+
+test('lireEtat : demande illisible → fiches, proposition et confirmations oubliées, la discussion reste', () => {
+  for (const demandeId of [-1, 0, 1.5, 'x', null]) {
+    const brut: string = JSON.stringify({ texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId, confirmes: ['0.unite'] });
+    assert.deepEqual(lireEtat(brut), { ...ETAT_VIDE, texte: 'x' }, String(demandeId));
+  }
 });

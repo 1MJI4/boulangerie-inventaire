@@ -11,6 +11,7 @@
 
 import { succes, type Resultat } from '@/domaine/resultat';
 import { dimensionsReduites } from '@/components/commande/photosGestion';
+import { decoder, type Decodee } from '@/components/commande/reduirePhoto';
 import { ESSAIS_REDUCTION, TYPE_IMAGE_REDUITE, imageAssezLegere, refusImageIllisible, refusImageTropLourde } from './images';
 
 export type CaptureReduite = {
@@ -19,30 +20,6 @@ export type CaptureReduite = {
   /** Adresse locale de la vignette (à libérer par `URL.revokeObjectURL`). */
   apercu: string;
 };
-
-type Decodee = { source: CanvasImageSource; largeur: number; hauteur: number; liberer: () => void };
-
-async function decoder(fichier: Blob): Promise<Decodee | null> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const b = await createImageBitmap(fichier, { imageOrientation: 'from-image' });
-      return { source: b, largeur: b.width, hauteur: b.height, liberer: () => b.close() };
-    } catch {
-      /* navigateur plus ancien : passage par une balise image */
-    }
-  }
-  const adresse = URL.createObjectURL(fichier);
-  try {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = adresse;
-    await img.decode();
-    return { source: img, largeur: img.naturalWidth, hauteur: img.naturalHeight, liberer: () => URL.revokeObjectURL(adresse) };
-  } catch {
-    URL.revokeObjectURL(adresse);
-    return null;
-  }
-}
 
 function dessiner(image: Decodee, cote: number, qualite: number): Promise<Blob | null> {
   const d = dimensionsReduites(image.largeur, image.hauteur, cote);

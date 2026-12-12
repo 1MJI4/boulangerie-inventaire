@@ -71,6 +71,9 @@ export function lireEtat(brut: string | null): EtatAssistant {
   if (!estObjet(v)) return ETAT_VIDE;
   const lue = v.proposition === null || v.proposition === undefined ? null : lireProposition(v.proposition);
   const demandeId = typeof v.demandeId === 'number' && Number.isSafeInteger(v.demandeId) && v.demandeId > 0 ? v.demandeId : null;
+  // Fiches sans leur demande : « Ouvrir le brouillon » ne pourrait rien faire. Elles
+  // sont oubliées (la discussion reste, à renvoyer d'un toucher).
+  if (demandeId === null) return { ...ETAT_VIDE, texte: typeof v.texte === 'string' ? v.texte : '' };
   return {
     texte: typeof v.texte === 'string' ? v.texte : '',
     fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche) : [],

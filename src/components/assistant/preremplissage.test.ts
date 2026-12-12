@@ -159,6 +159,15 @@ test('champsCorriges : ligne ajoutée → [ligne_ajoutee] ; ligne retirée → [
   assert.deepEqual(champsCorriges(i, { ...sansId(i), lignes: [i.lignes[0]] }), ['ligne_retiree']);
 });
 
+test('champsCorriges : supplément proposé puis marqué « d’office » par l’écran → rien de retiré', () => {
+  const i = initial();
+  const lignes = [i.lignes[0], { ...i.lignes[1], supplementAuto: true }];
+  assert.deepEqual(champsCorriges(i, { ...sansId(i), lignes }), []);
+  // Supplément ajouté d'office par l'écran (nouvelle clé) : pas une ligne ajoutée non plus.
+  const ajoute = { ...i.lignes[0], cle: 'auto', supplementAuto: true };
+  assert.deepEqual(champsCorriges(i, { ...sansId(i), lignes: [...i.lignes, ajoute] }), []);
+});
+
 test('champsCorriges : quantité et goût changés → [quantite, gout]', () => {
   const i = initial();
   const lignes = [{ ...i.lignes[0], gouts: ['Chocolat'], quantite: 25 }, i.lignes[1]];
