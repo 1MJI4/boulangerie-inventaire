@@ -1,0 +1,127 @@
+// src/app/api/assistant/route.ts
+//
+// Assistant du manager (12/12/2026, conception docs/superpowers/specs/
+// 2026-12-11-assistant-manager-design.md §7.5 et §8.1). L'IA n'a AUCUN droit
+// d'écriture : cette route rend des fiches ; l'enregistrement d'un brouillon
+// passe toujours par le formulaire et POST /api/brouillons, inchangés.
+// Propriétaires : `securite` (droits), `base-donnees` (table DemandeAssistant).
+// Droits : src/lib/auth/matrice.ts.
+//
+// GET   : { disponible } — l'assistant est-il configuré sur ce serveur. Rien d'autre.
+// POST  : une demande. Jeton `manager` exigé (`appareilManagerActif`) : une
+//         élévation gérant de 30 min ne suffit pas. Puis configuration, corps,
+//         plafond du jour, harnais, enregistrement (échecs compris), purge.
+//         200 { ok, demandeId, fiches, proposition } ; échec du harnais : 503
+//         ERR_ASSISTANT_INDISPONIBLE avec demandeId. Toute exception : 503
+//         ERR_ASSISTANT_INDISPONIBLE, jamais une trace.
+// PATCH : la suite donnée à une demande (issue, champs corrigés) → { ok: true }.
+//
+// Aucune donnée client (texte collé, images, nom, téléphone…) n'est journalisée
+// ni enregistrée : seul le résumé de `resumerBrouillon` va en base.
+
+import { NextResponse } from 'next/server';
+import { PLAFOND_DEMANDES_PAR_JOUR } from '@/domaine/assistant';
+import { signaler } from '@/domaine/messages';
+import type { Echec } from '@/domaine/resultat';
+import { traiterDemande } from '@/assistant/harnais';
+import { creerFournisseur } from '@/assistant/fournisseurs';
+import { appareilManagerActif, exigerRole, reponseEchec } from '@/lib/auth/garde';
+import { statutHttp } from '@/lib/erreurBase';
+import {
+  configurationAssistant,
+  demandesDuJour,
+  dependancesServeur,
+  enregistrerDemande,
+  journaliserEchec,
+  journaliserException,
+  noterIssue,
+  observerFournisseur,
+  purgerAnciennesDemandes,
+} from '@/lib/serveur/assistant';
+import { lireCorpsDemande, lireCorpsIssue } from './corps';
+
+const SANS_CACHE = { 'Cache-Control': 'no-store' };
+
+function refus(echec: Echec, enPlus: Record<string, unknown> = {}): Response {
+  return reponseEchec(echec, statutHttp(echec), enPlus);
+}
+
+function indisponible(enPlus: Record<string, unknown> = {}): Response {
+  return refus(signaler('ERR_ASSISTANT_INDISPONIBLE', {}), enPlus);
+}
+
+/** Corps JSON, ou undefined s'il est illisible (refusé ensuite par `corps.ts`). */
+async function lireJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    return undefined;
+  }
+}
+
+export async function GET(request: Request) {
+  const garde = exigerRole(request, 'tablette', 'voir si l’assistant est disponible');
+  if (!garde.ok) return garde.reponse;
+  return NextResponse.json({ disponible: configurationAssistant() !== null }, { headers: SANS_CACHE });
+}
+
+export async function POST(request: Request) {
+  const garde = exigerRole(request, 'tablette', 'demander à l’assistant');
+  if (!garde.ok) return garde.reponse;
+  const route = 'POST /api/assistant';
+  if (!appareilManagerActif(request, garde.tablette)) return refus(signaler('ERR_ASSISTANT_RESERVE_MANAGER', {}));
+  const config = configurationAssistant();
+  if (config === null) return indisponible();
+  const appareil = garde.acces.appareil;
+
+  try {
+    const corps = lireCorpsDemande(await lireJson(request));
+    if (!corps.ok) return refus(corps);
+
+    const maintenant = new Date();
+    if ((await demandesDuJour(appareil, maintenant)) >= PLAFOND_DEMANDES_PAR_JOUR) {
+      return refus(signaler('ERR_ASSISTANT_PLAFOND', { plafond: PLAFOND_DEMANDES_PAR_JOUR }));
+    }
+
+    const deps = await dependancesServeur(maintenant, route);
+    const { fournisseur, observation } = observerFournisseur(creerFournisseur(config));
+    const { demandePrecedente, ...entree } = corps.donnees;
+    const reponse = await traiterDemande(entree, { ...deps, fournisseur });
+    const demandeId = await enregistrerDemande({ appareil, reponse, config, remplace: demandePrecedente });
+
+    // Ménage des demandes de plus de 6 mois : sans attendre, erreurs avalées et notées.
+    purgerAnciennesDemandes(maintenant).catch((e: unknown) => journaliserException(`${route} (purge)`, appareil, e));
+
+    if (!reponse.ok) {
+      journaliserEchec({ route, appareil, config, tours: reponse.tours, observation: observation() });
+      return refus(reponse.echec, { demandeId });
+    }
+    return NextResponse.json(
+      { ok: true, demandeId, fiches: reponse.fiches, proposition: reponse.proposition },
+      { headers: SANS_CACHE },
+    );
+  } catch (e) {
+    journaliserException(route, appareil, e);
+    return indisponible();
+  }
+}
+
+export async function PATCH(request: Request) {
+  const garde = exigerRole(request, 'tablette', 'noter la suite d’une demande');
+  if (!garde.ok) return garde.reponse;
+  const route = 'PATCH /api/assistant';
+  if (!appareilManagerActif(request, garde.tablette)) return refus(signaler('ERR_ASSISTANT_RESERVE_MANAGER', {}));
+
+  try {
+    const corps = lireCorpsIssue(await lireJson(request));
+    if (!corps.ok) return refus(corps);
+    // Rien changé (autre appareil, issue déjà notée) : l'écran n'a pas à le savoir.
+    await noterIssue(garde.acces.appareil, corps.donnees);
+    return NextResponse.json({ ok: true }, { headers: SANS_CACHE });
+  } catch (e) {
+    journaliserException(route, garde.acces.appareil, e);
+    return indisponible();
+  }
+}
+
+export const dynamic = 'force-dynamic';

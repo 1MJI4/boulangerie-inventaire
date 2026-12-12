@@ -149,6 +149,13 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     POST: { role: 'tablette', action: 'créer un brouillon de commande' },
     PATCH: { role: 'tablette', action: 'modifier un brouillon de commande' },
   },
+  // Assistant du manager (12/12/2026) : le jeton manager est exigé dans la route
+  // (`appareilManagerActif`) : une élévation gérant de 30 min ne suffit pas.
+  'src/app/api/assistant/route.ts': {
+    GET: { role: 'tablette', action: 'voir si l’assistant est disponible' },
+    POST: { role: 'tablette', action: 'demander à l’assistant' },
+    PATCH: { role: 'tablette', action: 'noter la suite d’une demande' },
+  },
   // Photos des clients (29/11/2026). La tablette ouvre le dépôt et lit les photos ;
   // le client, lui, n'a pas de session : il passe par la route à jeton ci-dessous.
   'src/app/api/photos-client/route.ts': {
