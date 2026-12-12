@@ -388,6 +388,7 @@ export type ParametresMessages = {
   INFO_ESPACES_LIBELLE: ParametresImport;
   INFO_RESTE_ARCHIVE: ParametresImport;
   INFO_GERE_DANS_REGLAGES: ParametresImport;
+  INFO_PRIX_MANAGER_GARDE: ParametresImport;
   INFO_AFFICHE_EXCEL_COHERENTS: ParametresImport;
   INFO_HYPOTHESE: ParametresImport;
 };
@@ -1466,6 +1467,9 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     'Produit au tarif mais désactivé : il reste désactivé', 'Réactivez-le si le manager le demande.'),
   INFO_GERE_DANS_REGLAGES: rapport('information', 'produit ajouté dans les réglages, décrit aussi dans un fichier : la ligne du fichier est ignorée.',
     'Produit géré dans les réglages : la ligne du fichier est ignorée', 'Modifiez-le depuis les réglages, ou retirez-le du fichier.'),
+  INFO_PRIX_MANAGER_GARDE: rapport('information', 'prix changé par le manager dans l\'application, différent de celui du fichier : le prix du manager est gardé.',
+    'prix changé par le manager dans l\'application : il est gardé, le prix du fichier est ignoré',
+    'Pour revenir au prix du fichier, changez-le dans Réglages → Produits.'),
   INFO_AFFICHE_EXCEL_COHERENTS: rapport('information', 'affiche et tarif comptoir concordent.',
     'L’affiche et le tarif comptoir concordent', 'Aucune action nécessaire.'),
   INFO_HYPOTHESE: rapport('information', 'hypothèse à valider avec le gérant (règle de doute).',

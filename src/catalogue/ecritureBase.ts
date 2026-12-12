@@ -33,6 +33,8 @@
 import { CLES_REMPLACEES } from "./clesRemplacees.ts";
 import { dateEnTexte, veille } from "./normaliser.ts";
 import { dateBaseVersIso, dateIsoVersBase, type ProduitAvecPrixBase } from "./lectureBase.ts";
+import { formaterEuros } from "../domaine/argent.ts";
+import { SOURCE_PRIX_REGLAGES } from "./produitsAjoutesBase.ts";
 import { entreeRapport, type CodeRapport } from "./rapport.ts";
 import type { BasePrix, Catalogue, DateISO, RegimePrix, Signalement, Unite } from "./types.ts";
 
@@ -252,6 +254,25 @@ export function planifierEcriture(
     if (Object.keys(champs).length > 0) modifications.push({ type: "modifierProduit", idBase: e.id, cle: a.cle, champs });
 
     // --- Versions de prix
+    // Prix tenu par le manager (R81, décision du propriétaire 11/12/2026) : le manager gagne.
+    // Au moins une version posée dans les réglages → toute la partie prix est sautée.
+    // HYPOTHÈSE À VALIDER : une fois changé par le manager, le prix d'un produit ne suit plus jamais les fichiers (question à ajouter en Tâche 6).
+    if (e.prix.some((ve) => ve.source === SOURCE_PRIX_REGLAGES)) {
+      const dernierBase = plusRecent(e.prix.map((ve) => ({ du: dateBaseVersIso(ve.valideDu), prix: ve.prixCentimes })));
+      const dernierFichier = plusRecent(a.prix.map((va) => ({ du: va.valideDu, prix: va.prixCentimes })));
+      if (dernierBase && dernierFichier && dernierBase.prix !== dernierFichier.prix) {
+        signalements.push(
+          surProduit(
+            "INFO_PRIX_MANAGER_GARDE",
+            a.nom,
+            a.cle,
+            `prix du manager ${formaterEuros(dernierBase.prix)} gardé, prix du fichier ${formaterEuros(dernierFichier.prix)} ignoré`,
+          ),
+        );
+      }
+      if (signalements.length + modifications.length + fermetures.length + insertions.length === nbAvant) produitsInchanges++;
+      continue;
+    }
     for (const ve of e.prix) {
       const du = dateBaseVersIso(ve.valideDu);
       const au = ve.valideAu === null ? null : dateBaseVersIso(ve.valideAu);
@@ -313,6 +334,13 @@ export function planifierEcriture(
       versionsInserees: ok ? insertions.length : 0,
     },
   };
+}
+
+/** Version au `du` le plus récent (dates ISO : l'ordre du texte est l'ordre des jours). */
+function plusRecent(liste: readonly { du: DateISO; prix: number }[]): { du: DateISO; prix: number } | undefined {
+  let r: { du: DateISO; prix: number } | undefined;
+  for (const x of liste) if (!r || x.du > r.du) r = x;
+  return r;
 }
 
 /** Lendemain calendaire (date d'effet d'une version dont la précédente ferme à `veilleEffet`). */

@@ -101,6 +101,7 @@ const CHAMPS_PRIX = {
   minimumParSymbole: true,
   maximum: true,
   versionCode: true,
+  source: true, // « reglages » = prix posé par le manager : l'import le garde (R81)
 } as const;
 
 function couvrant(date: Date) {

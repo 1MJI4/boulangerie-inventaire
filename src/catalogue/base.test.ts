@@ -22,6 +22,7 @@ import {
   ecrireCatalogueEnBase,
   planifierEcriture,
   type ClientEcritureCatalogue,
+  type ProduitAttendu,
   type DepotEcritureCatalogue,
 } from "./ecritureBase.ts";
 import { verifierCibleEcriture, verifierCibleMiseAJourProduction, verifierCiblePremierImportProduction } from "./gardeEcriture.ts";
@@ -38,6 +39,8 @@ import {
 } from "./lectureBase.ts";
 import { clientEcriturePrisma, connaitProduitCatalogue, sourcePrisma, SOURCE_SANS_CATALOGUE, type ClientPrismaAvecTransaction } from "./serveur.ts";
 import { veille } from "./normaliser.ts";
+import { formaterEuros } from "../domaine/argent.ts";
+import { SOURCE_PRIX_REGLAGES } from "./produitsAjoutesBase.ts";
 import { lendemain } from "../domaine/changementPrix.ts";
 import type { Catalogue, DateISO, VersionTarif } from "./types.ts";
 
@@ -561,6 +564,122 @@ test("lecture : ligne retirée sans la propriété ajoutePar → retire false (s
   assert.equal(produitDepuisBase(ligne, null).retire, false);
   assert.equal(produitDepuisBase(sansAjoutePar(ligne), null).retire, false);
   assert.equal(produitDepuisBase({ ...ligne, ajoutePar: "Gérant test" }, null).retire, true);
+});
+
+// ------------------------------------------------------------ Prix tenu par le manager (R81)
+
+/** Deux produits importés du comptoir, réduits à leur première version (en vigueur, sans fin), prix différents. */
+function deuxProduitsUneVersion(): [ProduitAttendu, ProduitAttendu] {
+  const { produits } = attenduDepuisCatalogue(CAT);
+  const candidats = produits
+    .filter((p) => p.actif && p.unite === "piece" && p.regimePrix === "A" && p.prix.length > 0 && p.prix[0].valideDu < AUJOURDHUI)
+    .map((p): ProduitAttendu => ({ ...p, prix: [{ ...p.prix[0], valideAu: null }] }));
+  const premier = candidats[0];
+  const second = candidats.find((p) => p.prix[0].prixCentimes !== premier.prix[0].prixCentimes)!;
+  return [premier, second];
+}
+
+let sequence = 5000;
+function ligneBase(produitId: number, x: Omit<Partial<LignePrixBase>, "valideDu" | "valideAu"> & { valideDu: DateISO; valideAu?: DateISO | null }): LignePrixBase {
+  const { valideDu, valideAu, ...reste } = x;
+  return {
+    id: ++sequence, produitId, prixCentimes: 0, basePrix: "piece", valideDu: new Date(`${valideDu}T00:00:00.000Z`),
+    valideAu: valideAu ? new Date(`${valideAu}T00:00:00.000Z`) : null,
+    tauxTvaEmporterPb: null, tauxTvaSurPlacePb: null, minimum: null, minimumParSymbole: null, maximum: null, versionCode: null, ...reste,
+  };
+}
+
+/** Produit importé tel que la base le porte : la version du fichier, puis (si `prixManager`) celle du manager. */
+function existantDuFichier(a: ProduitAttendu, id: number, prixManager: number | null): ProduitAvecPrixBase {
+  const v = a.prix[0];
+  const duFichier = ligneBase(id, {
+    valideDu: v.valideDu, valideAu: prixManager === null ? null : veille(AUJOURDHUI), prixCentimes: v.prixCentimes, basePrix: v.basePrix,
+    minimum: v.minimum, minimumParSymbole: v.minimumParSymbole, maximum: v.maximum, versionCode: v.versionCode, source: v.source,
+  });
+  const prix = [duFichier];
+  if (prixManager !== null) prix.push(ligneBase(id, { valideDu: AUJOURDHUI, prixCentimes: prixManager, basePrix: v.basePrix, versionCode: null, source: SOURCE_PRIX_REGLAGES }));
+  return {
+    id, cleCatalogue: a.cle, nom: a.nom, categorie: a.categorie, sousCategorie: a.sousCategorie, unite: a.unite, regimePrix: a.regimePrix,
+    estFavori: a.estFavori, etages: a.etages, actif: true, ajoutePar: null, prix,
+  };
+}
+
+/** Le fichier décrit en plus un nouveau tarif au 1er du mois suivant. */
+function avecNouveauTarif(a: ProduitAttendu, nouveauPrix: number): ProduitAttendu {
+  const v = a.prix[0];
+  return {
+    ...a,
+    prix: [{ ...v, valideAu: "2026-10-31" }, { ...v, valideDu: "2026-11-01", valideAu: null, prixCentimes: nouveauPrix, versionCode: "tarif_essai_manager" }],
+  };
+}
+
+test("prix du manager gardé : fichiers inchangés → plan sans opération, un INFO_PRIX_MANAGER_GARDE avec les deux prix", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const plan = planifierEcriture([a], [existantDuFichier(a, 700, autre.prix[0].prixCentimes)], AUJOURDHUI);
+  assert.ok(plan.ok, JSON.stringify(plan.signalements));
+  assert.equal(plan.operations.length, 0);
+  const infos = plan.signalements.filter((s) => s.code === "INFO_PRIX_MANAGER_GARDE");
+  assert.equal(infos.length, 1);
+  assert.equal(infos[0].niveau, "information");
+  assert.equal(infos[0].produitId, a.cle);
+  assert.ok(infos[0].message.includes(`${formaterEuros(autre.prix[0].prixCentimes)} gardé`), infos[0].message);
+  assert.ok(infos[0].message.includes(`${formaterEuros(a.prix[0].prixCentimes)} ignoré`), infos[0].message);
+  assert.ok(infos[0].message.includes("Réglages → Produits"));
+  assert.equal(plan.resume.produitsInchanges, 0);
+});
+
+test("prix du manager gardé : nouveau tarif dans les fichiers → l'autre produit est fermé et inséré, celui du manager n'a aucune opération de prix", () => {
+  const [m, n] = deuxProduitsUneVersion();
+  const nouveau = m.prix[0].prixCentimes;
+  const plan = planifierEcriture(
+    [avecNouveauTarif(m, nouveau), avecNouveauTarif(n, nouveau)],
+    [existantDuFichier(m, 701, n.prix[0].prixCentimes), existantDuFichier(n, 702, null)],
+    AUJOURDHUI,
+  );
+  assert.ok(plan.ok, JSON.stringify(plan.signalements.filter((s) => s.niveau === "bloquant")));
+  const duN = plan.operations.filter((o) => "cle" in o && o.cle === n.cle).map((o) => o.type);
+  assert.deepEqual(duN, ["fermerVersion", "insererVersion"]);
+  assert.ok(!plan.operations.some((o) => "cle" in o && o.cle === m.cle));
+  assert.equal(plan.resume.versionsFermees, 1);
+  assert.equal(plan.resume.versionsInserees, 1);
+});
+
+test("prix du manager gardé : le fichier renomme le produit → fiche modifiée, prix non touchés", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const plan = planifierEcriture([{ ...a, nom: `${a.nom} (nouveau nom)` }], [existantDuFichier(a, 703, autre.prix[0].prixCentimes)], AUJOURDHUI);
+  assert.ok(plan.ok);
+  const modifs = plan.operations.filter((o) => o.type === "modifierProduit");
+  assert.equal(modifs.length, 1);
+  assert.equal(plan.operations.length, 1);
+  assert.ok(plan.signalements.some((s) => s.code === "INFO_PRIX_MANAGER_GARDE"));
+});
+
+test("prix du manager gardé : prix du fichier identique → aucun signalement, compté inchangé", () => {
+  const [a] = deuxProduitsUneVersion();
+  const plan = planifierEcriture([a], [existantDuFichier(a, 704, a.prix[0].prixCentimes)], AUJOURDHUI);
+  assert.ok(plan.ok);
+  assert.equal(plan.operations.length, 0);
+  assert.equal(plan.signalements.length, 0);
+  assert.equal(plan.resume.produitsInchanges, 1);
+});
+
+test("version inconnue en base SANS version du manager : ERR_VERSION_INCONNUE_EN_BASE comme avant", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = existantDuFichier(a, 705, null);
+  existant.prix.push(ligneBase(705, { valideDu: "2026-01-01", valideAu: "2026-01-31", prixCentimes: autre.prix[0].prixCentimes, source: "tarif_ancien" }));
+  const plan = planifierEcriture([a], [existant], AUJOURDHUI);
+  assert.equal(plan.ok, false);
+  assert.ok(plan.signalements.some((s) => s.code === "ERR_VERSION_INCONNUE_EN_BASE"));
+  assert.ok(!plan.signalements.some((s) => s.code === "INFO_PRIX_MANAGER_GARDE"));
+});
+
+test("produit ajouté (R77) avec une version du manager : toujours INFO_GERE_DANS_REGLAGES, jamais INFO_PRIX_MANAGER_GARDE", () => {
+  const [a, autre] = deuxProduitsUneVersion();
+  const existant = { ...existantDuFichier(a, 706, autre.prix[0].prixCentimes), ajoutePar: "Gérant test" };
+  const plan = planifierEcriture([a], [existant], AUJOURDHUI);
+  assert.ok(plan.signalements.some((s) => s.code === "INFO_GERE_DANS_REGLAGES"));
+  assert.ok(!plan.signalements.some((s) => s.code === "INFO_PRIX_MANAGER_GARDE"));
+  assert.equal(plan.operations.length, 0);
 });
 
 // ------------------------------------------------------------ Lecture : échecs typés
