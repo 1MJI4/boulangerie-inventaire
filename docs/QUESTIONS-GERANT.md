@@ -770,3 +770,41 @@ l'avez pas confirmé ici.
      puis de relancer l'import. Une réponse en une phrase suffit : « Laissez comme ça » ou
      « Corrigez les deux cas ». *(en attendant : comportement le plus sûr — rien n'est vendu à un
      prix non voulu.)*
+
+### Assistant du manager (12/12/2026)
+
+141. **Un client demande un gâteau du tarif pour « 10 personnes » : faut-il que l'assistant
+     le comprenne ?** Aujourd'hui, **non** : le tarif parle en parts, l'assistant dit qu'il ne
+     sait pas faire et propose d'écrire « 10 personnes » dans la note de la ligne. Une réponse
+     en une phrase suffit : « Oui, personnes = parts » ou « Non, gardez la note ». *(en
+     attendant : il ne devine pas, la note reste.)*
+
+142. **60 demandes par jour et par appareil, gardées 6 mois : ce sont les bons chiffres ?**
+     Les demandes ratées comptent aussi. Au-delà de 60, l'assistant s'arrête jusqu'au lendemain
+     et propose le formulaire habituel. Les demandes (sans nom ni téléphone) sont effacées après
+     6 mois. Une réponse en une phrase suffit : « Gardez » ou « Mettez N par jour / N mois ».
+     *(en attendant : 60 par jour, 6 mois.)*
+
+143. **L'entrée « Assistant » est rangée sous « Plus », juste après « Brouillons » : où la
+     voulez-vous ?** Par exemple dans les onglets du bas, pour un toucher de moins. Une réponse
+     en une phrase suffit : « Laissez » ou « Dans les onglets du bas ». *(en attendant : sous
+     « Plus ».)*
+
+144. **Les clients doivent-ils être prévenus que leur discussion est lue par une IA ?** La
+     discussion collée est envoyée au fournisseur d'IA pour être lue, puis **n'est pas gardée**
+     par l'application. Mais les libellés des lignes libres sont gardés **tels que vous les
+     avez écrits** et peuvent contenir un prénom (« Gâteau pour Yasmine »). Une réponse en une
+     phrase suffit : « J'informe les clients, gardez les libellés » ou « Masquez les libellés ».
+     L'inscription au registre RGPD reste à faire par vous. *(en attendant : discussion non
+     gardée, libellés gardés tels quels pendant 6 mois.)*
+
+145. **Une ligne libre proposée sans unité s'affiche avec le nombre seul (« 8 », pas « 8
+     pièces ») tant que vous n'avez pas choisi l'unité : est-ce bien ce que vous voulez ?**
+     L'assistant ne devine jamais l'unité : elle entre dans le formulaire seulement après votre
+     « Confirmer ». Une réponse en une phrase suffit : « Oui, c'est bien » ou « Écrivez
+     "unité à choisir" ». *(en attendant : le nombre seul.)*
+
+146. **Sur la fiche, un seul refus par ligne est montré à la fois : est-ce assez ?** Exemple : le
+     goût manquant n'apparaît qu'une fois la quantité remplie. Le formulaire, lui, redit tout
+     avant d'enregistrer. Une réponse en une phrase suffit : « Suffisant » ou « Montrez tous les
+     refus ». *(en attendant : un refus par ligne.)*
