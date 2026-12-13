@@ -287,6 +287,10 @@ function lireQuestion(raisons: string[], v: unknown, lecture: LectureCatalogue):
       return null;
     }
     const choix = v.choix.map((c, i) => texteRequis(raisons, `question.choix[${i}]`, c, LONGUEUR_CHOIX));
+    // Une question de goût ou de produit sans bouton laisse le manager devant une page vide (essai du 13/12/2026).
+    if ((sujet === 'gout' || sujet === 'produit' || sujet === 'autre') && choix.length === 0) {
+      raisons.push(`question.choix : donnez les réponses possibles lues par ${OUTIL_CHERCHER} ; si ce sont plusieurs produits du tarif, utilisez le genre « candidats » avec leurs clés.`);
+    }
     return sujet === undefined ? null : { genre: 'autre', sujet, objet: objetQuestion, choix };
   }
   raisons.push('question.genre : « candidats », « variante » ou « autre ».');
@@ -345,5 +349,6 @@ export function resultatRecherche(produits: readonly ProduitCherchable[]): strin
   if (produits.length === 0) {
     return 'Aucun produit trouvé. Essayez un autre mot, ou proposez une ligne libre.';
   }
-  return JSON.stringify({ produits });
+  // Champs vides retirés (null, '', false, []) : même sens pour l'IA (« absent = aucun », dit dans les consignes), un tiers d'unités en moins.
+  return JSON.stringify({ produits }, (_cle, v) => (v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0) ? undefined : v));
 }

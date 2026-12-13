@@ -25,6 +25,12 @@ export const LIBELLES_SELON_GOUT: readonly LibelleSelonGout[] = [
   { produit: "gateaux-sur-commande/bavarois", gout: "Matadi chocolat", libelle: "Matadi chocolat" },
   { produit: "gateaux-sur-commande/bavarois", gout: "Mousse chocolat", libelle: "Mousse chocolat" },
   { produit: "gateaux-sur-commande/bavarois", gout: "Forêt noire", libelle: "Forêt noire" },
+  // Bavarois qui ont leur nom au comptoir (propriétaire, 13/12/2026 : « le produit
+  // existe déjà, il faut qu'il soit écrit dans le titre ») : au-dessus de 8 parts
+  // la ligne garde ce nom, au lieu de « Bavarois » avec le goût en dessous.
+  { produit: "gateaux-sur-commande/bavarois", gout: "Framboise", libelle: "Bavarois framboise" },
+  { produit: "gateaux-sur-commande/bavarois", gout: "Fruits de la passion", libelle: "Bavarois fruits de la passion" },
+  { produit: "gateaux-sur-commande/bavarois", gout: "Mangue", libelle: "Bavarois mangue" },
   // Gâteaux SANS ligne propre au tarif (propriétaire, 19/11/2026 : Bavarois
   // fraise et Bavarois chocolat au lait praliné « même prix que le Bavarois
   // framboise », Fleur caramel chocolat « même prix que la Forêt noire »). Ils se

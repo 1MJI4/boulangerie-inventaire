@@ -416,7 +416,7 @@ test('11. precedente + consigne : <proposition_precedente> et <consigne_manager>
 
 test('une question en réponse à une consigne garde la proposition précédente', async () => {
   const precedente = brouillon() as unknown as PropositionBrouillon;
-  const q = { genre: 'autre', sujet: 'gout', objet: 'Croissant', choix: [] };
+  const q = { genre: 'autre', sujet: 'quantite', objet: 'Croissant', choix: [] };
   const r = await traiterDemande(entree({ precedente, consigne: 'Ajoute un gâteau.' }), deps([{ appels: [questionner(q)] }]));
   assert.equal(r.ok, true);
   if (r.ok) assert.deepEqual(r.proposition, precedente);

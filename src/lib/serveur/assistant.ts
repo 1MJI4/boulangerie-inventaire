@@ -45,7 +45,8 @@ import type { PrixRegle, ProduitRegle } from '../../domaine/types.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
 import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
-import { lectureDepuisRayons } from '../../assistant/catalogue.ts';
+import { clesHorsCommande, lectureDepuisRayons } from '../../assistant/catalogue.ts';
+import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
 import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
@@ -530,7 +531,14 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
   const { datePrise: aujourdhui, heurePrise: heure } = priseBruxelles(maintenant);
   const [contexte, rayons] = await Promise.all([chargerContexte(route), listerParCategorieServeur(aujourdhui)]);
   if (!rayons.ok) throw new ContexteIndisponible(rayons.code);
-  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX);
+  // Recettes d'entremet du manager (mêmes lignes que GET /api/gateaux) : des mots, aucun prix.
+  const { prisma } = await import('@/lib/prisma');
+  const recettes = await prisma.optionGateau.findMany({
+    where: { actif: true, genre: 'entremet' },
+    orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+    select: { nom: true },
+  });
+  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, recettes.map((r) => r.nom), clesHorsCommande(CORRESPONDANCES_COMPTOIR));
   const correspondances = await correspondancesServeur(
     lecture.produits.map((p) => p.cle),
     aujourdhui,

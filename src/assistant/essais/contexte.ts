@@ -11,6 +11,7 @@ import { creerApiCatalogue } from '../../catalogue/catalogue.ts';
 import { chargerCatalogueDepuisDossier } from '../../catalogue/chargerFichiers.ts';
 import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
+import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import type { ContexteProposition } from '../../domaine/assistant.ts';
 import type { JourFerme } from '../../domaine/calendrier.ts';
@@ -23,7 +24,7 @@ import {
   TAILLES_INTERDITES,
 } from '../../domaine/constantes.ts';
 import { nomJour, nomJourIso } from '../../domaine/reglement.ts';
-import { lectureDepuisRayons } from '../catalogue.ts';
+import { clesHorsCommande, lectureDepuisRayons } from '../catalogue.ts';
 import type { ContexteDuJour } from '../consignes.ts';
 import type { DependancesHarnais } from '../harnais.ts';
 import type { Essai } from './types.ts';
@@ -49,6 +50,7 @@ export function dependancesEssai(essai: Essai): Omit<DependancesHarnais, 'fourni
     correspondancesComptoir: CORRESPONDANCES_COMPTOIR,
     goutsSurCommande: GOUTS_SUR_COMMANDE,
     taillesInterdites: TAILLES_INTERDITES,
+    libellesSelonGout: LIBELLES_SELON_GOUT,
     aujourdhui: date,
     heure: essai.heure,
   };
@@ -60,7 +62,7 @@ export function dependancesEssai(essai: Essai): Omit<DependancesHarnais, 'fourni
     ouverture: `${OUVERTURE_PAR_DEFAUT} – ${FERMETURE_PAR_DEFAUT}`,
     tailles: REGLEMENT_COMMANDE.taillesGateau,
   };
-  return { lecture: lectureDepuisRayons(date, api.listerParCategorie(date), GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX), contexte, duJour };
+  return { lecture: lectureDepuisRayons(date, api.listerParCategorie(date), GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, [], clesHorsCommande(CORRESPONDANCES_COMPTOIR)), contexte, duJour };
 }
 
 /** Les essais du dossier `discussions/`, triés par nom de fichier. */

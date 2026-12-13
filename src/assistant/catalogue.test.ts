@@ -9,10 +9,12 @@ import { chargerCatalogueDepuisDossier } from '../catalogue/chargerFichiers.ts';
 import { creerApiCatalogue } from '../catalogue/catalogue.ts';
 import { GOUTS_SUR_COMMANDE } from '../catalogue/goutsSurCommande.ts';
 import { RACCOURCIS_GATEAUX } from '../catalogue/raccourcisGateaux.ts';
+import { CORRESPONDANCES_COMPTOIR } from '../catalogue/correspondancesComptoir.ts';
 import { resultatRecherche } from './outils.ts';
 import {
   RESULTATS_MAX_RECHERCHE,
   chercherAuCatalogue,
+  clesHorsCommande,
   lectureDepuisRayons,
   produitDeLaLecture,
 } from './catalogue.ts';
@@ -239,4 +241,22 @@ test('« bûche framboise individuelle » : la Bûchette, goût Framboise', () =
   const r = chercherAuCatalogue(lectureTuiles, 'buche framboise individuelle');
   assert.equal(r[0]?.cle, 'special-fin-dannee/buchette');
   assert.equal(r[0].raccourcis?.[0]?.gout, 'Framboise');
+});
+
+test('recettes d’entremet du manager : « saint michel » trouve l’Entremet sur commande', () => {
+  const avec = lectureDepuisRayons(AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, ['Saint-Michel', 'Javanais']);
+  const entremet = chercherAuCatalogue(avec, 'saint michel').find((p) => p.cle === 'gateaux-sur-commande/entremet');
+  assert.ok(entremet);
+  assert.deepEqual(entremet.choix?.goutsConnus, ['Saint-Michel', 'Javanais']);
+  // Sans la liste, la recherche ne le trouve pas par sa recette.
+  assert.equal(chercherAuCatalogue(lectureTuiles, 'saint michel').some((p) => p.cle === 'gateaux-sur-commande/entremet'), false);
+});
+
+test('R60 : un gâteau de la vitrine retiré des correspondances (au-dessus de 8 parts) n’est jamais proposé par l’assistant', () => {
+  const masquees = clesHorsCommande(CORRESPONDANCES_COMPTOIR);
+  assert.ok(masquees.size > 0, 'au moins une correspondance retirée (pré-requis)');
+  for (const cle of masquees) assert.notEqual(produitDeLaLecture(lecture, cle), null, `${cle} est au tarif (pré-requis)`);
+  const sans = lectureDepuisRayons(AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, [], masquees);
+  for (const cle of masquees) assert.equal(produitDeLaLecture(sans, cle), null);
+  assert.equal(sans.produits.length, lectureTuiles.produits.length - masquees.size);
 });

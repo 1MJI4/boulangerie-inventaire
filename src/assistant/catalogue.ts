@@ -68,7 +68,7 @@ type RayonsAuTarif = readonly { categorie: string; produits: readonly { produit:
 const FAMILLE_SUPPLEMENT = 'supplement';
 
 /** Choix de la ligne, lu dans la donnée `goutsSurCommande`. */
-function choixDuProduit(choix: ChoixGout | undefined): ProduitCherchable['choix'] {
+function choixDuProduit(choix: ChoixGout | undefined, recettesEntremet: readonly string[] = []): ProduitCherchable['choix'] {
   if (!choix) return null;
   if (choix.liste === 'propre') {
     const objet = choix.viande === true ? (choix.sorte === true ? 'sorte' : 'viande') : 'gout';
@@ -83,6 +83,11 @@ function choixDuProduit(choix: ChoixGout | undefined): ProduitCherchable['choix'
     valeurs: null,
     parDefaut: choix.goutParDefaut ?? null,
     ...(choix.goutsEnTete && choix.goutsEnTete.length > 0 ? { goutsConnus: [...choix.goutsEnTete] } : {}),
+    // Recettes d'entremet réglées par le manager (Saint-Michel, Javanais…) : « un saint-michel
+    // 8 personnes » trouve ainsi l'Entremet, au lieu de partir en ligne libre (13/12/2026).
+    // Les parfums du manager ne sont PAS ajoutés : « chocolat » y est un mot exact, et un
+    // « bavarois chocolat » ne poserait plus la question du gâteau du comptoir.
+    ...(choix.liste === 'entremet' && recettesEntremet.length > 0 ? { goutsConnus: [...recettesEntremet] } : {}),
   };
 }
 
@@ -114,6 +119,11 @@ function clesDuRaccourci(r: RaccourciGateau): string[] {
   return r.type === 'surCommande' ? [r.surCommande] : r.tailles.map((t) => t.comptoir);
 }
 
+/** Les gâteaux de la vitrine retirés des correspondances R60 (donnée, jamais le nom). */
+export function clesHorsCommande(table: readonly { comptoir: string; retiree?: boolean }[]): ReadonlySet<string> {
+  return new Set(table.filter((c) => c.retiree === true).map((c) => c.comptoir));
+}
+
 /**
  * Fabrique la lecture depuis des rayons au tarif (forme commune à
  * `listerParCategorie` et `listerParCategorieServeur`). Écarte la famille
@@ -124,6 +134,15 @@ export function lectureDepuisRayons(
   rayons: RayonsAuTarif,
   goutsSurCommande: Readonly<Record<string, ChoixGout>>,
   raccourcis: readonly RaccourciGateau[] = [],
+  /** Recettes d'entremet actives (réglage du manager), à la lettre. */
+  recettesEntremet: readonly string[] = [],
+  /**
+   * Clés que l'assistant ne doit pas proposer : gâteaux de la vitrine qui ne
+   * remplacent plus un gâteau commandé (R60, correspondances « retiree » : au-dessus
+   * de 8 parts, prix par personne). Rejeu du 13/12/2026 : un modèle a pris le
+   * « 10P » de la vitrine pour un gâteau de 10 personnes.
+   */
+  clesHorsCommande: ReadonlySet<string> = new Set(),
 ): LectureCatalogue {
   const parProduit = new Map<string, RaccourciCherchable[]>();
   for (const r of raccourcis) {
@@ -135,7 +154,7 @@ export function lectureDepuisRayons(
   const produits: ProduitCherchable[] = [];
   for (const rayon of rayons) {
     for (const { produit, prix } of rayon.produits) {
-      if (produit.retire === true || produit.famille === FAMILLE_SUPPLEMENT || vus.has(produit.id)) continue;
+      if (produit.retire === true || produit.famille === FAMILLE_SUPPLEMENT || vus.has(produit.id) || clesHorsCommande.has(produit.id)) continue;
       vus.add(produit.id);
       produits.push({
         cle: produit.id,
@@ -149,7 +168,7 @@ export function lectureDepuisRayons(
         prixEstPlancher: prix.prixEstPlancher,
         minimum: prix.minQuantite,
         minimumParSymbole: prix.minParSymbole,
-        choix: choixDuProduit(goutsSurCommande[produit.id]),
+        choix: choixDuProduit(goutsSurCommande[produit.id], recettesEntremet),
         ...(parProduit.has(produit.id) ? { raccourcis: parProduit.get(produit.id) } : {}),
       });
     }

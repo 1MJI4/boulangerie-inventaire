@@ -234,3 +234,20 @@ test('resultatRecherche : JSON des produits trouvés, prix lu au catalogue', () 
   assert.ok(prix.ok);
   assert.equal(lu.produits[0].prixCentimes, prix.donnees.prixCentimes);
 });
+
+test('resultatRecherche : les champs vides (null, faux, texte vide) ne sont pas envoyés à l’IA', () => {
+  const texte = resultatRecherche(chercherAuCatalogue(lecture, 'croissant'));
+  assert.doesNotMatch(texte, /:null|:false|:""|:\[\]/);
+  assert.match(texte, /"cle":/);
+  assert.match(texte, /"prixCentimes":\d+/);
+});
+
+test('question de goût sans réponse possible : refusée, l’IA doit donner les choix', () => {
+  const lu = lireAppel({ id: 'q', nom: OUTIL_QUESTION, entree: { question: { genre: 'autre', sujet: 'gout', objet: 'Tarte 6P', choix: [] } } }, lecture);
+  assert.equal(lu.ok, false);
+  const avec = lireAppel({ id: 'q', nom: OUTIL_QUESTION, entree: { question: { genre: 'autre', sujet: 'gout', objet: 'Tarte 6P', choix: ['riz', 'pommes'] } } }, lecture);
+  assert.equal(avec.ok, true);
+  // « Pouvez-vous préciser ? » sans aucun bouton (rejeu du 13/12/2026) : refusée aussi.
+  const vague = lireAppel({ id: 'q', nom: OUTIL_QUESTION, entree: { question: { genre: 'autre', sujet: 'autre', objet: 'Mousse 4P', choix: [] } } }, lecture);
+  assert.equal(vague.ok, false);
+});
