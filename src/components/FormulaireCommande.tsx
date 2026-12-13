@@ -44,6 +44,7 @@ import { Bouton, Carte, Chargement, Entete } from '@/components/ui';
 import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { CLE_PREREMPLISSAGE, CLE_SESSION_ASSISTANT } from '@/components/assistant/etat';
 import { champsCorriges, lirePreremplissage, type Preremplissage } from '@/components/assistant/preremplissage';
+import { CLE_BROUILLON_MODIFIE, ecrireNoteBrouillonModifie, type EcranBrouillon } from '@/components/commande/depuisBrouillon';
 import { useEquipe } from '@/lib/vendeurs';
 import { NOM_CLIENT_WHATSAPP, surLesGateaux, type Commande, type ModePaiement, type Origine } from '@/lib/commandes';
 import type { OptionsGateau } from '@/lib/gateaux';
@@ -295,14 +296,47 @@ function memoireValable(): boolean {
   );
 }
 
-export function FormulaireCommande({ commande, brouillon = false }: { commande?: Commande; brouillon?: boolean }) {
+/**
+ * Brouillon WhatsApp rouvert pour être modifié (propriétaire, 13/12/2026) : son numéro, sa
+ * référence, sa langue et l'état du formulaire relu de sa saisie (`ecranDepuisSaisie`).
+ */
+export type BrouillonAModifier = { id: number; reference: string; langue: 'fr' | 'en'; ecran: EcranBrouillon };
+
+export function FormulaireCommande({
+  commande,
+  brouillon = false,
+  brouillonAModifier,
+}: {
+  commande?: Commande;
+  brouillon?: boolean;
+  /** Avec `brouillon` : le brouillon à modifier (sinon, un brouillon neuf). */
+  brouillonAModifier?: BrouillonAModifier;
+}) {
   // « Nouvelle commande » après une commande gardée hors ligne : on repart d'un
   // écran vierge sans recharger la page (impossible sans réseau).
   const [tour, setTour] = useState(0);
-  return <SaisieCommande key={tour} commande={commande} brouillon={brouillon} onRecommencer={() => setTour((n) => n + 1)} />;
+  return (
+    <SaisieCommande
+      key={tour}
+      commande={commande}
+      brouillon={brouillon}
+      brouillonAModifier={brouillon ? brouillonAModifier : undefined}
+      onRecommencer={() => setTour((n) => n + 1)}
+    />
+  );
 }
 
-function SaisieCommande({ commande, onRecommencer, brouillon = false }: { commande?: Commande; onRecommencer: () => void; brouillon?: boolean }) {
+function SaisieCommande({
+  commande,
+  onRecommencer,
+  brouillon = false,
+  brouillonAModifier,
+}: {
+  commande?: Commande;
+  onRecommencer: () => void;
+  brouillon?: boolean;
+  brouillonAModifier?: BrouillonAModifier;
+}) {
   const router = useRouter();
   // Propriétaire, 14/11/2026 : le prénom se choisit à CHAQUE commande, au-dessus
   // de « Valider », jamais présélectionné ni retenu (voir src/lib/vendeurs.ts).
@@ -313,6 +347,9 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const vendeur = vendeurChoisi ?? (brouillon && prenomManager ? prenomManager : null);
   const blocVendeur = useRef<HTMLDivElement>(null);
   const modification = commande !== undefined;
+  // Brouillon rouvert (13/12/2026) : le formulaire part de SA saisie ; tout est recontrôlé comme à la création.
+  const ancien = brouillonAModifier?.ecran ?? null;
+  const brouillonModifie = brouillonAModifier !== undefined;
 
   // --- Données serveur ---------------------------------------------------
   const [cal, setCal] = useState<(ContexteCalendrier & { heure: string }) | null>(null);
@@ -337,16 +374,22 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const [refusChargement, setRefusChargement] = useState<Echec | null>(null);
 
   // --- Saisie --------------------------------------------------------------
-  const [client, setClient] = useState(commande?.client ?? '');
-  const [telephone, setTelephone] = useState(commande?.telephone ?? '');
-  const [dateRetrait, setDateRetrait] = useState<string | null>(commande?.retraitLe ?? null);
-  const [heureRetrait, setHeureRetrait] = useState(commande?.retraitHeure ?? '');
+  const [client, setClient] = useState(commande?.client ?? ancien?.client ?? '');
+  const [telephone, setTelephone] = useState(commande?.telephone ?? ancien?.telephone ?? '');
+  const [dateRetrait, setDateRetrait] = useState<string | null>(commande?.retraitLe ?? ancien?.dateRetrait ?? null);
+  const [heureRetrait, setHeureRetrait] = useState(commande?.retraitHeure ?? ancien?.heureRetrait ?? '');
   // Brouillon WhatsApp (21/11/2026) : origine WhatsApp, virement ; l'acompte réel (le total) n'est posé
   // qu'à la confirmation du paiement. Ici un acompte symbolique de 1 centime tient lieu de saisie.
   const [origine, setOrigine] = useState<Origine>(commande?.origine ?? (brouillon ? 'whatsapp' : 'comptoir'));
-  const [langue, setLangue] = useState<'fr' | 'en'>('fr');
-  const [modePaiement, setModePaiement] = useState<ModePaiement>(commande?.modePaiement ?? (brouillon ? 'virement' : 'especes'));
-  const [lignes, setLignesEtat] = useState<LigneEcran[]>(() => (commande ? lignesDepuisCommande(commande, correspondances) : []));
+  const [langue, setLangue] = useState<'fr' | 'en'>(brouillonAModifier?.langue ?? 'fr');
+  const [modePaiement, setModePaiement] = useState<ModePaiement>(commande?.modePaiement ?? ancien?.modePaiement ?? (brouillon ? 'virement' : 'especes'));
+  const [lignes, setLignesEtat] = useState<LigneEcran[]>(() =>
+    commande
+      ? lignesDepuisCommande(commande, correspondances)
+      : ancien
+        ? synchroniserSupplementsParPersonne(ancien.lignes, SUPPLEMENTS_PAR_PERSONNE, correspondances)
+        : [],
+  );
   // R64 : toute modification du bon passe par ici — une ligne de supplément par
   // personne (Pâte à sucre) reprend aussitôt les parts du gâteau qu'elle accompagne.
   const setLignes = useCallback(
@@ -360,30 +403,30 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const [totalConvenu, setTotalConvenu] = useState<number | null>(() =>
     commande && commande.totalTarifCentimes != null && commande.totalCentimes < commande.totalTarifCentimes
       ? commande.totalCentimes
-      : null,
+      : (ancien?.totalConvenu ?? null),
   );
   const [remise, setRemise] = useState<Deverrouillage | null>(() =>
     commande?.remiseAutoriseePar && commande.remiseAutoriseeLe
       ? { par: commande.remiseAutoriseePar, le: commande.remiseAutoriseeLe }
-      : null,
+      : (ancien?.remise ?? null),
   );
   // Acompte obligatoire (propriétaire, 19/11/2026) : sans acompte, il faut le
   // code du gérant ; l'accord (nom + heure) part avec la commande et y reste.
   const [accordSansAcompte, setAccordSansAcompte] = useState<Deverrouillage | null>(() =>
     commande?.sansAcompteAutorisePar && commande.sansAcompteAutoriseLe
       ? { par: commande.sansAcompteAutorisePar, le: commande.sansAcompteAutoriseLe }
-      : null,
+      : (ancien?.accordSansAcompte ?? null),
   );
   // Écriture et photo à imprimer : sur chaque ligne gâteau (lot 2, 28/10/2026).
   // La photo d'exemple envoyée sur WhatsApp reste au niveau de la commande.
-  const [photoWhatsapp, setPhotoWhatsapp] = useState(commande?.photoWhatsapp ?? false);
+  const [photoWhatsapp, setPhotoWhatsapp] = useState(commande?.photoWhatsapp ?? ancien?.photoWhatsapp ?? false);
   // Photos déposées par le client (QR code ou lien) avant que la commande existe : jointes à l'envoi.
-  const [depotsPhotos, setDepotsPhotos] = useState<number[]>([]);
-  const [demandeInhabituelle, setDemandeInhabituelle] = useState(commande?.demandeInhabituelle ?? false);
+  const [depotsPhotos, setDepotsPhotos] = useState<number[]>(() => ancien?.depotsPhotos ?? []);
+  const [demandeInhabituelle, setDemandeInhabituelle] = useState(commande?.demandeInhabituelle ?? ancien?.demandeInhabituelle ?? false);
   // Zone « dessin, précisions » sur les bons internes : seulement si demandée
   // (21/10/2026). Ancienne commande sans le champ : non.
-  const [zoneDessin, setZoneDessin] = useState(commande?.zoneDessin === true);
-  const [remarques, setRemarques] = useState(commande?.remarques ?? '');
+  const [zoneDessin, setZoneDessin] = useState(commande?.zoneDessin === true || ancien?.zoneDessin === true);
+  const [remarques, setRemarques] = useState(commande?.remarques ?? ancien?.remarques ?? '');
   // « Annuler » (audit du 28/10/2026) : jamais jeter une saisie en un toucher.
   const [abandonOuvert, setAbandonOuvert] = useState(false);
 
@@ -420,7 +463,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const [tentative, setTentative] = useState(false);
   // Tablette : l'écran en trois étapes (propriétaire, 19/11/2026) — 1 Client,
   // 2 Produits, 3 Paiement. Une commande à modifier s'ouvre sur ses produits.
-  const [etape, setEtape] = useState<EtapeCommande>(commande ? 2 : 1);
+  const [etape, setEtape] = useState<EtapeCommande>(commande || brouillonModifie ? 2 : 1);
   // Récapitulatif « Il manque… » au centre, ouvert par « Valider » (22/10/2026).
   const [recapOuvert, setRecapOuvert] = useState(false);
   const [refusServeur, setRefusServeur] = useState<Echec | null>(null);
@@ -549,7 +592,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   // pour noter, une fois le brouillon créé, ce que le manager y a changé.
   const preremplissage = useRef<Preremplissage | null>(null);
   useEffect(() => {
-    if (!brouillon || modification) return;
+    if (!brouillon || modification || brouillonModifie) return;
     if (new URLSearchParams(window.location.search).get('assistant') !== '1') return;
     window.history.replaceState(null, '', window.location.pathname);
     let brut: string | null = null;
@@ -568,7 +611,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
     setRemarques(p.remarques);
     setLignes(p.lignes);
     setEtape(2);
-  }, [brouillon, modification, setLignes]);
+  }, [brouillon, modification, brouillonModifie, setLignes]);
 
   // --- Domaine ---------------------------------------------------------------
   // Gâteaux au bon (R7, compté par le domaine sur les données, jamais par le
@@ -1299,6 +1342,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
       demandeInhabituelle,
       zoneDessin,
       remarques,
+      langue,
     });
   // Empreinte de la commande telle qu'ouverte : comparée à la saisie pour savoir si « Annuler » doit demander.
   const empreinteOuverte = (table: readonly CorrespondanceComptoir[]) =>
@@ -1317,8 +1361,27 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
           demandeInhabituelle: commande.demandeInhabituelle ?? false,
           zoneDessin: commande.zoneDessin === true,
           remarques: commande.remarques ?? '',
+          langue: 'fr',
         })
-      : null;
+      : ancien && brouillonAModifier
+        ? // Brouillon rouvert : mêmes champs, lus comme les états de l'écran à l'ouverture.
+          empreinteSaisie({
+            client: ancien.client,
+            telephone: ancien.telephone,
+            dateRetrait: ancien.dateRetrait,
+            heureRetrait: ancien.heureRetrait,
+            origine: 'whatsapp',
+            modePaiement: ancien.modePaiement,
+            lignes: synchroniserSupplementsParPersonne(ancien.lignes, SUPPLEMENTS_PAR_PERSONNE, table),
+            acompte: 1,
+            totalConvenu: ancien.totalConvenu,
+            photoWhatsapp: ancien.photoWhatsapp,
+            demandeInhabituelle: ancien.demandeInhabituelle,
+            zoneDessin: ancien.zoneDessin,
+            remarques: ancien.remarques,
+            langue: brouillonAModifier.langue,
+          })
+        : null;
   const [empreinteInitiale, setEmpreinteInitiale] = useState(() => empreinteOuverte(correspondances));
   // Commande rouverte AVANT l'arrivée du catalogue : ses lignes ont été lues avec les seules listes du code.
   // Quand les gâteaux ajoutés arrivent, un gâteau ajouté déjà pris au comptoir (1 pièce) retrouve son gâteau
@@ -1339,7 +1402,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gateauxAjoutes, correspondances]);
   const annuler = () => {
-    const aPerdre = modification ? empreinte() !== empreinteInitiale : saisieEntamee({ client, telephone, lignes, remarques });
+    const aPerdre = modification || brouillonModifie ? empreinte() !== empreinteInitiale : saisieEntamee({ client, telephone, lignes, remarques });
     if (aPerdre) setAbandonOuvert(true);
     else router.push(brouillon ? '/brouillons' : '/commandes');
   };
@@ -1393,6 +1456,35 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
           photoModele: l.photoModele ?? null,
         })),
       };
+      if (brouillon && brouillonAModifier) {
+        // Brouillon MODIFIÉ : la saisie entière remplace l'ancienne ; le serveur rejoue tous les contrôles et
+        // recalcule le total. Rien n'est gardé ici du message ni du total : la liste les relit sur le serveur.
+        const r = await lireReponse<{ totalModifie?: boolean; ancienTotalCentimes?: number }>(
+          await fetch('/api/brouillons', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: brouillonAModifier.id, action: 'modifier', corps, langue, auteur: signataire }),
+          }),
+        );
+        if (!r.ok) {
+          setRefusServeur(r);
+          return;
+        }
+        try {
+          window.sessionStorage.setItem(
+            CLE_BROUILLON_MODIFIE,
+            ecrireNoteBrouillonModifie({
+              id: brouillonAModifier.id,
+              totalModifie: r.donnees.totalModifie === true,
+              ancienTotalCentimes: r.donnees.ancienTotalCentimes ?? 0,
+            }),
+          );
+        } catch {
+          /* mémoire de session indisponible : la liste s'ouvre sans la fenêtre, le brouillon est bien modifié */
+        }
+        router.push('/brouillons');
+        return;
+      }
       if (brouillon) {
         // Brouillon WhatsApp : le serveur rejoue tous les contrôles et calcule le total ; rien n'est gardé sur la tablette.
         const r = await lireReponse<{ brouillon: { id: number } }>(
@@ -1905,7 +1997,9 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const libelleValider = envoi
     ? 'Enregistrement…'
     : brouillon
-      ? 'Créer le brouillon'
+      ? brouillonModifie
+        ? 'Enregistrer le brouillon'
+        : 'Créer le brouillon'
       : modification
         ? 'Enregistrer les changements'
         : 'Valider la commande';
@@ -1923,8 +2017,9 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
         </Segment>
       </div>
       <p className="text-sm text-ink-2">
-        Le message avec le montant à virer s’affiche à l’écran suivant, prêt à envoyer sur WhatsApp. Le paiement
-        confirmé, le brouillon devient une vraie commande.
+        {brouillonModifie
+          ? 'Le message est refait avec la commande modifiée et son nouveau montant : il s’affiche à l’écran suivant, à renvoyer au client. Le délai de paiement repart.'
+          : 'Le message avec le montant à virer s’affiche à l’écran suivant, prêt à envoyer sur WhatsApp. Le paiement confirmé, le brouillon devient une vraie commande.'}
       </p>
     </div>
   );
@@ -1934,7 +2029,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const choixVendeur = reprise?.vendeur ? null : (
     <div ref={blocVendeur} data-champ="vendeur">
       <ChoixVendeur
-        titre={modification ? 'Qui modifie la commande ?' : 'Qui prend la commande ?'}
+        titre={modification ? 'Qui modifie la commande ?' : brouillonModifie ? 'Qui modifie le brouillon ?' : 'Qui prend la commande ?'}
         equipe={equipe}
         vendeur={vendeur}
         manque={tentative && !signataire}
@@ -2057,7 +2152,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
   const galerie = galerieOuverte ? <GaleriePhotos onChoisir={choisirPhoto} onFermer={fermerGalerie} /> : null;
   const fenetreAbandon = abandonOuvert ? (
     <FenetreAbandon
-      modification={modification}
+      modification={modification || brouillonModifie}
       onContinuer={() => setAbandonOuvert(false)}
       onAbandonner={() => router.push(brouillon ? '/brouillons' : '/commandes')}
     />
@@ -2084,7 +2179,13 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
     </div>
   ) : null;
 
-  const titre = modification ? `Modifier la commande ${commande.numero}` : brouillon ? 'Nouveau brouillon WhatsApp' : 'Nouvelle commande';
+  const titre = modification
+    ? `Modifier la commande ${commande.numero}`
+    : brouillonAModifier
+      ? `Modifier le brouillon ${brouillonAModifier.reference}`
+      : brouillon
+        ? 'Nouveau brouillon WhatsApp'
+        : 'Nouvelle commande';
 
   const enTeteChargement = (
     <>
@@ -2280,7 +2381,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
             <div className="flex flex-none flex-wrap items-center gap-2">
               <div className="min-w-0 max-w-[12rem] shrink-0">
                 <h1 className="truncate text-lg font-semibold leading-tight tracking-tight text-ink" title={titre}>
-                  {modification ? `Commande ${commande.numero}` : 'Nouvelle commande'}
+                  {modification ? `Commande ${commande.numero}` : brouillonAModifier ? titre : 'Nouvelle commande'}
                 </h1>
                 <p className="truncate text-xs text-ink-2">
                   {modification ? (
@@ -2700,7 +2801,7 @@ function SaisieCommande({ commande, onRecommencer, brouillon = false }: { comman
             </div>
             {etape === 3 ? (
               <Bouton variante="principal" className="shrink-0" disabled={envoi || acompteARepondre} onClick={() => void valider()}>
-                {envoi ? 'Envoi…' : brouillon ? 'Créer le brouillon' : 'Valider'}
+                {envoi ? 'Envoi…' : brouillon ? (brouillonModifie ? 'Enregistrer' : 'Créer le brouillon') : 'Valider'}
               </Bouton>
             ) : (
               <Bouton

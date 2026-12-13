@@ -9,12 +9,16 @@ import { exigerRole } from '@/lib/auth/garde';
 import { dateDuJour } from '@/lib/dateProduction';
 import {
   LANGUES,
+  apresModification,
+  clientDuBrouillon,
   delaiPaiementMinutes,
   echeancePaiement,
   referencePaiement,
+  telephoneDuBrouillon,
+  type CalculBrouillon,
   type Langue,
 } from '@/domaine/brouillons';
-import { appelerCommandes, listerBrouillons, versVue, type CorpsBrouillon } from '@/lib/serveur/brouillons';
+import { appelerCommandes, lireBrouillon, listerBrouillons, versVue, type CorpsBrouillon } from '@/lib/serveur/brouillons';
 
 const SANS_STOCK = { 'Cache-Control': 'no-store' };
 
@@ -30,6 +34,14 @@ export async function GET(request: Request) {
   const garde = exigerRole(request, 'tablette', 'consulter les brouillons');
   if (!garde.ok) return garde.reponse;
   const maintenant = new Date();
+  // « ?id=… » : un seul brouillon AVEC sa saisie, pour le rouvrir dans le formulaire (« Modifier »).
+  const demande = new URL(request.url).searchParams.get('id');
+  if (demande !== null) {
+    const id = Number(demande);
+    const lu = Number.isSafeInteger(id) && id > 0 ? await lireBrouillon(id, maintenant) : null;
+    if (!lu) return message('Brouillon introuvable. Revenez à la liste des brouillons.', 404);
+    return NextResponse.json({ maintenant: maintenant.toISOString(), ...lu }, { headers: SANS_STOCK });
+  }
   const brouillons = await listerBrouillons(maintenant);
   return NextResponse.json({ maintenant: maintenant.toISOString(), brouillons }, { headers: SANS_STOCK });
 }
@@ -62,8 +74,8 @@ export async function POST(request: Request) {
       data: {
         reference: `tmp-${randomUUID()}`,
         langue,
-        client: nom(entree.corps?.client) || 'WhatsApp',
-        telephone: String(entree.corps?.telephone ?? '').trim().slice(0, 30),
+        client: clientDuBrouillon(saisie),
+        telephone: telephoneDuBrouillon(saisie),
         retraitLe: new Date(`${calcule.dateRetrait}T00:00:00Z`),
         retraitHeure: calcule.heureRetrait,
         totalCentimes: calcule.totalCentimes,
@@ -84,7 +96,14 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const garde = exigerRole(request, 'tablette', 'modifier un brouillon de commande');
   if (!garde.ok) return garde.reponse;
-  const entree = (await request.json().catch(() => null)) as { id?: unknown; action?: unknown; par?: unknown } | null;
+  const entree = (await request.json().catch(() => null)) as {
+    id?: unknown;
+    action?: unknown;
+    par?: unknown;
+    corps?: Record<string, unknown>;
+    langue?: unknown;
+    auteur?: unknown;
+  } | null;
   const id = Number(entree?.id);
   const par = nom(entree?.par);
   if (!Number.isSafeInteger(id) || id <= 0) return message('Brouillon introuvable.', 404);
@@ -111,6 +130,60 @@ export async function PATCH(request: Request) {
       },
     });
     return NextResponse.json({ ok: true, brouillon: versVue(mis, maintenant) }, { headers: SANS_STOCK });
+  }
+
+  // « Modifier » (propriétaire, 13/12/2026) : la nouvelle saisie REMPLACE l'ancienne en entier. Mêmes
+  // contrôles qu'à la création (rejoués par la route des commandes), total calculé par le serveur.
+  // Le message de paiement, le lien WhatsApp et la commande créée à « Paiement reçu » se lisent sur
+  // ce qui est écrit ici : ils suivent donc la modification. Référence, identifiant d'envoi, date de
+  // création et auteur du brouillon ne changent pas.
+  if (entree?.action === 'modifier') {
+    const auteur = nom(entree.auteur ?? entree.par);
+    if (!entree.corps || typeof entree.corps !== 'object' || Array.isArray(entree.corps)) {
+      return message('Le brouillon modifié est vide. Rouvrez-le depuis la liste des brouillons.', 400);
+    }
+    if (!auteur) return message('Touchez votre prénom avant d’enregistrer le brouillon.', 400);
+    const langue = (LANGUES as readonly unknown[]).includes(entree.langue) ? (entree.langue as Langue) : (b.langue as Langue);
+    // HYPOTHÈSE À VALIDER : la commande reste au nom de qui a créé le brouillon (comme une commande
+    // modifiée reste au nom de qui l'a prise) ; qui modifie est tracé dans le brouillon
+    // (`corps.modifications`). docs/QUESTIONS-GERANT.md, question 148.
+    const saisie = { ...entree.corps, origine: 'whatsapp', vendeur: b.auteur };
+    const simule = await appelerCommandes(request, { ...saisie, simulation: true });
+    if (!simule.ok) return simule;
+    const calcule = (await simule.json()) as CalculBrouillon;
+    const ancien = b.corps as unknown as CorpsBrouillon;
+    const apres = apresModification({
+      saisie,
+      calcule,
+      langue,
+      par: auteur,
+      ancien: { totalCentimes: b.totalCentimes, modifications: ancien?.modifications },
+      maintenant,
+      aujourdhui: dateDuJour(maintenant),
+    });
+    // Écrit seulement s'il attend toujours : un « Paiement reçu » arrivé entre-temps l'emporte.
+    const ecrit = await prisma.brouillonCommande.updateMany({
+      where: { id, statut: 'en_attente' },
+      data: {
+        client: apres.client,
+        telephone: apres.telephone,
+        retraitLe: new Date(`${apres.retraitLe}T00:00:00Z`),
+        retraitHeure: apres.retraitHeure,
+        totalCentimes: apres.totalCentimes,
+        langue: apres.langue,
+        corps: apres.corps as never,
+        echeanceLe: apres.echeanceLe,
+        relanceLe: apres.relanceLe,
+        expireNotifieLe: apres.expireNotifieLe,
+      },
+    });
+    if (ecrit.count !== 1) return message('Ce brouillon est déjà traité.', 409);
+    const mis = await prisma.brouillonCommande.findUnique({ where: { id } });
+    if (!mis) return message('Brouillon introuvable.', 404);
+    return NextResponse.json(
+      { ok: true, brouillon: versVue(mis, maintenant), totalModifie: apres.totalModifie, ancienTotalCentimes: b.totalCentimes },
+      { headers: SANS_STOCK },
+    );
   }
 
   if (entree?.action === 'confirmer') {

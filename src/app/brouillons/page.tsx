@@ -14,7 +14,8 @@ import { Alerte, Bouton, Carte, Chargement, Entete, EtatVide, LienBouton } from 
 import { Segmente } from '@/components/fiche/ElementsCommande';
 import { lireReponse, echecReseau } from '@/components/commande/modele';
 import { formaterEuros } from '@/domaine/argent';
-import { formaterCompteARebours, secondesRestantes } from '@/domaine/brouillons';
+import { brouillonModifiable, formaterCompteARebours, secondesRestantes } from '@/domaine/brouillons';
+import { CLE_BROUILLON_MODIFIE, lireNoteBrouillonModifie, type NoteBrouillonModifie } from '@/components/commande/depuisBrouillon';
 import { formatDateLong } from '@/lib/dateProduction';
 import { usePrenomPreselectionne } from '@/components/AppareilManager';
 import { useEquipe } from '@/lib/vendeurs';
@@ -77,8 +78,12 @@ export default function Brouillons() {
   const par = parChoisi ?? prenomManager;
   const [copie, setCopie] = useState<number | null>(null);
   const [copieEchec, setCopieEchec] = useState<number | null>(null);
+  // Retour du formulaire après « Modifier » (13/12/2026) : note lue UNE fois, puis effacée. Elle ne dit que
+  // quel brouillon et si le total a changé ; total, message et lien sont ceux de la liste relue sur le serveur.
+  const [modifie, setModifie] = useState<NoteBrouillonModifie | null>(null);
 
-  const charger = useCallback(async () => {
+  /** Relit la liste sur le serveur ; `true` si elle vient d'être reçue. */
+  const charger = useCallback(async (): Promise<boolean> => {
     try {
       const r = await lireReponse<{ maintenant: string; brouillons: BrouillonVue[] }>(
         await fetch('/api/brouillons', { cache: 'no-store' }),
@@ -86,17 +91,38 @@ export default function Brouillons() {
       if (!r.ok) {
         setRefus(r);
         setListe((avant) => avant ?? []);
-        return;
+        return false;
       }
       setDecalage(new Date(r.donnees.maintenant).getTime() - Date.now());
       setListe(r.donnees.brouillons);
       setRefus(null);
+      return true;
     } catch {
       const e = echecReseau();
       if (!e.ok) setRefus(e);
       setListe((avant) => avant ?? []);
+      return false;
     }
   }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      let note: NoteBrouillonModifie | null = null;
+      try {
+        note = lireNoteBrouillonModifie(window.sessionStorage.getItem(CLE_BROUILLON_MODIFIE));
+        window.sessionStorage.removeItem(CLE_BROUILLON_MODIFIE);
+      } catch {
+        /* mémoire de session indisponible : pas de fenêtre, la liste suffit */
+      }
+      if (!note) return;
+      setOnglet('attente');
+      // La fenêtre n'apparaît qu'APRÈS une relecture réussie de la liste : jamais avec un total ou un
+      // message d'avant la modification (liste restée en mémoire de l'écran, réseau coupé…).
+      void charger().then((recue) => {
+        if (recue) setModifie(note);
+      });
+    });
+  }, [charger]);
 
   useEffect(() => {
     void Promise.resolve().then(charger);
@@ -175,6 +201,8 @@ export default function Brouillons() {
   };
 
   const sansCompte = (liste ?? []).some((b) => b.message === null);
+  // Le brouillon modifié, tel que le serveur vient de le renvoyer dans la liste (jamais une copie gardée).
+  const brouillonModifie = modifie ? ((liste ?? []).find((b) => b.id === modifie.id) ?? null) : null;
   const visibles = parOnglet[onglet];
 
   return (
@@ -188,6 +216,16 @@ export default function Brouillons() {
           </LienBouton>
         }
       />
+
+      {modifie && brouillonModifie ? (
+        <FenetreBrouillonModifie
+          brouillon={brouillonModifie}
+          note={modifie}
+          copie={copie === brouillonModifie.id}
+          onCopier={() => void copier(brouillonModifie)}
+          onFermer={() => setModifie(null)}
+        />
+      ) : null}
 
       {refus ? <Alerte>{refus.message}</Alerte> : null}
       {sansCompte ? (
@@ -315,6 +353,7 @@ export default function Brouillons() {
                             Relancer le délai
                           </Bouton>
                         ) : null}
+                        {brouillonModifiable(etat) ? <LienBouton href={`/brouillons/${b.id}/modifier`}>Modifier</LienBouton> : null}
                         <Bouton variante="danger" disabled={occupe === b.id} onClick={() => void agir(b, 'abandonner')}>
                           Écarter
                         </Bouton>
@@ -345,5 +384,89 @@ export default function Brouillons() {
         </ul>
       )}
     </>
+  );
+}
+
+/**
+ * Après « Modifier » : fenêtre au premier plan (règle d'ergonomie), avec le message refait à renvoyer.
+ * Tout ce qui est montré vient du brouillon relu sur le serveur ; seul l'ancien total vient de la note.
+ */
+function FenetreBrouillonModifie({
+  brouillon,
+  note,
+  copie,
+  onCopier,
+  onFermer,
+}: {
+  brouillon: BrouillonVue;
+  note: NoteBrouillonModifie;
+  copie: boolean;
+  onCopier: () => void;
+  onFermer: () => void;
+}) {
+  useEffect(() => {
+    const echap = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onFermer();
+    };
+    window.addEventListener('keydown', echap);
+    return () => window.removeEventListener('keydown', echap);
+  }, [onFermer]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/30 p-4" onClick={onFermer}>
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="brouillon-modifie-titre"
+        aria-describedby="brouillon-modifie-texte"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="brouillon-modifie-titre" className="text-lg font-bold text-ink">
+          {note.totalModifie ? 'Total modifié\u00a0: renvoyez le message au client' : 'Brouillon modifié'}
+        </h2>
+        <div id="brouillon-modifie-texte" className="mt-1 grid gap-1 text-base text-ink-2">
+          <p>
+            {brouillon.client} <span className="chiffres">· {brouillon.reference}</span>
+          </p>
+          {note.totalModifie ? (
+            <p>
+              Ancien total <span className="chiffres">{formaterEuros(note.ancienTotalCentimes)}</span>, nouveau total{' '}
+              <span className="chiffres text-xl font-bold text-ink">{formaterEuros(brouillon.totalCentimes)}</span>.
+            </p>
+          ) : (
+            <p>
+              Le total ne change pas&nbsp;: <span className="chiffres font-semibold text-ink">{formaterEuros(brouillon.totalCentimes)}</span>. Si
+              les produits, le jour ou l’heure ont changé, renvoyez quand même le message.
+            </p>
+          )}
+          <p>Le message ci-dessous est refait avec la commande modifiée. Le délai de paiement repart.</p>
+        </div>
+        {brouillon.message ? (
+          <pre className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl bg-segment-fond p-3 text-sm text-ink">{brouillon.message}</pre>
+        ) : (
+          <p className="mt-3 text-sm font-medium text-attention">
+            Le message ne peut pas être préparé&nbsp;: le numéro de compte n’est pas encore réglé sur le serveur.
+          </p>
+        )}
+        <div className="mt-4 grid gap-2">
+          {brouillon.lienWhatsApp ? (
+            <a
+              href={brouillon.lienWhatsApp}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-accent text-base font-semibold text-white active:bg-accent-fort"
+            >
+              Envoyer sur WhatsApp
+            </a>
+          ) : null}
+          <Bouton variante="secondaire" className="min-h-12 w-full" disabled={!brouillon.message} onClick={onCopier}>
+            {copie ? 'Message copié' : 'Copier le message'}
+          </Bouton>
+          <Bouton variante="secondaire" className="min-h-12 w-full" autoFocus onClick={onFermer}>
+            Fermer
+          </Bouton>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   type EtatBrouillon,
   type Langue,
   type LigneMessage,
+  type ModificationBrouillon,
   type StatutBrouillon,
 } from '@/domaine/brouillons';
 
@@ -31,7 +32,12 @@ export function coordonneesPaiement(): CoordonneesPaiement | null {
 }
 
 /** Ce qui est gardé dans `BrouillonCommande.corps` : la saisie telle que reçue + le résumé calculé par le serveur. */
-export type CorpsBrouillon = { saisie: Record<string, unknown>; resume: LigneMessage[] };
+export type CorpsBrouillon = {
+  saisie: Record<string, unknown>;
+  resume: LigneMessage[];
+  /** Modifications du brouillon (13/12/2026) : qui, quand, ancien et nouveau total. Absent s'il n'a jamais été modifié. */
+  modifications?: ModificationBrouillon[];
+};
 
 export type BrouillonVue = {
   id: number;
@@ -111,6 +117,20 @@ export async function appelerCommandes(requete: Request, corps: Record<string, u
     body: JSON.stringify(corps),
   });
   return creerOuSimulerCommande(interne);
+}
+
+/**
+ * Un brouillon et sa saisie, pour le rouvrir dans le formulaire (« Modifier », 13/12/2026).
+ * La saisie est celle que le serveur rejoue à « Paiement reçu » : le formulaire repart d'elle.
+ */
+export async function lireBrouillon(
+  id: number,
+  maintenant: Date,
+): Promise<{ brouillon: BrouillonVue; saisie: Record<string, unknown> } | null> {
+  const b = await prisma.brouillonCommande.findUnique({ where: { id } });
+  if (!b) return null;
+  const corps = b.corps as unknown as CorpsBrouillon;
+  return { brouillon: versVue(b, maintenant), saisie: corps?.saisie ?? {} };
 }
 
 export async function listerBrouillons(maintenant: Date): Promise<BrouillonVue[]> {

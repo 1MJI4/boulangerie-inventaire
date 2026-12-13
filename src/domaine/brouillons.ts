@@ -82,6 +82,103 @@ export function referencePaiement(jourCreation: string, numero: number): string 
   return `${jourCreation.slice(8, 10)}/${jourCreation.slice(5, 7)}-${numero}`;
 }
 
+/* ------------------------------------------------- Modifier un brouillon */
+
+/**
+ * Un brouillon se modifie tant qu'il attend le paiement, délai dépassé compris
+ * (propriétaire, 13/12/2026). Payé ou écarté : il ne se modifie plus.
+ */
+export function brouillonModifiable(etat: EtatBrouillon): boolean {
+  return etat === 'en_attente' || etat === 'expire';
+}
+
+/** Nom gardé sur le brouillon : celui de la saisie, sinon « WhatsApp » (le client se retrouve dans WhatsApp). */
+export function clientDuBrouillon(saisie: Record<string, unknown>): string {
+  return String(saisie.client ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'WhatsApp';
+}
+
+/** Numéro gardé sur le brouillon (sert au lien WhatsApp). */
+export function telephoneDuBrouillon(saisie: Record<string, unknown>): string {
+  return String(saisie.telephone ?? '').trim().slice(0, 30);
+}
+
+/** Trace d'une modification, gardée dans le brouillon (rien n'est effacé sans trace). */
+export type ModificationBrouillon = {
+  /** Instant de la modification (ISO). */
+  le: string;
+  par: string;
+  ancienTotalCentimes: number;
+  totalCentimes: number;
+};
+
+/** Ce que le serveur a recalculé pour la saisie modifiée (simulation de la commande). */
+export type CalculBrouillon = {
+  totalCentimes: number;
+  dateRetrait: string;
+  heureRetrait: string | null;
+  lignes: LigneMessage[];
+};
+
+export type BrouillonApresModification = {
+  client: string;
+  telephone: string;
+  /** « AAAA-MM-JJ ». */
+  retraitLe: string;
+  retraitHeure: string | null;
+  totalCentimes: number;
+  langue: Langue;
+  corps: { saisie: Record<string, unknown>; resume: LigneMessage[]; modifications: ModificationBrouillon[] };
+  echeanceLe: Date;
+  relanceLe: Date;
+  expireNotifieLe: null;
+  /** Le montant à virer n'est plus celui du message déjà envoyé. */
+  totalModifie: boolean;
+};
+
+/**
+ * Tout ce qui s'écrit sur un brouillon modifié. RIEN ne vient de l'ancienne version, sauf la
+ * liste des modifications déjà faites : saisie, résumé des lignes, total, retrait, client,
+ * téléphone et langue sont ceux de la nouvelle saisie, recalculés par le serveur. Le message
+ * de paiement, le lien WhatsApp et la commande créée à « Paiement reçu » se lisent tous sur
+ * ces champs : ils suivent donc la modification.
+ */
+export function apresModification(e: {
+  /** La nouvelle saisie, telle qu'elle sera rejouée à « Paiement reçu ». */
+  saisie: Record<string, unknown>;
+  calcule: CalculBrouillon;
+  langue: Langue;
+  par: string;
+  ancien: { totalCentimes: number; modifications?: readonly ModificationBrouillon[] | null };
+  maintenant: Date;
+  /** Jour de Bruxelles, « AAAA-MM-JJ ». */
+  aujourdhui: string;
+}): BrouillonApresModification {
+  const retraitLe = e.calcule.dateRetrait.slice(0, 10);
+  const deja = Array.isArray(e.ancien.modifications) ? e.ancien.modifications : [];
+  return {
+    client: clientDuBrouillon(e.saisie),
+    telephone: telephoneDuBrouillon(e.saisie),
+    retraitLe,
+    retraitHeure: e.calcule.heureRetrait,
+    totalCentimes: e.calcule.totalCentimes,
+    langue: e.langue,
+    corps: {
+      saisie: e.saisie,
+      resume: e.calcule.lignes,
+      modifications: [
+        ...deja,
+        { le: e.maintenant.toISOString(), par: e.par, ancienTotalCentimes: e.ancien.totalCentimes, totalCentimes: e.calcule.totalCentimes },
+      ],
+    },
+    // HYPOTHÈSE À VALIDER : le délai de paiement repart de zéro à chaque modification, comme pour
+    // « Relancer le délai » (le message est à renvoyer). docs/QUESTIONS-GERANT.md, question 147.
+    echeanceLe: echeancePaiement(e.maintenant, delaiPaiementMinutes(retraitLe, e.aujourdhui)),
+    relanceLe: e.maintenant,
+    expireNotifieLe: null,
+    totalModifie: e.calcule.totalCentimes !== e.ancien.totalCentimes,
+  };
+}
+
 /* ------------------------------------------------------------- Le message */
 
 export type LigneMessage = {

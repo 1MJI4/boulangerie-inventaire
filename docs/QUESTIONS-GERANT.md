@@ -807,3 +807,19 @@ l'avez pas confirmé ici.
      goût manquant n'apparaît qu'une fois la quantité remplie. Le formulaire, lui, redit tout
      avant d'enregistrer. Une réponse en une phrase suffit : « Suffisant » ou « Montrez tous les
      refus ». *(en attendant : un refus par ligne.)*
+
+### Modifier un brouillon WhatsApp (13/12/2026)
+
+147. **Quand vous modifiez un brouillon, le délai de paiement repart de zéro : est-ce bien ce que
+     vous voulez ?** Le message est refait avec la commande modifiée (produits, jour, heure,
+     total) et doit être renvoyé au client ; le délai repart donc comme avec « Relancer le
+     délai » (5 minutes pour un retrait le jour même, 1 heure sinon), même si le total n'a pas
+     changé. Une réponse en une phrase suffit : « Oui, il repart » ou « Non, gardez le délai
+     en cours ». *(en attendant : le délai repart à chaque modification.)*
+
+148. **Un brouillon créé par une personne et modifié par une autre : au nom de qui est la
+     commande une fois payée ?** Aujourd'hui elle reste au nom de celle qui a **créé** le
+     brouillon, comme une commande modifiée reste au nom de qui l'a prise ; le prénom de celle
+     qui modifie est gardé dans le brouillon (avec l'heure, l'ancien et le nouveau total), mais
+     il n'est montré sur aucun écran. Une réponse en une phrase suffit : « Gardez le premier
+     prénom » ou « Mettez le dernier ». *(en attendant : le prénom de la création.)*

@@ -12,6 +12,7 @@ import { useSearchParams } from 'next/navigation';
 import { Alerte, Bouton, Carte, Chargement, Entete, EtatVide, LienBouton } from '@/components/ui';
 import { useEquipe } from '@/lib/vendeurs';
 import { useProfil } from '@/components/ProfilAppareil';
+import { useAssistantDisponible } from '@/components/assistant/useAssistantDisponible';
 import { depuisApi, typesDeCommande, type Commande, type CommandeApi } from '@/lib/commandes';
 import { dateDuJour, formatDateLong } from '@/lib/dateProduction';
 import { decalerJours, estJourFerme, type JourFerme } from '@/domaine/calendrier';
@@ -51,6 +52,7 @@ function EcranCommandes() {
   // choisit à chaque commande, avant « Valider ». Ici ne reste que la liste des prénoms.
   const { equipe, prete, ajouter, retirer } = useEquipe();
   const { profil } = useProfil();
+  const assistantDisponible = useAssistantDisponible();
   const [gestionEquipe, setGestionEquipe] = useState(false);
   const [gererNoms, setGererNoms] = useState(false);
   const parametres = useSearchParams();
@@ -328,6 +330,13 @@ function EcranCommandes() {
                 <path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 1.9 1.5a7.6 7.6 0 0 0 0 3l-1.9 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z" />
               </svg>
             </Link>
+            {/* Assistant du manager : à côté de « Brouillons » (propriétaire, 13/12/2026 — il était
+                enfoui sous « Plus »). Même condition que la barre : appareil manager reconnu, serveur configuré. */}
+            {profil === 'manager' && assistantDisponible ? (
+              <LienBouton href="/assistant" variante="secondaire">
+                Assistant
+              </LienBouton>
+            ) : null}
             {profil === 'manager' ? (
               <LienBouton href="/brouillons" variante="secondaire">
                 Brouillons
