@@ -20,11 +20,13 @@ import { DEFINITIONS } from '@/lib/profils';
 import { DESCRIPTION_POSTE, LIBELLE_POSTE, POSTES, estPoste, type Poste } from '@/lib/postes';
 import { enPlateaux, sePlanifieEnPlateaux } from '@/domaine/plateaux';
 import { formaterDerives, preremplirCommandes, totalAProduire } from '@/domaine/commandesFournil';
-import { construireFeuille } from '@/domaine/feuillePrevisions';
-import { estObligatoire, previsionsManquantes } from '@/domaine/previsionsObligatoires';
+import { construireFeuille, numeroFeuille } from '@/domaine/feuillePrevisions';
+import { estObligatoire, previsionsAPreciser, validerPrevisionsObligatoires } from '@/domaine/previsionsObligatoires';
 import { PREVISIONS_OBLIGATOIRES } from '@/lib/inventaire/previsionsObligatoires';
+import { lireObligatoires, type PrevisionObligatoire } from '@/lib/inventaire/lireObligatoires';
 import type { FeuillePrevisions } from '@/domaine/feuillePrevisions';
 import { FenetreImpressionFeuille } from '@/components/FenetreImpressionFeuille';
+import { FenetrePrevisionsManquantes, FenetreVerificationImpossible } from '@/components/FenetrePrevisionsManquantes';
 import type { PartCommandeeJournee, PartFournil } from '@/lib/serveur/partCommandee';
 
 /**
@@ -95,6 +97,37 @@ type LigneFournil = {
   };
 };
 
+function grouperParRayon(lignes: readonly LigneFournil[]): [string, LigneFournil[]][] {
+  const groupes = new Map<string, LigneFournil[]>();
+  for (const ligne of [...lignes].sort((a, b) => a.produit.ordre - b.produit.ordre)) {
+    const liste = groupes.get(ligne.produit.categorie) ?? [];
+    liste.push(ligne);
+    groupes.set(ligne.produit.categorie, liste);
+  }
+  return [...groupes.entries()];
+}
+
+/**
+ * R85 — les obligatoires sans quantité reprennent leur place dans la feuille (« ? ») au lieu
+ * d'en disparaître. Un produit déjà présent (sa commande seule) garde sa ligne et son chiffre.
+ */
+function avecTrous(lignes: readonly LigneFournil[], trous: readonly PrevisionObligatoire[], poste: Poste): LigneFournil[] {
+  const presents = new Set(lignes.map((l) => l.produitId));
+  return [
+    ...lignes,
+    ...trous
+      .filter((t) => !presents.has(t.id))
+      .map((t) => ({
+        produitId: t.id,
+        quantitePrevue: null,
+        quantiteCommande: null,
+        quantiteProduite: null,
+        faitLe: null,
+        produit: { id: t.id, nom: t.nom, categorie: t.categorie, poste, ordre: t.ordre, piecesParPlateau: t.piecesParPlateau },
+      })),
+  ];
+}
+
 /** Le manager saisit pendant que le fournil regarde : on va rechercher souvent. */
 const INTERVALLE_RAFRAICHISSEMENT_MS = 45_000;
 
@@ -118,9 +151,16 @@ export default function Fournil() {
   const [enCours, setEnCours] = useState<Set<number>>(new Set());
   const [actualiseA, setActualiseA] = useState<Date | null>(null);
   const [nouveautes, setNouveautes] = useState<Set<number>>(new Set());
-  const [manquants, setManquants] = useState<string[]>([]);
+  // R85 — produits obligatoires du poste ; et ceux où « rien de plus que la commande » est confirmé.
+  const [obligatoires, setObligatoires] = useState<PrevisionObligatoire[]>([]);
+  const [confirmes, setConfirmes] = useMemoireLocale<{ date: string; ids: number[] }>('boulangerie:commande-seule', {
+    date: '',
+    ids: [],
+  });
   // R79 — commandes prises après 13h que le manager n'a pas encore répercutées ici.
   const [alertesFournil, setAlertesFournil] = useState<string[]>([]);
+  // R86 — au moins une de ces commandes est arrivée après le ticket déjà sorti.
+  const [ticketDepasse, setTicketDepasse] = useState(false);
 
   // R72 — détail des commandes clients par produit et phrase du plateau en plus.
   const [part, setPart] = useState<PartCommandeeJournee | null>(null);
@@ -129,7 +169,7 @@ export default function Fournil() {
   const dejaVus = useRef<Map<number, number | null> | null>(null);
 
   const charger = useCallback(
-    async (silencieux = false) => {
+    async (silencieux = false): Promise<{ lignes: LigneFournil[]; part: PartCommandeeJournee | null } | null> => {
       if (!silencieux) setChargement(true);
       try {
         // D'abord la part des commandes (elle recalcule et enregistre), puis la
@@ -142,34 +182,17 @@ export default function Fournil() {
         // Lecture facultative : si elle échoue, la feuille s'affiche quand même.
         void fetch(`/api/alertes-fournil?journee=${date}`, { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
-          .then((d: { alertes?: { phrase: string }[] } | null) => {
-            if (d && Array.isArray(d.alertes)) setAlertesFournil(d.alertes.map((a) => a.phrase));
+          .then((d: { alertes?: { phrase: string; ticketDejaImprime?: boolean }[] } | null) => {
+            if (!d || !Array.isArray(d.alertes)) return;
+            setAlertesFournil(d.alertes.map((a) => a.phrase));
+            setTicketDepasse(d.alertes.some((a) => a.ticketDejaImprime === true));
           })
           .catch(() => {});
-        // Produits obligatoires que le manager n'a pas encore saisis (« 0 » compte comme saisi).
-        // Lecture facultative : si elle échoue, la feuille s'affiche quand même.
-        void Promise.all([
-          fetch(`/api/produits?poste=${poste}`).then((r) => (r.ok ? r.json() : null)),
-          fetch(`/api/inventaires?date=${date}&poste=${poste}`).then((r) => (r.ok ? r.json() : null)),
-          fetch('/api/reglages/previsions').then((r) => (r.ok ? r.json() : null)),
-        ])
-          .then(([prods, saisies, regl]: [
-            { id: number; nom: string; categorie: string }[] | null,
-            { produitId: number; quantitePrevue: number | null }[] | null,
-            { masques?: string[] } | null,
-          ]) => {
-            if (!Array.isArray(prods) || !Array.isArray(saisies)) return;
-            const masques = Array.isArray(regl?.masques) ? regl.masques : [];
-            const valeurs: Record<string, string> = {};
-            for (const s of saisies) valeurs[s.produitId] = s.quantitePrevue == null ? '' : String(s.quantitePrevue);
-            setManquants(
-              previsionsManquantes(
-                prods.filter((p) => !masques.includes(p.categorie)),
-                valeurs,
-                PREVISIONS_OBLIGATOIRES,
-              ).map((p) => p.nom),
-            );
-          })
+        // Produits obligatoires pas encore précisés (« 0 » compte comme précisé).
+        // Lecture facultative ici : si elle échoue, la feuille s'affiche quand même.
+        // À l'impression, elle est refaite et devient obligatoire (R85).
+        void lireObligatoires(date, poste)
+          .then(setObligatoires)
           .catch(() => {});
         const reponse = await fetch(`/api/inventaires?date=${date}&poste=${poste}&avecPrevision=1`);
         if (!reponse.ok) throw new Error('chargement impossible');
@@ -189,8 +212,10 @@ export default function Fournil() {
         setLignes(donnees);
         setActualiseA(new Date());
         setErreur(null);
+        return { lignes: donnees, part: partLue };
       } catch {
         if (!silencieux) setErreur('Impossible de charger la feuille de production.');
+        return null;
       } finally {
         setChargement(false);
       }
@@ -204,6 +229,9 @@ export default function Fournil() {
     setNouveautes(new Set());
     setPart(null);
     setAlertesFournil([]);
+    setTicketDepasse(false);
+    setObligatoires([]);
+    setControle(null);
     void charger();
   }, [charger]);
 
@@ -261,26 +289,81 @@ export default function Fournil() {
   // même chemin que les bons de commande. En cas de panne, « Imprimer sur papier ».
   const [feuilleOuverte, setFeuilleOuverte] = useState<{ feuille: FeuillePrevisions; numero: string } | null>(null);
 
-  const parCategorie = useMemo(() => {
-    const groupes = new Map<string, LigneFournil[]>();
-    for (const ligne of [...lignes].sort((a, b) => a.produit.ordre - b.produit.ordre)) {
-      const liste = groupes.get(ligne.produit.categorie) ?? [];
-      liste.push(ligne);
-      groupes.set(ligne.produit.categorie, liste);
-    }
-    return [...groupes.entries()];
-  }, [lignes]);
+  const parCategorie = useMemo(() => grouperParRayon(lignes), [lignes]);
 
-  const imprimerSurTicket = () => {
+  /*
+   * R85 — Pas d'impression tant qu'un produit obligatoire n'est pas précisé (propriétaire,
+   * 15/12/2026). Tout est relu au serveur au moment du toucher : le manager a pu saisir
+   * depuis son téléphone. Même contrôle pour le ticket et pour le papier.
+   */
+  type Sortie = 'ticket' | 'papier';
+  type Controle =
+    | { sortie: Sortie; etape: 'lecture' }
+    | { sortie: Sortie; etape: 'echec' }
+    | { sortie: Sortie; etape: 'manquants'; titre: string; produits: PrevisionObligatoire[] };
+  const [controle, setControle] = useState<Controle | null>(null);
+  // Le manager remplit, il ne contourne pas ; le pâtissier ne reste jamais sans feuille la nuit.
+  const peutImprimerSans = profil === 'patissier' || profil === 'boulanger';
+  const confirmesDuJour = confirmes.date === date ? confirmes.ids : [];
+  const aPreciser = previsionsAPreciser(obligatoires, PREVISIONS_OBLIGATOIRES, new Set(confirmesDuJour));
+  /** Papier demandé : l'impression part une fois la page à jour, « ? » compris. */
+  const [papier, setPapier] = useState<{ trous: PrevisionObligatoire[] } | null>(null);
+  useEffect(() => {
+    if (!papier) return;
+    // Sur iPhone, print() rend la main tout de suite : on attend la fin avant de retirer les « ? ».
+    const fini = () => setPapier(null);
+    window.addEventListener('afterprint', fini, { once: true });
+    window.print();
+    return () => window.removeEventListener('afterprint', fini);
+  }, [papier]);
+
+  const imprimer = (
+    sortie: Sortie,
+    feuilleLue: LigneFournil[],
+    partLue: PartCommandeeJournee | null,
+    trous: PrevisionObligatoire[],
+  ) => {
+    setControle(null);
+    if (sortie === 'papier') setPapier({ trous });
+    else imprimerSurTicket(feuilleLue, partLue, trous);
+  };
+
+  const demanderImpression = async (sortie: Sortie, dejaConfirmes: number[] = confirmesDuJour) => {
+    setControle({ sortie, etape: 'lecture' });
+    const [lue, etat] = await Promise.all([charger(true), lireObligatoires(date, poste).catch(() => null)]);
+    if (!lue || !etat) {
+      setControle({ sortie, etape: 'echec' });
+      return;
+    }
+    setObligatoires(etat);
+    const vus = new Set(dejaConfirmes);
+    const verdict = validerPrevisionsObligatoires(etat, PREVISIONS_OBLIGATOIRES, vus);
+    if (!verdict.ok) {
+      setControle({
+        sortie,
+        etape: 'manquants',
+        titre: verdict.message,
+        produits: previsionsAPreciser(etat, PREVISIONS_OBLIGATOIRES, vus),
+      });
+      return;
+    }
+    imprimer(sortie, lue.lignes, lue.part ?? part, []);
+  };
+
+  const imprimerSurTicket = (
+    feuilleLue: LigneFournil[],
+    partLue: PartCommandeeJournee | null,
+    trous: PrevisionObligatoire[],
+  ) => {
     const partDeJour = new Map<number, PartFournil>(
-      (part && part.journee === date ? part.bases : []).map((b) => [b.produitId, b]),
+      (partLue && partLue.journee === date ? partLue.bases : []).map((b) => [b.produitId, b]),
     );
+    const idsTrous = new Set(trous.map((t) => t.id));
     const feuille = construireFeuille({
       titre: `Feuille ${LIBELLE_POSTE[poste].toLowerCase()}`,
       dateLongue: formatDateLong(date),
-      manquants,
       alertes: alertesFournil,
-      sections: parCategorie.map(([categorie, liste]) => ({
+      sections: grouperParRayon(avecTrous(feuilleLue, trous, poste)).map(([categorie, liste]) => ({
         titre: categorie,
         lignes: liste.map((l) => ({
           nom: l.produit.nom,
@@ -290,11 +373,12 @@ export default function Fournil() {
           plateauCommandes: l.plateauCommandes ?? null,
           piecesParPlateau: l.produit.piecesParPlateau ?? null,
           derives: formaterDerives(partDeJour.get(l.produitId)?.detail ?? []),
+          aDemander: idsTrous.has(l.produitId) && l.quantitePrevue === null,
         })),
       })),
     });
     // La fenêtre se charge du reste : préparer, déposer dans la file, suivre la sortie.
-    setFeuilleOuverte({ feuille, numero: `Prévisions ${date} ${poste}` });
+    setFeuilleOuverte({ feuille, numero: numeroFeuille(date, poste) });
   };
 
   const faits = lignes.filter((l) => l.faitLe !== null).length;
@@ -329,11 +413,19 @@ export default function Fournil() {
         actions={
           <div className="sans-impression flex flex-wrap items-center gap-2">
             <SelecteurJournee date={date} onChange={setDate} libelle="Fournée" />
-            <Bouton variante="principal" onClick={imprimerSurTicket} disabled={lignes.length === 0}>
-              Imprimer le ticket
+            <Bouton
+              variante="principal"
+              onClick={() => void demanderImpression('ticket')}
+              disabled={lignes.length === 0 || controle?.etape === 'lecture'}
+            >
+              {controle?.etape === 'lecture' ? 'Vérification…' : 'Imprimer le ticket'}
             </Bouton>
             {/* Secours : imprimante de bureau, quand le ticket ne sort pas. */}
-            <Bouton variante="secondaire" onClick={() => window.print()} disabled={lignes.length === 0}>
+            <Bouton
+              variante="secondaire"
+              onClick={() => void demanderImpression('papier')}
+              disabled={lignes.length === 0 || controle?.etape === 'lecture'}
+            >
               Sur papier
             </Bouton>
           </div>
@@ -378,10 +470,10 @@ export default function Fournil() {
         </button>
       </div>
 
-      {manquants.length > 0 ? (
+      {aPreciser.length > 0 ? (
         // Une seule ligne sobre, à côté des boutons d'impression (pas de bandeau).
         <p className="mb-4 text-sm text-attention text-pretty">
-          <span className="font-semibold">Pas encore saisi par le manager :</span> {manquants.join(', ')}
+          <span className="font-semibold">Pas encore saisi par le manager :</span> {aPreciser.map((p) => p.nom).join(', ')}
         </p>
       ) : null}
 
@@ -395,6 +487,9 @@ export default function Fournil() {
                 {a}
               </span>
             ))}
+            {ticketDepasse ? (
+              <span className="sans-impression block">Le ticket déjà imprimé ne les compte pas.</span>
+            ) : null}
           </Alerte>
         </div>
       ) : null}
@@ -463,7 +558,7 @@ export default function Fournil() {
             </Carte>
           ) : null}
 
-          {parCategorie.map(([categorie, liste]) => (
+          {(papier ? grouperParRayon(avecTrous(lignes, papier.trous, poste)) : parCategorie).map(([categorie, liste]) => (
             <Carte key={categorie}>
               <h2 className="border-b border-line px-4 py-2.5 text-sm font-semibold text-ink">
                 {categorie}
@@ -536,7 +631,13 @@ export default function Fournil() {
                       {/* « 12 + 5 » : ce qui sort normalement, et ce qu'une
                           commande ajoute. Le total reste le chiffre à produire,
                           mais le pâtissier voit d'où vient le surplus. */}
-                      {sePlanifieEnPlateaux(ligne.produit.piecesParPlateau) ? (
+                      {ligne.quantitePrevue === null && (ligne.commandeAuto ?? 0) === 0 ? (
+                        // Seulement sur le papier (R85) : obligatoire sans quantité.
+                        <span className="shrink-0 text-right">
+                          <span className="block text-3xl font-semibold leading-none">?</span>
+                          <span className="mt-1 block text-sm font-semibold">à demander au manager</span>
+                        </span>
+                      ) : sePlanifieEnPlateaux(ligne.produit.piecesParPlateau) ? (
                         <QuantiteEnPlateaux
                           prevue={Math.max(0, (ligne.quantitePrevue ?? 0) - commandeManuelle)}
                           commandee={commandeTotale}
@@ -570,6 +671,29 @@ export default function Fournil() {
           ))}
         </div>
       )}
+      {controle?.etape === 'manquants' ? (
+        <FenetrePrevisionsManquantes
+          titre={controle.titre}
+          date={date}
+          produits={controle.produits}
+          onFermer={() => setControle(null)}
+          onEnregistre={(nouveaux) => {
+            const ids = [...confirmesDuJour, ...nouveaux];
+            if (nouveaux.length > 0) setConfirmes({ date, ids });
+            void demanderImpression(controle.sortie, ids);
+          }}
+          onImprimerSans={
+            peutImprimerSans ? () => imprimer(controle.sortie, lignes, part, controle.produits) : undefined
+          }
+        />
+      ) : null}
+      {controle?.etape === 'echec' ? (
+        <FenetreVerificationImpossible
+          onFermer={() => setControle(null)}
+          onReessayer={() => void demanderImpression(controle.sortie)}
+          onImprimerSans={peutImprimerSans ? () => imprimer(controle.sortie, lignes, part, aPreciser) : undefined}
+        />
+      ) : null}
       {feuilleOuverte ? (
         <FenetreImpressionFeuille
           feuille={feuilleOuverte.feuille}

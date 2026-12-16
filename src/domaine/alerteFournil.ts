@@ -6,6 +6,10 @@
 // par src/catalogue/basesFournil.ts), prévient le manager en URGENCE : à cette
 // heure-là ses prévisions sont faites, la commande n'y est pas.
 //
+// R86 (propriétaire, 15/12/2026) — dès que le TICKET DU FOURNIL EST IMPRIMÉ pour une
+// journée, toute commande qui le change alerte aussi, quelle que soit l'heure et même
+// pour un retrait plus lointain : le papier ne se met pas à jour tout seul.
+//
 //  - Tous les produits reliés au fournil, pas seulement le rayon Viennoiserie.
 //  - AUCUNE tolérance : même 1 couque alerte (la tolérance de 9 pièces ne vaut
 //    que pour le préremplissage des prévisions, pas pour l'alerte).
@@ -38,17 +42,20 @@ export function urlPrevisions(journee: string): string {
 export type EcartFournil = { fournil: string; pieces: number };
 
 /**
- * L'alerte est-elle due pour cette journée de retrait ? Après 13h, et seulement
- * pour un retrait le jour même ou le lendemain (au-delà, les prévisions ne sont
- * pas encore faites : les commandes s'y préremplissent).
+ * L'alerte est-elle due pour cette journée de retrait ? Après 13h, pour un retrait le
+ * jour même ou le lendemain (au-delà, les prévisions ne sont pas encore faites : les
+ * commandes s'y préremplissent). Ticket du fournil déjà imprimé (`ticketImprime`, R86) :
+ * à toute heure, pour toute journée qui n'est pas passée.
  */
 export function alerteFournilDue(
   maintenant: { date: string; minutes: number },
   journee: string,
+  ticketImprime = false,
   heureMinutes: number = HEURE_ALERTE_FOURNIL_MINUTES,
 ): boolean {
-  if (maintenant.minutes < heureMinutes) return false;
   const ecart = ecartJours(journee.slice(0, 10), maintenant.date);
+  if (ticketImprime && ecart >= 0) return true;
+  if (maintenant.minutes < heureMinutes) return false;
   return ecart === 0 || ecart === 1;
 }
 
@@ -90,12 +97,22 @@ export function phraseAlerteFournil(a: Pick<AlerteFournil, 'numero' | 'journee' 
   return `Commande n° ${a.numero} pour ${jourEnClair(a.journee, aujourdhui)} : ${texteEcarts(a.ecarts)}.`;
 }
 
-export function notifFournilAModifier(a: AlerteFournil, aujourdhui: string, relance = false): Notification {
+/** `ticketImprime` : la commande est arrivée après le ticket du fournil (R86) — il faut aussi le réimprimer. */
+export function notifFournilAModifier(
+  a: AlerteFournil,
+  aujourdhui: string,
+  { relance = false, ticketImprime = false }: { relance?: boolean; ticketImprime?: boolean } = {},
+): Notification {
+  const sujet = ticketImprime ? 'Commande après le ticket' : 'Fournil à modifier';
   return {
     type: 'fournil_a_modifier',
     cle: `fournil:${a.id}${relance ? ':relance' : ''}`,
-    titre: relance ? 'RAPPEL — Fournil à modifier' : 'URGENT — Fournil à modifier',
-    corps: `${phraseAlerteFournil(a, aujourdhui)} Touchez pour corriger les prévisions.`,
+    titre: `${relance ? 'RAPPEL' : 'URGENT'} — ${sujet}`,
+    corps: `${phraseAlerteFournil(a, aujourdhui)} ${
+      ticketImprime
+        ? 'Le ticket du fournil est déjà imprimé : touchez pour corriger, puis réimprimez-le.'
+        : 'Touchez pour corriger les prévisions.'
+    }`,
     url: urlPrevisions(a.journee.slice(0, 10)),
     urgente: true,
   };

@@ -27,6 +27,8 @@ export type LignePrevision = {
   piecesParPlateau: number | null;
   /** « dont 7 Croissant à la pâte d'amande » ; vide s'il n'y en a pas. */
   derives: string;
+  /** R85 — obligatoire sans quantité : imprimé « ? » à sa place, au lieu de disparaître de la feuille. */
+  aDemander?: boolean;
 };
 
 export type LigneFeuille = {
@@ -53,14 +55,21 @@ export type FeuillePrevisions = {
   sections: SectionFeuille[];
   references: number;
   totalPieces: number;
-  /** Produits obligatoires que le manager n'a pas encore saisis (imprimés en tête du ticket) ; vide = rien à signaler. */
-  manquants: string[];
   /**
    * R79 — commandes prises après 13h pas encore répercutées par le manager (« Commande n° … pour
    * demain : + 30 Croissant. ») : imprimées en tête, encadrées. Vide = rien à signaler.
    */
   alertes: string[];
 };
+
+/**
+ * Nom de la feuille dans la file de l'imprimante. C'est aussi la preuve que le ticket d'un
+ * poste est sorti pour une journée (R86) : l'écran qui imprime et le serveur qui alerte
+ * doivent écrire exactement le même.
+ */
+export function numeroFeuille(journee: string, poste: string): string {
+  return `Prévisions ${journee} ${poste}`;
+}
 
 const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un);
 
@@ -71,6 +80,7 @@ export function quantiteDeLigne(l: LignePrevision): {
   precision: string | null;
   pieces: number;
 } {
+  if (l.aDemander) return { quantite: '?', supplement: null, precision: 'à demander au manager', pieces: 0 };
   const commandeManuelle = l.quantiteCommande ?? 0;
   const commandeTotale = commandeManuelle + (l.commandeAuto ?? 0);
   const pieces = totalAProduire(l.quantitePrevue, l.plateauCommandes);
@@ -104,8 +114,6 @@ export function construireFeuille(entree: {
   /** « Samedi 21 novembre 2026 ». */
   dateLongue: string;
   sections: readonly { titre: string; lignes: readonly LignePrevision[] }[];
-  /** Obligatoires sans quantité (domaine/previsionsObligatoires) ; absent = aucun. */
-  manquants?: readonly string[];
   /** Alertes « Fournil à modifier » ouvertes pour cette journée (domaine/alerteFournil) ; absent = aucune. */
   alertes?: readonly string[];
 }): FeuillePrevisions {
@@ -128,7 +136,6 @@ export function construireFeuille(entree: {
     sections,
     references,
     totalPieces,
-    manquants: [...(entree.manquants ?? [])],
     alertes: [...(entree.alertes ?? [])],
   };
 }

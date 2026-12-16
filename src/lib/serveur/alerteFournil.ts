@@ -20,6 +20,8 @@ import {
   urlPrevisions,
   type EcartFournil,
 } from '@/domaine/alerteFournil';
+import { numeroFeuille } from '@/domaine/feuillePrevisions';
+import { POSTES } from '@/lib/postes';
 import { notifierManager } from '@/lib/serveur/notifications';
 
 /** Ce qu'il faut savoir d'une commande, telle qu'elle est en base (avant ou après l'écriture). */
@@ -48,6 +50,34 @@ function parts(c: CommandePourFournil | null): { journee: string; parts: PartCom
 }
 
 /**
+ * R86 — Produits du fournil (parmi `noms`) dont le ticket est imprimé pour cette journée,
+ * avec l'heure du dernier dépôt. Un ticket réimprimé remplace le précédent dans la file :
+ * son heure est donc toujours celle du papier le plus récent. Un ticket déposé mais pas
+ * encore sorti compte : son contenu ne changera plus.
+ */
+async function ticketParProduit(journee: string, noms: readonly string[]): Promise<Map<string, Date>> {
+  const tickets = await prisma.travailImpression.findMany({
+    where: { commandeId: null, numero: { in: POSTES.map((p) => numeroFeuille(journee, p)) } },
+    select: { numero: true, creeLe: true },
+  });
+  if (tickets.length === 0) return new Map();
+  const heureDe = new Map(tickets.map((t) => [t.numero, t.creeLe]));
+  const produits = await prisma.produit.findMany({ where: { nom: { in: [...noms] } }, select: { nom: true, poste: true } });
+  return new Map(
+    produits.flatMap((p) => {
+      const heure = heureDe.get(numeroFeuille(journee, p.poste));
+      return heure ? [[p.nom, heure] as const] : [];
+    }),
+  );
+}
+
+/** Le ticket date d'avant l'alerte : il ne compte pas cette commande. Réimprimé depuis : plus rien à dire. */
+async function ticketDepasse(a: { journee: string; ecarts: readonly EcartFournil[]; creeLe: Date }): Promise<boolean> {
+  const tickets = await ticketParProduit(a.journee, a.ecarts.map((e) => e.fournil));
+  return [...tickets.values()].some((heure) => heure < a.creeLe);
+}
+
+/**
  * Après une commande créée (`avant` null), modifiée ou annulée : si elle change ce
  * que le fournil doit sortir et que l'alerte est due (domaine), l'enregistre et
  * prévient le manager. Un changement de jour de retrait compte pour les deux journées.
@@ -65,14 +95,20 @@ export async function signalerFournil(
     const b = parts(apres);
     const journees = [...new Set([a?.journee, b?.journee].filter((j): j is string => !!j))];
     for (const journee of journees) {
-      if (!alerteFournilDue(maintenant, journee)) continue;
-      const ecarts = ecartsFournil(a?.journee === journee ? a.parts : [], b?.journee === journee ? b.parts : []);
+      const tous = ecartsFournil(a?.journee === journee ? a.parts : [], b?.journee === journee ? b.parts : []);
+      if (tous.length === 0) continue;
+      // Par produit : avant 13h, seul ce qui change un ticket déjà imprimé alerte (R86).
+      const tickets = await ticketParProduit(journee, tous.map((e) => e.fournil));
+      const ecarts = tous.filter((e) => alerteFournilDue(maintenant, journee, tickets.has(e.fournil)));
       if (ecarts.length === 0) continue;
+      const ticketImprime = ecarts.some((e) => tickets.has(e.fournil));
       const alerte = await prisma.alerteFournil.create({
         data: { journee: new Date(`${journee}T00:00:00Z`), commandeId: commande.id, numero: commande.numero, ecarts },
         select: { id: true },
       });
-      await notifierManager(notifFournilAModifier({ id: alerte.id, numero: commande.numero, journee, ecarts }, maintenant.date));
+      await notifierManager(
+        notifFournilAModifier({ id: alerte.id, numero: commande.numero, journee, ecarts }, maintenant.date, { ticketImprime }),
+      );
     }
   } catch (e) {
     journaliser({
@@ -95,6 +131,8 @@ export type VueAlerteFournil = {
   /** Prévisions de la journée concernée. */
   url: string;
   creeLe: string;
+  /** R86 : le ticket du fournil est sorti avant cette commande, et n'a pas été réimprimé depuis. */
+  ticketDejaImprime: boolean;
 };
 
 function lireEcarts(valeur: unknown): EcartFournil[] {
@@ -116,7 +154,7 @@ export async function listerAlertesFournil(journee?: string, instant: Date = new
     orderBy: { creeLe: 'asc' },
     take: 50,
   });
-  return alertes.map((a) => {
+  return Promise.all(alertes.map(async (a) => {
     const jour = a.journee.toISOString().slice(0, 10);
     const ecarts = lireEcarts(a.ecarts);
     return {
@@ -127,8 +165,9 @@ export async function listerAlertesFournil(journee?: string, instant: Date = new
       phrase: phraseAlerteFournil({ numero: a.numero, journee: jour, ecarts }, aujourdhui),
       url: urlPrevisions(jour),
       creeLe: a.creeLe.toISOString(),
+      ticketDejaImprime: await ticketDepasse({ journee: jour, ecarts, creeLe: a.creeLe }),
     };
-  });
+  }));
 }
 
 /** « C'est corrigé » : les alertes citées passent « traitées », avec le prénom et l'heure. Rien n'est effacé. */
@@ -149,7 +188,9 @@ export async function relancerAlertesFournil(instant: Date = new Date()): Promis
   for (const a of ouvertes) {
     if (!relanceFournilDue({ creeA: maintenantBruxelles(a.creeLe), relanceLe: a.relanceLe, traiteeLe: a.traiteeLe }, maintenant)) continue;
     const journee = a.journee.toISOString().slice(0, 10);
-    await notifierManager(notifFournilAModifier({ id: a.id, numero: a.numero, journee, ecarts: lireEcarts(a.ecarts) }, maintenant.date, true));
+    const ecarts = lireEcarts(a.ecarts);
+    const ticketImprime = await ticketDepasse({ journee, ecarts, creeLe: a.creeLe });
+    await notifierManager(notifFournilAModifier({ id: a.id, numero: a.numero, journee, ecarts }, maintenant.date, { relance: true, ticketImprime }));
     await prisma.alerteFournil.update({ where: { id: a.id }, data: { relanceLe: instant } });
   }
   await prisma.alerteFournil.deleteMany({ where: { creeLe: { lt: new Date(instant.getTime() - 30 * 86_400_000) } } });

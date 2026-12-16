@@ -90,3 +90,8 @@ test('R79 : les alertes « Fournil à modifier » de la journée sont portées p
   });
   assert.deepEqual(f.alertes, ['Commande n° 2026-0412 pour demain : + 30 Croissant.']);
 });
+
+test('R85 : un obligatoire sans quantité sort « ? », jamais 0, et ne compte aucune pièce', () => {
+  const q = quantiteDeLigne(ligne('Maton fromage', { quantitePrevue: null, aDemander: true }));
+  assert.deepEqual(q, { quantite: '?', supplement: null, precision: 'à demander au manager', pieces: 0 });
+});

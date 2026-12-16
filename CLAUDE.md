@@ -96,6 +96,26 @@ l'alerte** : même 1 pièce (la tolérance de 9 ne vaut que pour le prérempliss
 au premier plan jusqu'à « C'est corrigé », mention sur l'écran et la feuille du fournil,
 **une relance à 20h**. Rien n'est bloqué. Table `AlerteFournil` ; règles :
 `src/domaine/alerteFournil.ts` ; envoi : `src/lib/serveur/alerteFournil.ts`.
+**Commande après le ticket** (propriétaire, 15/12/2026, R86) : dès que le **ticket** du fournil d'une
+journée est imprimé, toute commande (prise, modifiée, annulée) qui change un produit de ce ticket
+alerte le manager **à toute heure**, même avant 13h et même pour un retrait plus lointain :
+« URGENT — Commande après le ticket … corriger, puis réimprimez-le ». Même bandeau, même relance.
+Réimprimer enlève la mention « ticket déjà imprimé », **pas** l'alerte (« C'est corrigé » reste à
+toucher). Preuve de l'impression = la file `TravailImpression`, sous le nom `numeroFeuille`
+(`src/domaine/feuillePrevisions.ts`) ; « Sur papier » n'y laisse pas de trace (question 150).
+
+**Produits obligatoires : pas d'impression sans eux** (décisions du propriétaire, 29/11 et 15/12/2026,
+R85) : 14 produits (donnée `src/lib/inventaire/previsionsObligatoires.ts` : viennoiserie de la feuille
+pâtissier + les deux coques croquantes) doivent recevoir une quantité. **Vide = oublié, « 0 » = pas
+aujourd'hui.** « Imprimer le ticket » et « Sur papier » **relisent le serveur** ; s'il en manque un, rien
+ne s'imprime (`ERR_PREVISION_OBLIGATOIRE`) : une fenêtre montre **les champs manquants à remplir**, puis
+« Enregistrer et imprimer ». Au-delà de 3 : « Tu as oublié pas mal de produits ». Pas de bandeau. Un
+produit où **seule la commande client** est comptée (« + 6 » prérempli, magasin vide) est demandé aussi,
+une fois par jour et par appareil. Profils Pâtissier et Boulanger : sortie « Imprimer avec « ? » à la
+place » (« ? à demander au manager » à son rang) ; **le manager ne l'a pas**. Vérification impossible
+(réseau) : pas d'impression, « Réessayer ». La saisie des prévisions n'est pas bloquée, seule
+l'impression l'est. Règles : `src/domaine/previsionsObligatoires.ts` ; lecture :
+`src/lib/inventaire/lireObligatoires.ts` ; fenêtre : `src/components/FenetrePrevisionsManquantes.tsx`.
 
 **« Fermez le garage »** (décision du propriétaire, 04/12/2026, R80) : le **manager** touche le bouton
 « Garage » (barre du haut, tous ses écrans) ; les tablettes des **vendeurs** sonnent, **disent à voix

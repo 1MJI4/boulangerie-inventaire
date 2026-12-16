@@ -28,6 +28,23 @@ test('retrait le jour même ou le lendemain ; pas au-delà, pas dans le passé',
   assert.equal(alerteFournilDue(m, '2026-12-02'), false);
 });
 
+test('R86 : ticket déjà imprimé → alerte à toute heure, même pour un retrait lointain, jamais pour le passé', () => {
+  const matin = { date: JEUDI, minutes: 11 * 60 };
+  assert.equal(alerteFournilDue(matin, JEUDI, true), true);
+  assert.equal(alerteFournilDue(matin, '2026-12-04', true), true);
+  assert.equal(alerteFournilDue(matin, '2026-12-07', true), true);
+  assert.equal(alerteFournilDue(matin, '2026-12-02', true), false);
+  assert.equal(alerteFournilDue(matin, '2026-12-04', false), false, 'sans ticket : toujours 13h');
+});
+
+test('R86 : la notification dit que le ticket est sorti et qu’il faut le réimprimer', () => {
+  const a = { id: 8, numero: '2026-0500', journee: '2026-12-04', ecarts: [{ fournil: 'Maton fromage', pieces: 10 }] };
+  const n = notifFournilAModifier(a, JEUDI, { ticketImprime: true });
+  assert.equal(n.titre, 'URGENT — Commande après le ticket');
+  assert.equal(n.corps, 'Commande n° 2026-0500 pour demain : + 10 Maton fromage. Le ticket du fournil est déjà imprimé : touchez pour corriger, puis réimprimez-le.');
+  assert.equal(notifFournilAModifier(a, JEUDI, { ticketImprime: true, relance: true }).titre, 'RAPPEL — Commande après le ticket');
+});
+
 test('aucune tolérance : 1 seule couque alerte (propriétaire, 03/12/2026)', () => {
   const ligne: LigneCommandee = { cleCatalogue: 'viennoiserie/couque-au-beurre', libelle: 'Couque au beurre', quantite: 1, unite: 'piece', statutCommande: 'a_imprimer' };
   const ecarts = ecartsFournil([], partCommandeeParBase([ligne], BASES_FOURNIL));
@@ -65,7 +82,7 @@ test('notification : urgente, ouvre les prévisions du bon jour, sans nom de cli
   assert.equal(n.type, 'fournil_a_modifier');
   assert.equal(n.url, '/saisie-prevue?journee=2026-12-04');
   assert.equal(n.titre, 'URGENT — Fournil à modifier');
-  const relance = notifFournilAModifier({ id: 7, numero: '2026-0412', journee: '2026-12-04', ecarts: [] }, JEUDI, true);
+  const relance = notifFournilAModifier({ id: 7, numero: '2026-0412', journee: '2026-12-04', ecarts: [] }, JEUDI, { relance: true });
   assert.notEqual(relance.cle, n.cle, 'la relance a sa propre clé, sinon elle ne partirait pas');
 });
 

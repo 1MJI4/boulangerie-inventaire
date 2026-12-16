@@ -823,3 +823,17 @@ l'avez pas confirmé ici.
      qui modifie est gardé dans le brouillon (avec l'heure, l'ancien et le nouveau total), mais
      il n'est montré sur aucun écran. Une réponse en une phrase suffit : « Gardez le premier
      prénom » ou « Mettez le dernier ». *(en attendant : le prénom de la création.)*
+
+### Impression de la feuille du fournil (15/12/2026)
+
+149. **Le pâtissier peut-il imprimer la feuille s'il manque une quantité obligatoire ?** Le manager,
+     lui, ne peut pas : il doit remplir les champs (ou mettre 0). Le pâtissier, seul la nuit,
+     garde un bouton « Imprimer avec « ? » à la place » : le produit oublié sort sur la feuille
+     avec « ? à demander au manager ». Une réponse en une phrase suffit : « Oui, gardez le bouton »
+     ou « Non, personne n'imprime ». *(en attendant : le bouton existe pour le pâtissier et le
+     boulanger.)*
+
+150. **La feuille du fournil est-elle parfois imprimée « Sur papier » plutôt qu'en ticket ?**
+     L'alerte « Commande après le ticket » se base sur le ticket de l'imprimante du magasin :
+     l'application ne sait pas qu'une feuille est sortie sur papier. *(en attendant : après une
+     feuille « Sur papier », seule l'alerte d'après 13h, pour aujourd'hui ou demain, fonctionne.)*

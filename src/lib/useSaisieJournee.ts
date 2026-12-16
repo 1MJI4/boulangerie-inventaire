@@ -184,6 +184,8 @@ export function useSaisieJournee({
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const envoiEnCours = useRef(false);
   const reprise = useRef(false);
+  /** Écran quitté : plus de minuteur pour rattraper ce qui a été tapé pendant l'envoi. */
+  const quitte = useRef(false);
 
   // Miroir des valeurs, écrit au chargement puis à chaque frappe. Il sert à
   // lire l'état le plus récent sans dépendre du cycle de rendu — indispensable
@@ -339,11 +341,15 @@ export function useSaisieJournee({
     const instantane = new Map(aEnvoyer.map((id) => [id, valeursRef.current[id] ?? '']));
     const signalesAuDepart = new Set(aEnvoyer.filter((id) => pasSortisRef.current.has(id)));
     let relancer = false;
+    let envoye = false;
 
     try {
       const reponse = await fetch('/api/inventaires', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // Écran fermé ou téléphone verrouillé pendant l'envoi : la requête va au bout
+        // (le navigateur limite ces envois à 64 Ko, d'où la borne).
+        keepalive: aEnvoyer.length <= 150,
         body: JSON.stringify({
           dateInventaire: date,
           inventaires: aEnvoyer.map((id) => {
@@ -400,6 +406,7 @@ export function useSaisieJournee({
       }
       synchroniserCompteur();
 
+      envoye = true;
       setDerniereSauvegarde(new Date());
       setMessageErreur(null);
       setStatut(modifies.current.size > 0 ? 'brouillon' : 'enregistre');
@@ -415,7 +422,8 @@ export function useSaisieJournee({
       envoiEnCours.current = false;
       enVol.current = new Set();
       // Une ligne refusée vient de sortir de la file : les autres repartent tout de suite.
-      if (relancer) {
+      // Écran quitté pendant l'envoi : la dernière frappe repart aussi (jamais après un échec).
+      if (relancer || (envoye && quitte.current && modifies.current.size > 0)) {
         if (minuteur.current) clearTimeout(minuteur.current);
         minuteur.current = setTimeout(() => void envoyerRef.current(), 0);
       }
@@ -527,10 +535,11 @@ export function useSaisieJournee({
     return () => window.removeEventListener('online', auRetour);
   }, [envoyer]);
 
-  // Onglet remis au premier plan : on tente aussi de vider la file.
+  // Onglet quitté ou remis au premier plan : on tente aussi de vider la file.
   useEffect(() => {
     const auReveil = () => {
-      if (document.visibilityState === 'visible' && modifies.current.size > 0) void envoyer();
+      // À l'aller aussi : téléphone verrouillé juste après la dernière frappe, la saisie part quand même.
+      if (modifies.current.size > 0) void envoyer();
     };
     document.addEventListener('visibilitychange', auReveil);
     return () => document.removeEventListener('visibilitychange', auReveil);
@@ -545,8 +554,16 @@ export function useSaisieJournee({
     return () => window.removeEventListener('beforeunload', avantFermeture);
   }, []);
 
-  useEffect(() => () => {
-    if (minuteur.current) clearTimeout(minuteur.current);
+  // Écran quitté (« Prévisions » → « Fournil ») : ce qui vient d'être tapé part tout de
+  // suite. Sans cela, les derniers produits de la liste restaient sur l'appareil jusqu'à
+  // la prochaine ouverture de l'écran, et manquaient au fournil (15/12/2026).
+  useEffect(() => {
+    quitte.current = false;
+    return () => {
+      quitte.current = true;
+      if (minuteur.current) clearTimeout(minuteur.current);
+      if (modifies.current.size > 0) void envoyerRef.current();
+    };
   }, []);
 
   /* -------------------------------------------------------------- Dérivés */

@@ -579,12 +579,15 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
   },
   ERR_PREVISION_OBLIGATOIRE: {
     niveau: 'bloquant',
-    cas: 'Prévisions du fournil : un produit obligatoire (viennoiserie de la feuille pâtissier, coques croquantes) n’a pas de quantité (29/11/2026).',
+    cas: 'Impression de la feuille du fournil : un produit obligatoire (viennoiserie de la feuille pâtissier, coques croquantes) n’a pas de quantité (R85, 29/11 et 15/12/2026).',
+    // Au-delà de 3 oublis : la phrase demandée par le propriétaire, à la lettre (15/12/2026).
     message: (p) =>
       p.noms.length === 1
-        ? `Il manque la quantité de « ${p.noms[0]} ». Tapez le nombre voulu, ou 0 s’il n’y en a pas aujourd’hui.`
-        : `Il manque la quantité de ${p.noms.length} produits : ${p.noms.join(', ')}. Tapez le nombre voulu, ou 0 s’il n’y en a pas aujourd’hui.`,
-    correction: () => 'Aller au premier produit',
+        ? `Il manque la quantité de « ${p.noms[0]} ».`
+        : p.noms.length <= 3
+          ? `Il manque la quantité de ${p.noms.length} produits.`
+          : `Tu as oublié pas mal de produits : ${p.noms.length} quantités à remplir.`,
+    correction: () => 'Enregistrer et imprimer',
   },
   ERR_VIANDE_MANQUANTE: {
     niveau: 'bloquant',

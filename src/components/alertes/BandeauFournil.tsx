@@ -3,7 +3,8 @@
 // src/components/alertes/BandeauFournil.tsx
 //
 // R79 (propriétaire, 03/12/2026) — « Fournil à modifier ». Profil manager : tant
-// qu'une commande prise après 13h (retrait aujourd'hui ou demain) n'est pas
+// qu'une commande prise après 13h (retrait aujourd'hui ou demain), ou après le ticket
+// du fournil déjà imprimé (R86, 15/12/2026), n'est pas
 // répercutée au fournil, un bandeau rouge reste AU PREMIER PLAN, sur tous les
 // écrans. Il dit quoi changer, ouvre les prévisions du bon jour, et ne s'en va
 // qu'avec « C'est corrigé ». La notification système prévient ; le bandeau, lui,
@@ -12,7 +13,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 
-type Alerte = { id: number; journee: string; phrase: string; url: string };
+type Alerte = { id: number; journee: string; phrase: string; url: string; ticketDejaImprime?: boolean };
 
 /** Le manager a la tablette en main : on relit souvent. */
 const INTERVALLE_MS = 45_000;
@@ -82,6 +83,11 @@ export function BandeauFournil() {
               {a.phrase}
             </p>
           ))}
+          {alertes.some((a) => a.ticketDejaImprime) ? (
+            <p className="mt-0.5 text-sm font-medium text-pretty">
+              Le ticket du fournil est déjà imprimé : corrigez les prévisions, puis réimprimez-le.
+            </p>
+          ) : null}
           {erreur ? <p className="mt-1 text-sm font-medium">{erreur}</p> : null}
         </div>
         <div className="flex shrink-0 gap-2">

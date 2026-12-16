@@ -763,6 +763,7 @@ export async function POST(request: Request) {
     // R72 : la commande augmente ce que le fournil doit sortir ce jour-là.
     if (!rejoue) await recalculerApresCommande([jourIso(commande.retraitLe)], route);
     // R79 : après 13h, pour aujourd'hui ou demain, le manager est alerté en urgence (fournil à modifier).
+    // R86 : à toute heure si le ticket du fournil de cette journée est déjà imprimé.
     if (!rejoue) void signalerFournil({ id: commande.id, numero: commande.numero }, null, commande, route);
     // Le manager est prévenu sur ses appareils (21/11/2026) ; sans attente, sans jamais gêner la vente.
     if (!rejoue) {
