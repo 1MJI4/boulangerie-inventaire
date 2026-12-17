@@ -374,6 +374,11 @@ export type ContexteLigne = Pick<
   lignesDejaEnregistrees?: readonly { produitId: string | null; quantite?: number | null }[];
 };
 
+/** Contexte de contrôle d'une ligne, tiré du contexte de commande (R87 : lignes déjà enregistrées). */
+export function contexteDeLigne(ctx: ContexteCommande): ContexteLigne {
+  return { ...ctx, lignesDejaEnregistrees: ctx.existante?.lignes };
+}
+
 /**
  * R87 : cette ligne est-elle une ligne déjà enregistrée ? Même produit qu'une ligne
  * de la commande avant modification ; chaque ligne enregistrée n'en couvre qu'UNE
@@ -868,7 +873,7 @@ function analyser(c: CommandeSaisie, ctx: ContexteCommande): Analyse {
     if (h !== undefined) heureRetrait = h;
   }
 
-  const ctxLigne: ContexteLigne = { ...ctx, lignesDejaEnregistrees: ctx.existante?.lignes };
+  const ctxLigne = contexteDeLigne(ctx);
   const resultatsLignes = c.lignes.map((l, i) => controlerLigne(l, i, c.datePrise, ctxLigne, c.lignes));
   // Ancien format (tablette pas à jour, file hors ligne) : l'écriture et la photo
   // de la COMMANDE deviennent celles de son premier gâteau (lot 2, 28/10/2026).

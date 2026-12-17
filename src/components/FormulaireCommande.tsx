@@ -63,6 +63,7 @@ import { ListeSignalements, type SignalementAffichable } from '@/components/sign
 import { RappelApresAction, RappelChargement } from '@/components/rappels';
 import {
   blocagesCommande,
+  contexteDeLigne,
   controlerCommande,
   controlerLigne,
   LONGUEUR_MAX_UNITE_LIBRE,
@@ -162,7 +163,7 @@ import {
   tuilesRaccourcis,
   versCommandeSaisie,
   type CatalogueCommande,
-  lignesDejaEnregistrees,
+  etatExistantPourControle,
   taillesInterditesDuCatalogue,
   type ContexteCalendrier,
   type EtapeCommande,
@@ -670,13 +671,7 @@ function SaisieCommande({
       supplementPhoto: SUPPLEMENT_PHOTO,
       aujourdhui: cal.aujourdhui,
       existante: commande
-        ? {
-            statut: commande.statut,
-            retraitLe: commande.retraitLe,
-            anonymiseeLe: commande.anonymiseeLe,
-            // R87 : lignes déjà enregistrées (gardées même dans une taille fermée depuis).
-            lignes: lignesDejaEnregistrees(commande.lignes),
-          }
+        ? etatExistantPourControle(commande)
         : null,
       joursAvantArchivage: JOURS_AVANT_ARCHIVAGE,
     };
@@ -686,7 +681,7 @@ function SaisieCommande({
   const saisie = prise ? versCommandeSaisie(etat, catalogue, prise) : null;
 
   // R87 : le contrôle ligne à ligne lit les lignes enregistrées comme `controlerCommande`.
-  const ctxLigne = ctx ? { ...ctx, lignesDejaEnregistrees: ctx.existante?.lignes } : null;
+  const ctxLigne = ctx ? contexteDeLigne(ctx) : null;
   const resultatsLignes: (Resultat<LigneControlee> | null)[] =
     saisie && ctxLigne && prise
       ? lignes.map((l, i) =>

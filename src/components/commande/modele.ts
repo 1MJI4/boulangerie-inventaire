@@ -11,6 +11,7 @@
 
 import type { Echec, Resultat } from '../../domaine/resultat.ts';
 import type { DateISO, Deverrouillage, FicheTarifee, Forme, PrixRegle, ProduitRegle, RegimePrix, SortieRemplacement } from '../../domaine/types.ts';
+import type { StatutCommande } from '../../domaine/coherence.ts';
 import type { CommandeSaisie, LigneSaisie, ResoudreProduit } from '../../domaine/commande.ts';
 import { POSTES_LIBRES, type PosteLibre } from '../../domaine/postes.ts';
 import { gateauxDeLigneLibre, quantiteAvecUnite, resoudreDepuisCatalogue } from '../../domaine/commande.ts';
@@ -661,6 +662,25 @@ export function lignesDejaEnregistrees(
   lignes: readonly Pick<LigneEnregistree, 'quantite' | 'produitCatalogue'>[],
 ): { produitId: string | null; quantite: number }[] {
   return lignes.map((l) => ({ produitId: l.produitCatalogue?.cleCatalogue ?? null, quantite: l.quantite }));
+}
+
+/**
+ * État de la commande avant modification, tel que le domaine le lit (`existante`) :
+ * statut, jour de retrait, anonymisation, et les lignes enregistrées (R87). Utilisé par la
+ * route et la tablette ; sans `lignes`, une ligne en taille fermée depuis serait refusée.
+ */
+export function etatExistantPourControle(c: {
+  statut: StatutCommande;
+  retraitLe: string;
+  anonymiseeLe: string | null;
+  lignes: readonly Pick<LigneEnregistree, 'quantite' | 'produitCatalogue'>[];
+}) {
+  return {
+    statut: c.statut,
+    retraitLe: c.retraitLe,
+    anonymiseeLe: c.anonymiseeLe,
+    lignes: lignesDejaEnregistrees(c.lignes),
+  };
 }
 
 /**

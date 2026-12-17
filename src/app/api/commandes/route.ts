@@ -60,7 +60,7 @@ import {
   type StatutCommande,
 } from '@/domaine/coherence';
 import { validerHeureRetrait } from '@/domaine/reglement';
-import { estLigneAncienTarif, lignesDejaEnregistrees, lignesIdentiques, refusAncienTarif } from '@/components/commande/modele';
+import { estLigneAncienTarif, etatExistantPourControle, lignesIdentiques, refusAncienTarif } from '@/components/commande/modele';
 import {
   accordManquant,
   ligneCouverte,
@@ -973,13 +973,13 @@ export async function PATCH(request: Request) {
         // Prix au tarif de la date de PRISE d'origine (R4) ; « aujourd'hui » = jour de la modification.
         const prise = priseBruxelles(existante.priseLe);
         const aujourdhui = priseBruxelles(maintenant).datePrise;
-        const etatExistant = {
+        // R87 : `lignes` = lignes déjà enregistrées, gardées même dans une taille fermée depuis.
+        const etatExistant = etatExistantPourControle({
           statut,
           retraitLe: jourIso(existante.retraitLe),
           anonymiseeLe: existante.anonymiseeLe ? existante.anonymiseeLe.toISOString() : null,
-          // R87 : une ligne déjà enregistrée dans une taille fermée depuis est gardée.
-          lignes: lignesDejaEnregistrees(existante.lignes),
-        };
+          lignes: existante.lignes,
+        });
         const gerant = gerantActif(request, garde.tablette);
         const lignesRecues = Array.isArray(corps.lignes) ? (corps.lignes as LigneEntrante[]) : [];
         let apres: Apres;
