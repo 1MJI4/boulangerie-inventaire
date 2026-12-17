@@ -23,8 +23,8 @@ import type { JourFerme } from '../../domaine/calendrier.ts';
 import { decalerJours, estDateISO } from '../../domaine/calendrier.ts';
 import { heureChamp, lireHeure } from '../../domaine/reglement.ts';
 import { formaterQuantite } from '../../domaine/unites.ts';
-import type { DelaisCommande, PlageOuverture, RegleSupplementParPersonne, ReglementCommande } from '../../domaine/constantes.ts';
-import { FAMILLE_SUPPLEMENT, FAMILLES_GATEAU, SUPPLEMENT_ECRITURE, SUPPLEMENT_PHOTO } from '../../domaine/constantes.ts';
+import type { DelaisCommande, PlageOuverture, RegleSupplementParPersonne, ReglementCommande, TailleInterdite } from '../../domaine/constantes.ts';
+import { FAMILLE_SUPPLEMENT, FAMILLES_GATEAU, SUPPLEMENT_ECRITURE, SUPPLEMENT_PHOTO, TAILLES_INTERDITES } from '../../domaine/constantes.ts';
 import type { ChoixGout } from '../../domaine/gouts.ts';
 import { demandeUneViande, goutsInitiaux, motDuChoix } from '../../domaine/gouts.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
@@ -60,7 +60,17 @@ export type CatalogueCommande = {
    * Absent = aucun ajout.
    */
   gateauxAjoutes?: readonly GateauAjoute[];
+  /**
+   * R87 : tailles de gâteaux fermées (journal en base), lues par le serveur à chaque envoi.
+   * Absent (copie gardée avant la mise à jour) = liste d'origine : refuser, jamais « tout ouvert ».
+   */
+  taillesInterdites?: readonly TailleInterdite[];
 };
+
+/** Tailles fermées du catalogue reçu ; champ absent (ou pas de catalogue) → liste d'origine. */
+export function taillesInterditesDuCatalogue(c: CatalogueCommande | null): readonly TailleInterdite[] {
+  return c?.taillesInterdites ?? TAILLES_INTERDITES;
+}
 
 /** GET /api/calendrier : de quoi rejouer le domaine sur la tablette. */
 export type ContexteCalendrier = {
@@ -641,6 +651,17 @@ export type LigneEnregistree = {
   sousPlancherAutorisePar?: string | null;
   ligneLibreAutoriseePar?: string | null;
 };
+
+/**
+ * R87 : lignes enregistrées d'une commande modifiée, telles que le domaine les compare
+ * (`existante.lignes`) : produit = clé du catalogue de commande (null pour une ligne libre
+ * ou ancienne), quantité enregistrée. Même fonction sur la tablette et au serveur.
+ */
+export function lignesDejaEnregistrees(
+  lignes: readonly Pick<LigneEnregistree, 'quantite' | 'produitCatalogue'>[],
+): { produitId: string | null; quantite: number }[] {
+  return lignes.map((l) => ({ produitId: l.produitCatalogue?.cleCatalogue ?? null, quantite: l.quantite }));
+}
 
 /**
  * Ligne antérieure au lot 2 : ni produit du catalogue, ni accord du gérant.

@@ -90,7 +90,6 @@ import {
   REGLES_FORME,
   SUPPLEMENTS_PAR_PERSONNE,
   SUPPLEMENT_ECRITURE as SUPPLEMENT_ECRITURE_DOMAINE,
-  TAILLES_INTERDITES,
 } from '@/domaine/constantes';
 import { tailleGrisee } from '@/domaine/taillesInterdites';
 import { goutDeLaLigne } from '@/domaine/prixComptoir';
@@ -163,6 +162,8 @@ import {
   tuilesRaccourcis,
   versCommandeSaisie,
   type CatalogueCommande,
+  lignesDejaEnregistrees,
+  taillesInterditesDuCatalogue,
   type ContexteCalendrier,
   type EtapeCommande,
   type EtatFormulaire,
@@ -662,14 +663,20 @@ function SaisieCommande({
       goutsSurCommande: GOUTS_SUR_COMMANDE,
       // R63 : forme carré / rond ; R65 : tailles qui ne se font pas (décisions du 26/10/2026).
       formes: REGLES_FORME,
-      taillesInterdites: TAILLES_INTERDITES,
+      taillesInterdites: taillesInterditesDuCatalogue(catalogue),
       // Écriture sur un gâteau = supplément Écriture au bon, toujours (28/10/2026).
       supplementEcriture: SUPPLEMENT_ECRITURE_DOMAINE,
       // Photo à imprimer sur un gâteau = supplément Photo, une fois par gâteau (28/10/2026).
       supplementPhoto: SUPPLEMENT_PHOTO,
       aujourdhui: cal.aujourdhui,
       existante: commande
-        ? { statut: commande.statut, retraitLe: commande.retraitLe, anonymiseeLe: commande.anonymiseeLe }
+        ? {
+            statut: commande.statut,
+            retraitLe: commande.retraitLe,
+            anonymiseeLe: commande.anonymiseeLe,
+            // R87 : lignes déjà enregistrées (gardées même dans une taille fermée depuis).
+            lignes: lignesDejaEnregistrees(commande.lignes),
+          }
         : null,
       joursAvantArchivage: JOURS_AVANT_ARCHIVAGE,
     };
@@ -678,13 +685,15 @@ function SaisieCommande({
   const prise = cal && catalogue ? { datePrise: catalogue.date, heurePrise: cal.heure } : null;
   const saisie = prise ? versCommandeSaisie(etat, catalogue, prise) : null;
 
+  // R87 : le contrôle ligne à ligne lit les lignes enregistrées comme `controlerCommande`.
+  const ctxLigne = ctx ? { ...ctx, lignesDejaEnregistrees: ctx.existante?.lignes } : null;
   const resultatsLignes: (Resultat<LigneControlee> | null)[] =
-    saisie && ctx && prise
+    saisie && ctxLigne && prise
       ? lignes.map((l, i) =>
           // Pendant la saisie, une ligne sans quantité (taille pas encore choisie) n'est pas
           // jugée : pas de rouge prématuré. Dès « Valider », elle l'est, et son message
           // s'affiche sur la ligne (sinon la validation bloquait sans rien dire, 22/10/2026).
-          l.quantite === null && l.produitId !== null && !tentative ? null : controlerLigne(saisie.lignes[i], i, prise.datePrise, ctx, saisie.lignes),
+          l.quantite === null && l.produitId !== null && !tentative ? null : controlerLigne(saisie.lignes[i], i, prise.datePrise, ctxLigne, saisie.lignes),
         )
       : lignes.map(() => null);
   // Commande prise avec l'ancien tarif (lignes hors catalogue, sans accord) et
@@ -708,7 +717,7 @@ function SaisieCommande({
   // Total pendant la saisie (audit du 28/10/2026) : lignes admises + lignes encore
   // refusées dont le montant se calcule (domaine) ; jamais présenté comme définitif
   // tant qu'une ligne n'est pas complète (« <montant> + à compléter »).
-  const enCours = saisie && ctx && prise ? totalEnCours(saisie.lignes, prise.datePrise, ctx) : null;
+  const enCours = saisie && ctxLigne && prise ? totalEnCours(saisie.lignes, prise.datePrise, ctxLigne) : null;
   const totalTarif = enCours?.totalCentimes ?? 0;
   const total = succesCommande?.donnees.totalCentimes ?? totalConvenu ?? totalTarif;
   const totalComplet = succesCommande !== null || totalConvenu !== null || enCours === null || enCours.complet;
@@ -1832,7 +1841,7 @@ function SaisieCommande({
                       ficheComptoirPourTaille(gateauDeLaLigne(ligne), t, catalogue, correspondances, ligne.gouts)?.prix.prixCentimes ?? null
                     }
                     tailleImpossible={(t) =>
-                      tailleGrisee(gateauDeLaLigne(ligne), t, goutDeLaLigne(ligne.gouts), TAILLES_INTERDITES, correspondances)
+                      tailleGrisee(gateauDeLaLigne(ligne), t, goutDeLaLigne(ligne.gouts), taillesInterditesDuCatalogue(catalogue), correspondances)
                     }
                     onTaille={(t) =>
                       setLignes((ls) => ls.map((l, j) => (j === i ? choisirTaille(l, t, catalogue, correspondances) : l)))

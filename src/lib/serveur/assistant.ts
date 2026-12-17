@@ -36,7 +36,7 @@ import {
   type ResumeDemande,
 } from '../../domaine/assistant.ts';
 import { estDateISO, formaterDate, type JourFerme } from '../../domaine/calendrier.ts';
-import { JOURS_ISO_CLES, REGLES_FORME, TAILLES_INTERDITES, type ReglementCommande } from '../../domaine/constantes.ts';
+import { JOURS_ISO_CLES, REGLES_FORME, type ReglementCommande } from '../../domaine/constantes.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { nomJour, nomJourIso } from '../../domaine/reglement.ts';
 import { succes, type Echec } from '../../domaine/resultat.ts';
@@ -47,6 +47,7 @@ import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { clesHorsCommande, lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
+import { lireTaillesInterdites } from '../../catalogue/taillesBase.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
 import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
@@ -556,7 +557,7 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
       correspondancesComptoir: correspondances.donnees,
       goutsSurCommande: GOUTS_SUR_COMMANDE,
       formes: REGLES_FORME,
-      taillesInterdites: TAILLES_INTERDITES,
+      taillesInterdites: await lireTaillesInterdites(),
       aujourdhui,
       heure,
       libellesSelonGout: LIBELLES_SELON_GOUT,

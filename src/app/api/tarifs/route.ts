@@ -19,6 +19,7 @@ import { prisma } from '@/lib/prisma';
 import { reponseEchec, traiterErreur } from '@/lib/erreurBase';
 import { exigerRole } from '@/lib/auth/garde';
 import { lireGateauxAjoutes, listerParCategorieServeur } from '@/catalogue/serveur';
+import { lireTaillesInterdites } from '@/catalogue/taillesBase';
 import { signaler } from '@/domaine/messages';
 import { estDateISO } from '@/domaine/calendrier';
 import { priseBruxelles } from '@/app/api/commandes/contexteServeur';
@@ -84,7 +85,9 @@ export async function GET(request: Request) {
         },
       })),
     );
-    return NextResponse.json({ date, fiches, gateauxAjoutes: gateauxAjoutes.donnees }, { headers: { 'Cache-Control': 'no-store' } });
+    // R87 : tailles fermées (journal en base). Jamais d'erreur : repli sur la liste d'origine.
+    const taillesInterdites = await lireTaillesInterdites();
+    return NextResponse.json({ date, fiches, gateauxAjoutes: gateauxAjoutes.donnees, taillesInterdites }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const { corps, statut } = traiterErreur(error, 'GET /api/tarifs');
     return NextResponse.json(corps, { status: statut });

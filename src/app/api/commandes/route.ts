@@ -60,7 +60,7 @@ import {
   type StatutCommande,
 } from '@/domaine/coherence';
 import { validerHeureRetrait } from '@/domaine/reglement';
-import { estLigneAncienTarif, lignesIdentiques, refusAncienTarif } from '@/components/commande/modele';
+import { estLigneAncienTarif, lignesDejaEnregistrees, lignesIdentiques, refusAncienTarif } from '@/components/commande/modele';
 import {
   accordManquant,
   ligneCouverte,
@@ -73,7 +73,8 @@ import {
   type AccordsNonConfirmes,
 } from '@/components/commande/accords';
 import { decalerJours, estDateISO, validerDateRetrait } from '@/domaine/calendrier';
-import { JOURS_AVANT_ARCHIVAGE, REGLES_FORME, SUPPLEMENT_ECRITURE, SUPPLEMENT_PHOTO, TAILLES_INTERDITES } from '@/domaine/constantes';
+import { JOURS_AVANT_ARCHIVAGE, REGLES_FORME, SUPPLEMENT_ECRITURE, SUPPLEMENT_PHOTO } from '@/domaine/constantes';
+import { lireTaillesInterdites } from '@/catalogue/taillesBase';
 import { signaler } from '@/domaine/messages';
 import { changementsLisibles, detailModification, type Apres, type LigneTexte } from '@/components/commande/historique';
 import type { Echec, Signalement } from '@/domaine/resultat';
@@ -494,7 +495,7 @@ async function controler(
   saisie: CommandeSaisie,
   route: string,
   aujourdhui: string,
-  existante: { statut: StatutCommande; retraitLe: string; anonymiseeLe: string | null } | null,
+  existante: { statut: StatutCommande; retraitLe: string; anonymiseeLe: string | null; lignes?: { produitId: string | null; quantite: number }[] } | null,
 ) {
   const contexte = await chargerContexte(route);
   const ids = saisie.lignes.flatMap((l) => (l.produitId ? [l.produitId] : []));
@@ -511,7 +512,8 @@ async function controler(
     goutsSurCommande: GOUTS_SUR_COMMANDE,
     // R63 (forme carré / rond) et R65 (tailles qui ne se font pas), décisions du 26/10/2026.
     formes: REGLES_FORME,
-    taillesInterdites: TAILLES_INTERDITES,
+    // R87 : tailles fermées lues en base (repli : liste d'origine) ; `existante.lignes` garde les lignes déjà prises.
+    taillesInterdites: await lireTaillesInterdites(),
     // Écriture sur un gâteau = supplément Écriture au bon, toujours (28/10/2026).
     supplementEcriture: SUPPLEMENT_ECRITURE,
     // Photo à imprimer sur un gâteau = supplément Photo, une fois par gâteau (28/10/2026).
@@ -975,6 +977,8 @@ export async function PATCH(request: Request) {
           statut,
           retraitLe: jourIso(existante.retraitLe),
           anonymiseeLe: existante.anonymiseeLe ? existante.anonymiseeLe.toISOString() : null,
+          // R87 : une ligne déjà enregistrée dans une taille fermée depuis est gardée.
+          lignes: lignesDejaEnregistrees(existante.lignes),
         };
         const gerant = gerantActif(request, garde.tablette);
         const lignesRecues = Array.isArray(corps.lignes) ? (corps.lignes as LigneEntrante[]) : [];
