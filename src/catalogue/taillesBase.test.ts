@@ -1,0 +1,154 @@
+// node --test src/catalogue/taillesBase.test.ts
+//
+// R87 : journal des tailles de gâteaux (table ChangementTaille), sur un faux dépôt
+// en mémoire et un faux catalogue. Aucun prix en dur : les montants sont des
+// paramètres de test nommés (LOI 1).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CORRESPONDANCES_COMPTOIR } from "./correspondancesComptoir.ts";
+import { TAILLES_INTERDITES } from "../domaine/constantes.ts";
+import { etatsDOrigine, type EtatTaille } from "../domaine/taillesReglables.ts";
+import { signaler } from "../domaine/messages.ts";
+import { succes } from "../domaine/resultat.ts";
+import { definirDestination } from "../lib/journal.ts";
+import { changerTaille, lireGateauxReglables, lireTaillesInterdites, type CatalogueTailles, type DepotTailles } from "./taillesBase.ts";
+
+definirDestination(() => {});
+
+const F4 = "gateaux-et-tartes/fraisier/4p";
+const F6 = "gateaux-et-tartes/fraisier/6p";
+const F8 = "gateaux-et-tartes/fraisier/8p";
+const CREME = "gateaux-sur-commande/creme-fraiche";
+const PAR = "Salma";
+const JOUR = "2026-12-18";
+const PRIX_TEST = 2400;
+
+interface LigneJournal { cle: string; partsMin: number | null; fermee: boolean; par: string }
+
+function fauxDepot(initial: LigneJournal[] = []): DepotTailles & { journal: LigneJournal[]; verrous: number } {
+  const journal = [...initial];
+  const d = {
+    journal,
+    verrous: 0,
+    async dernierParCle(): Promise<EtatTaille[]> {
+      const m = new Map<string, EtatTaille>();
+      for (const l of journal) m.set(l.cle, { cle: l.cle, partsMin: l.partsMin, fermee: l.fermee });
+      return [...m.values()];
+    },
+    async ajouter(c: LigneJournal) {
+      journal.push({ ...c });
+    },
+    async transaction<T>(travail: (tx: DepotTailles) => Promise<T>): Promise<T> {
+      d.verrous += 1;
+      return travail(d);
+    },
+  };
+  return d;
+}
+
+const origine = (): LigneJournal[] => etatsDOrigine(TAILLES_INTERDITES).map((e) => ({ ...e, par: "Décision d'origine" }));
+
+/** Faux catalogue : libellé « produit + sous-catégorie » ; prix partout sauf pour les clés `sansPrix`. */
+function fauxCatalogue(sansPrix: readonly string[] = []): CatalogueTailles {
+  return {
+    async getProduit(cle) {
+      const m = /^(.*)\/(\d+)p$/.exec(cle);
+      const nom = (m ? m[1] : cle).split("/").pop()!.replace(/-/g, " ");
+      const base = nom.charAt(0).toUpperCase() + nom.slice(1);
+      return succes({ produit: base, sousCategorie: m ? `${m[2]}P` : "" } as never);
+    },
+    async getPrix(cle) {
+      return sansPrix.includes(cle) ? signaler("ERR_PRODUIT_INCONNU", {}) : succes({ prixCentimes: PRIX_TEST } as never);
+    },
+  };
+}
+
+test("journal vide : la liste d'origine s'applique (on refuse, jamais « tout ouvert »)", async () => {
+  const t = await lireTaillesInterdites(fauxDepot());
+  assert.deepEqual(t, TAILLES_INTERDITES);
+});
+
+test("dépôt en erreur : la liste d'origine s'applique", async () => {
+  const casse: DepotTailles = {
+    async dernierParCle() { throw new Error("base absente"); },
+    async ajouter() { throw new Error("base absente"); },
+  };
+  assert.deepEqual(await lireTaillesInterdites(casse), TAILLES_INTERDITES);
+  const g = await lireGateauxReglables(JOUR, casse, fauxCatalogue());
+  assert.equal(g.ok, true);
+  if (g.ok) assert.equal(g.donnees.find((x) => x.gout === "Fraisier")?.tailles.find((t) => t.parts === 4)?.fermee, true);
+});
+
+test("rouvrir Fraisier 4P : lireTaillesInterdites ne le contient plus ; le journal garde les deux lignes signées", async () => {
+  const depot = fauxDepot(origine());
+  const r = await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, fauxCatalogue());
+  assert.equal(r.ok, true);
+  if (r.ok) assert.deepEqual(r.donnees, { cle: F4, partsMin: null, fermee: false });
+  const t = await lireTaillesInterdites(depot);
+  assert.equal(t.some((e) => e.produit === F4), false);
+  assert.equal(t.some((e) => e.produit === CREME), true);
+  const lignes = depot.journal.filter((l) => l.cle === F4);
+  assert.deepEqual(lignes.map((l) => [l.fermee, l.par]), [[true, "Décision d'origine"], [false, PAR]]);
+  assert.equal(depot.verrous, 1);
+});
+
+test("second changement identique : ERR_TAILLE_DEJA_DANS_CET_ETAT, rien n'est écrit", async () => {
+  const depot = fauxDepot(origine());
+  await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, fauxCatalogue());
+  const avant = depot.journal.length;
+  const r = await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, fauxCatalogue());
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.code, "ERR_TAILLE_DEJA_DANS_CET_ETAT");
+  assert.equal(depot.journal.length, avant);
+});
+
+test("journal vide : fermer Fraisier 4P (déjà fermé d’origine) est refusé ; fermer Fraisier 6P passe", async () => {
+  const depot = fauxDepot();
+  const deja = await changerTaille({ cle: F4, fermer: true, par: PAR }, JOUR, depot, fauxCatalogue());
+  assert.equal(deja.ok, false);
+  const ok = await changerTaille({ cle: F6, fermer: true, par: PAR }, JOUR, depot, fauxCatalogue());
+  assert.equal(ok.ok, true);
+  assert.equal(depot.journal.length, 1);
+});
+
+test("signature et dernière taille : refus, rien n'est écrit", async () => {
+  const depot = fauxDepot(origine());
+  const sans = await changerTaille({ cle: F6, fermer: true, par: "  " }, JOUR, depot, fauxCatalogue());
+  assert.equal(sans.ok === false && sans.code, "ERR_CHAMP_OBLIGATOIRE");
+  await changerTaille({ cle: F6, fermer: true, par: PAR }, JOUR, depot, fauxCatalogue());
+  const derniere = await changerTaille({ cle: F8, fermer: true, par: PAR }, JOUR, depot, fauxCatalogue());
+  assert.equal(derniere.ok === false && derniere.code, "ERR_DERNIERE_TAILLE_OUVERTE");
+  assert.equal(depot.journal.filter((l) => l.cle === F8).length, 0);
+});
+
+test("taille non réglable : refus avec le libellé du catalogue", async () => {
+  const r = await changerTaille({ cle: "gateaux-et-tartes/bavarois/10p", fermer: true, par: PAR }, JOUR, fauxDepot(origine()), fauxCatalogue());
+  assert.equal(r.ok === false && r.code, "ERR_TAILLE_NON_REGLABLE");
+});
+
+test("dépôt qui jette pendant l'écriture : échec typé, pas d'exception", async () => {
+  const casse: DepotTailles = {
+    async dernierParCle() { return []; },
+    async ajouter() { throw new Error("coupure"); },
+  };
+  const r = await changerTaille({ cle: F6, fermer: true, par: PAR }, JOUR, casse, fauxCatalogue());
+  assert.equal(r.ok, false);
+});
+
+test("gateaux réglables : libellés et prix du catalogue ; une taille sans prix n'est pas listée ; la case à seuil garde un prix nul", async () => {
+  const depot = fauxDepot(origine());
+  const r = await lireGateauxReglables(JOUR, depot, fauxCatalogue([F8]));
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const fraisier = r.donnees.find((g) => g.gout === "Fraisier")!;
+  assert.deepEqual(fraisier.tailles.map((t) => t.parts), [4, 6]);
+  assert.equal(fraisier.tailles[0]!.libelle, "Fraisier 4P");
+  assert.equal(fraisier.tailles[0]!.prixCentimes, PRIX_TEST);
+  assert.equal(fraisier.tailles[0]!.fermee, true);
+  const creme = r.donnees.find((g) => g.surCommande === CREME)!;
+  const seuil = creme.tailles.find((t) => t.partsMin !== null)!;
+  assert.equal(seuil.prixCentimes, null);
+  assert.equal(seuil.fermee, true);
+  assert.equal(CORRESPONDANCES_COMPTOIR.some((c) => c.comptoir === F8), true);
+});

@@ -966,3 +966,22 @@ model DemandeAssistant {
   @@index([appareil, creeLe])
   @@index([creeLe])
 }
+
+/// R87 — journal des tailles de gâteaux ouvertes / fermées par le manager (18/12/2026).
+/// Une ligne par changement, jamais modifiée ni effacée : l'état d'une taille = sa dernière
+/// ligne (ordre `le`, puis `id`). `cle` = clé du produit du comptoir (`gateaux-et-tartes/fraisier/4p`)
+/// ou, pour la case à seuil de la Crème fraîche, la clé du gâteau sur commande ; `partsMin` non nul
+/// = fermeture par un seuil de parts. Table vide = la liste d'origine (constantes) s'applique.
+/// Aucune règle nouvelle ici : les refus (déjà dans cet état, dernière taille…) sont dans
+/// src/domaine/taillesReglables.ts.
+model ChangementTaille {
+  id       Int      @id @default(autoincrement())
+  cle      String
+  partsMin Int?
+  fermee   Boolean
+  /// Prénom du manager (signature), ou « Décision d'origine » pour les 3 lignes de la migration.
+  par      String
+  le       DateTime @default(now())
+
+  @@index([cle, le])
+}
