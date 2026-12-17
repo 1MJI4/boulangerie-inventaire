@@ -372,6 +372,11 @@ export type EtatCommandeExistante = {
   statut: StatutCommande;
   retraitLe: DateISO;
   anonymiseeLe?: string | null;
+  /**
+   * Produits des lignes DÉJÀ enregistrées (R87, 18/12/2026) : une ligne dans une taille
+   * fermée depuis est gardée à la modification. Absent : toute ligne est jugée neuve.
+   */
+  lignes?: readonly { produitId: string | null }[];
 };
 
 /**

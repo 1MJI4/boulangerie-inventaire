@@ -332,6 +332,10 @@ export type ParametresMessages = {
   ERR_MINIMUM_AVEC_TAILLES_FIXES: { minimum: number };
   /** Taille fixe ajoutée à un gâteau vendu par personne avec un minimum de `minimum` parts. */
   ERR_TAILLE_AVEC_MINIMUM: { nom: string; minimum: number };
+  /** R87 (18/12/2026) — taille demandée au manager qui ne fait pas partie des tailles réglables. `tailles` : « 4P · 6P · 8P », vide si le gâteau n'est pas reconnu. */
+  ERR_TAILLE_NON_REGLABLE: { produit: string; tailles: string };
+  /** R87 — la taille est déjà fermée (ou déjà ouverte) : deux managers en même temps, ou un double toucher. */
+  ERR_TAILLE_DEJA_DANS_CET_ETAT: { libelle: string; fermee: boolean };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1353,6 +1357,20 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
     cas: 'Taille fixe ajoutée à un gâteau vendu par personne avec un minimum de parts (le minimum ne se change pas après coup).',
     message: (p) =>
       `« ${p.nom} » se vend par personne à partir de ${p.minimum} parts : une taille fixe ne se vendrait jamais. Pour un prix fixe, ajoutez un autre gâteau.`,
+    autreSortie: 'Fermer',
+  },
+  ERR_TAILLE_NON_REGLABLE: {
+    niveau: 'bloquant',
+    cas: 'Ouverture ou fermeture d’une taille qui ne se règle pas (Bavarois 10P retiré, croûte, bûche, gâteau ajouté…).',
+    message: (p) =>
+      `« ${p.produit} » ne se règle pas dans cette taille.` +
+      (p.tailles !== '' ? ` Tailles possibles : ${p.tailles}.` : ' Seules les tailles des gâteaux du tarif se règlent.'),
+    autreSortie: 'Fermer',
+  },
+  ERR_TAILLE_DEJA_DANS_CET_ETAT: {
+    niveau: 'bloquant',
+    cas: 'Taille déjà fermée (ou déjà ouverte) : changement demandé deux fois, ou par deux managers en même temps.',
+    message: (p) => `${p.libelle} est déjà ${p.fermee ? 'fermée' : 'ouverte'}.`,
     autreSortie: 'Fermer',
   },
   ERR_TAILLE_EN_DOUBLE: {

@@ -369,7 +369,30 @@ function delaiMaximal(delais: DelaisCommande): number {
 export type ContexteLigne = Pick<
   ContexteCommande,
   'resoudre' | 'delais' | 'reglement' | 'correspondancesComptoir' | 'goutsSurCommande' | 'formes' | 'taillesInterdites'
->;
+> & {
+  /** R87 : produits des lignes déjà enregistrées de la commande modifiée (`existante.lignes`). */
+  lignesDejaEnregistrees?: readonly { produitId: string | null }[];
+};
+
+/**
+ * R87 : cette ligne est-elle une ligne déjà enregistrée ? Même produit qu'une ligne
+ * de la commande avant modification ; chaque ligne enregistrée n'en couvre qu'UNE
+ * (la 2e ligne du même produit est neuve). Sans `fratrie` : la ligne est seule.
+ */
+function ligneDejaEnregistree(
+  produitId: string,
+  index: number,
+  fratrie: readonly LigneSaisie[] | undefined,
+  enregistrees: readonly { produitId: string | null }[] | undefined,
+): boolean {
+  if (!enregistrees) return false;
+  const avant = enregistrees.filter((l) => l.produitId === produitId).length;
+  if (avant === 0) return false;
+  const rang = fratrie
+    ? fratrie.slice(0, index + 1).filter((l) => (l.produitId?.trim() || null) === produitId).length
+    : 1;
+  return rang <= avant;
+}
 
 /**
  * Contrôle et RECALCULE une ligne : produit, unité, quantité, minimum,
@@ -456,7 +479,9 @@ function controlerLigneSansPrefixe(
   if (unGateau) return unGateau;
 
   // R65 : taille qui ne se fait pas (Matadi chocolat 4P) — avant le minimum.
-  if (ctx.taillesInterdites) {
+  // R87 : une ligne déjà enregistrée (même produit, commande modifiée) est gardée,
+  // même si sa taille a été fermée depuis ; une ligne ajoutée ou changée de produit, non.
+  if (ctx.taillesInterdites && !ligneDejaEnregistree(fiche.produit.id, index, fratrie, ctx.lignesDejaEnregistrees)) {
     const ficheDe = (id: string): FicheTarifee | null => {
       const r = ctx.resoudre(id, datePrise);
       return r.ok ? r.donnees : null;
@@ -836,7 +861,8 @@ function analyser(c: CommandeSaisie, ctx: ContexteCommande): Analyse {
     if (h !== undefined) heureRetrait = h;
   }
 
-  const resultatsLignes = c.lignes.map((l, i) => controlerLigne(l, i, c.datePrise, ctx, c.lignes));
+  const ctxLigne: ContexteLigne = { ...ctx, lignesDejaEnregistrees: ctx.existante?.lignes };
+  const resultatsLignes = c.lignes.map((l, i) => controlerLigne(l, i, c.datePrise, ctxLigne, c.lignes));
   // Ancien format (tablette pas à jour, file hors ligne) : l'écriture et la photo
   // de la COMMANDE deviennent celles de son premier gâteau (lot 2, 28/10/2026).
   if (!saisieParGateau(c) && (c.texteGateau || c.sansEcriture || c.photoImprimee)) {
