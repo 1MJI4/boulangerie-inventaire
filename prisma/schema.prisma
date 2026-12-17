@@ -950,7 +950,7 @@ model DemandeAssistant {
   creeLe         DateTime  @default(now())
   /// Identifiant de l'appareil (jeton tablette) : plafond de demandes par appareil et par jour.
   appareil       String
-  genre          String    // brouillon | question | hors_portee | echec | produit | prix | autre
+  genre          String    // brouillon | question | hors_portee | echec | produit | prix | taille | autre
   /// Résumé sans donnée client (ResumeDemande de src/domaine/assistant.ts).
   resume         Json
   libellesLibres String[]

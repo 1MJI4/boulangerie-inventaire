@@ -205,7 +205,13 @@ export async function changerTaille(
       const l = await libelleDuTarif(cat, c);
       if (l !== null) libelles.set(c, l);
     }
-    const libelleDe = (cle: string): string => libelles.get(cle) ?? cle;
+    // Un libellé absent du catalogue n'est jamais fabriqué depuis la clé (LOI 5 et 9) : la lecture
+    // est alors une panne (échec technique typé, attrapé plus bas), pas un refus avec du texte technique.
+    const libelleDe = (cle: string): string => {
+      const l = libelles.get(cle);
+      if (l === undefined) throw new Error(`Libellé du tarif introuvable : ${cle}.`);
+      return l;
+    };
 
     const travail = async (tx: DepotTailles): Promise<Resultat<EtatTaille>> => {
       const etats = await lireEtats(tx);

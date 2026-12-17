@@ -152,3 +152,17 @@ test("gateaux réglables : libellés et prix du catalogue ; une taille sans prix
   assert.equal(seuil.fermee, true);
   assert.equal(CORRESPONDANCES_COMPTOIR.some((c) => c.comptoir === F8), true);
 });
+
+test("libellé absent du catalogue : échec technique typé, jamais un refus portant la clé brute, rien d'écrit", async () => {
+  const depot = fauxDepot(origine());
+  const cat = fauxCatalogue();
+  const getProduit = cat.getProduit.bind(cat);
+  cat.getProduit = async (cle) => (cle === F4 ? signaler("ERR_PRODUIT_INCONNU", {}) : getProduit(cle));
+  const r = await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, cat);
+  assert.equal(r.ok, false);
+  if (!r.ok) {
+    assert.doesNotMatch(r.code, /^ERR_TAILLE_/);
+    assert.equal(JSON.stringify(r).includes(F4), false);
+  }
+  assert.equal(depot.journal.length, origine().length);
+});
