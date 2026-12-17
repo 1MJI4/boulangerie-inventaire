@@ -336,6 +336,8 @@ export type ParametresMessages = {
   ERR_TAILLE_NON_REGLABLE: { produit: string; tailles: string };
   /** R87 — la taille est déjà fermée (ou déjà ouverte) : deux managers en même temps, ou un double toucher. */
   ERR_TAILLE_DEJA_DANS_CET_ETAT: { libelle: string; fermee: boolean };
+  /** R87 — fermer la dernière taille ouverte d'un gâteau du tarif. (`ERR_DERNIERE_TAILLE` reste aux gâteaux ajoutés.) */
+  ERR_DERNIERE_TAILLE_OUVERTE: { nom: string };
 
   // --- Techniques (familles 4 et 6) -------------------------------------------
   ERR_SERVEUR_INDISPONIBLE: AvecReference;
@@ -1366,6 +1368,12 @@ export const CATALOGUE: { [C in CodeCatalogue]: Entree<C> } = {
       `« ${p.produit} » ne se règle pas dans cette taille.` +
       (p.tailles !== '' ? ` Tailles possibles : ${p.tailles}.` : ' Seules les tailles des gâteaux du tarif se règlent.'),
     autreSortie: 'Fermer',
+  },
+  ERR_DERNIERE_TAILLE_OUVERTE: {
+    niveau: 'bloquant',
+    cas: 'Fermeture de la dernière taille ouverte d’un gâteau du tarif (R87).',
+    message: (p) => `« ${p.nom} » n’a plus que cette taille ouverte. Rouvrez-en une autre avant de fermer celle-ci.`,
+    correction: () => 'Fermer',
   },
   ERR_TAILLE_DEJA_DANS_CET_ETAT: {
     niveau: 'bloquant',

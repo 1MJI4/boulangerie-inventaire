@@ -102,7 +102,8 @@ test('gateauxReglables : Matadi chocolat 4P est fermé (R65 d’origine) sans ê
 // --- la décision du manager ------------------------------------------------
 
 const reglables = gateauxReglables(C, T, origine);
-const demande = (cle: string, fermer: boolean, par = 'Sofia') => validerChangementTaille({ cle, fermer, par }, reglables);
+const libelle = (c: string) => `Libellé ${c}`;
+const demande = (cle: string, fermer: boolean, par = 'Sofia') => validerChangementTaille({ cle, fermer, par }, reglables, libelle);
 
 test('changement sans prénom → ERR_CHAMP_OBLIGATOIRE sur `par`', () => {
   const r = demande(F6, true, '   ');
@@ -137,19 +138,19 @@ test('fermer Fraisier 4P déjà fermé → ERR_TAILLE_DEJA_DANS_CET_ETAT, rouvri
   assert.match(b.message, /déjà ouverte/);
 });
 
-test('fermer 8P quand 4P et 6P sont fermées → ERR_DERNIERE_TAILLE', () => {
+test('fermer 8P quand 4P et 6P sont fermées → ERR_DERNIERE_TAILLE_OUVERTE', () => {
   const g = gateauxReglables(C, T, avec(ferme(F6)));
-  const r = validerChangementTaille({ cle: F8, fermer: true, par: 'Sofia' }, g);
+  const r = validerChangementTaille({ cle: F8, fermer: true, par: 'Sofia' }, g, libelle);
   assert.ok(!r.ok);
-  assert.equal(r.code, 'ERR_DERNIERE_TAILLE');
+  assert.equal(r.code, 'ERR_DERNIERE_TAILLE_OUVERTE');
 });
 
 test('Crème fraîche : la case à seuil ne compte pas comme une taille', () => {
   const g = gateauxReglables(C, T, avec(ouvre(CREME), ferme('gateaux-et-tartes/creme-fraiche/6p')));
-  const r = validerChangementTaille({ cle: 'gateaux-et-tartes/creme-fraiche/8p', fermer: true, par: 'Sofia' }, g);
+  const r = validerChangementTaille({ cle: 'gateaux-et-tartes/creme-fraiche/8p', fermer: true, par: 'Sofia' }, g, libelle);
   // 4 (seuil) est ouverte, mais le gâteau n'a plus aucune vraie taille ouverte après 8P.
   assert.ok(!r.ok);
-  assert.equal(r.code, 'ERR_DERNIERE_TAILLE');
+  assert.equal(r.code, 'ERR_DERNIERE_TAILLE_OUVERTE');
 });
 
 test('fermer 6P quand 8P reste ouverte : accepté, signé, avec le seuil null', () => {
@@ -165,7 +166,7 @@ test('rouvrir la case à seuil de la Crème fraîche : accepté, le seuil est re
 });
 
 test('le libellé du tarif est repris à la lettre quand l’appelant le donne', () => {
-  const r = validerChangementTaille({ cle: F4, fermer: true, par: 'Sofia' }, reglables, (c) => (c === F4 ? 'Fraisier, 4P' : undefined));
+  const r = validerChangementTaille({ cle: F4, fermer: true, par: 'Sofia' }, reglables, (c) => (c === F4 ? 'Fraisier, 4P' : c));
   assert.ok(!r.ok);
   assert.match(r.message, /Fraisier, 4P est déjà fermée/);
 });
@@ -174,4 +175,18 @@ test('ce que la règle n’interdit pas : rouvrir Fraisier 4P puis commander 1 F
   const t = table(avec(ouvre(F4)));
   const fiche = { produit: { id: F4 }, prix: {} } as never;
   assert.ok(validerTailleAutorisee(fiche, 1, t, () => null).ok);
+});
+
+test('seuil rouvert puis refermé : l’entrée d’origine revient à l’identique', () => {
+  const rouvert = { cle: CREME, partsMin: 6, fermee: false };
+  const referme = { cle: CREME, partsMin: 6, fermee: true };
+  assert.deepEqual(table(avec(rouvert, referme)), T);
+  // Le seuil vient toujours de l'origine, quel que soit le `partsMin` de l'état.
+  assert.deepEqual(table(avec({ cle: CREME, partsMin: null, fermee: true })), T);
+  assert.deepEqual(table(avec({ cle: CREME, partsMin: 9, fermee: true })), T);
+  assert.equal(gateauxReglables(C, T, avec({ cle: CREME, partsMin: 9, fermee: true })).find((x) => x.surCommande === CREME)?.tailles[0]?.partsMin, 6);
+});
+
+test('un état à seuil ne ferme pas une clé du comptoir par erreur', () => {
+  assert.deepEqual(table(avec({ cle: CREME, partsMin: null, fermee: true })).map((e) => e.produit), T.map((e) => e.produit));
 });

@@ -87,7 +87,7 @@ export function gateauxReglables(
     g.tailles.push({
       cle: o.produit,
       parts: Math.max(...sous),
-      partsMin: etat?.partsMin ?? o.partsMin,
+      partsMin: o.partsMin,
       fermee: etat ? etat.fermee : true,
     });
   }
@@ -126,13 +126,15 @@ export function tableTaillesInterdites(
   for (const o of origine) {
     if (o.partsMin === undefined && (parCle.get(o.produit)?.fermee ?? true)) fermees.add(o.produit);
   }
-  for (const e of parCle.values()) if (e.partsMin === null && e.fermee) fermees.add(e.cle);
+  const seuils = new Set(origine.filter((o) => o.partsMin !== undefined).map((o) => o.produit));
+  for (const e of parCle.values()) if (!seuils.has(e.cle) && e.partsMin === null && e.fermee) fermees.add(e.cle);
   for (const e of parCle.values()) if (!e.fermee) fermees.delete(e.cle);
 
   for (const o of origine) {
     const e = parCle.get(o.produit);
     if (e && !e.fermee) continue;
-    table.push(e && e.partsMin !== null && o.partsMin !== undefined ? { ...o, partsMin: e.partsMin } : o);
+    // Le seuil vient toujours de l'origine : le manager l'ouvre ou le ferme, il n'en change pas la valeur.
+    table.push(o);
   }
 
   const dansOrigine = new Set(origine.map((o) => o.produit));
@@ -167,17 +169,6 @@ function voisinesOuvertes(
 // Demande du manager
 // ---------------------------------------------------------------------------
 
-/** « creme-fraiche » → « Creme fraiche » : repli seulement, l'appelant donne le vrai libellé du tarif (LOI 5). */
-function libelleDeRepli(cle: string, parts: number | null): string {
-  const segments = cle.split('/');
-  const dernier = segments[segments.length - 1] ?? cle;
-  const nom = /^\d+p$/.test(dernier) ? (segments[segments.length - 2] ?? dernier) : dernier;
-  const lisible = nom.replace(/-/g, ' ');
-  const base = lisible.charAt(0).toUpperCase() + lisible.slice(1);
-  const taille = /^\d+p$/.test(dernier) ? dernier.toUpperCase() : parts !== null ? `${parts}P` : '';
-  return taille ? `${base} ${taille}` : base;
-}
-
 /** Préfixe « gâteau » d'une clé de taille : `…/fraisier/4p` → `…/fraisier`. */
 function racine(cle: string): string {
   return /\/\d+p$/.test(cle) ? cle.replace(/\/\d+p$/, '') : cle;
@@ -191,16 +182,16 @@ function racine(cle: string): string {
  *    croûte, bûche…) ; `valeurProposee` = les tailles réglables du gâteau reconnu.
  *  - `ERR_TAILLE_DEJA_DANS_CET_ETAT` : fermer une taille fermée, ouvrir une
  *    taille ouverte (deux managers en même temps, double toucher) : pas de doublon muet.
- *  - `ERR_DERNIERE_TAILLE` : fermer la dernière taille ouverte du gâteau ; la case
+ *  - `ERR_DERNIERE_TAILLE_OUVERTE` : fermer la dernière taille ouverte du gâteau ; la case
  *    à seuil (Crème fraîche « 4 ») ne compte pas comme une taille.
- * `libelleDe(cle)` : libellé du tarif, à la lettre (LOI 5) ; repli lisible sinon.
+ * `libelleDe(cle)` : OBLIGATOIRE, libellé du tarif à la lettre (LOI 5), jamais tiré de la clé.
  * N'interdit pas : rouvrir une taille fermée d'origine ; fermer une taille quand
  * une autre reste ouverte ; ouvrir/fermer la case à seuil à tout moment.
  */
 export function validerChangementTaille(
   demande: { cle: string; fermer: boolean; par: string },
   gateaux: readonly GateauReglable[],
-  libelleDe?: (cle: string) => string | undefined,
+  libelleDe: (cle: string) => string,
 ): Resultat<{ cle: string; partsMin: number | null; fermer: boolean; par: string }> {
   const par = typeof demande.par === 'string' ? demande.par.trim() : '';
   if (par === '') {
@@ -211,16 +202,15 @@ export function validerChangementTaille(
   const taille = groupe?.tailles.find((t) => t.cle === demande.cle);
   if (!groupe || !taille) {
     const cousin = gateaux.find((g) => g.tailles.some((t) => racine(t.cle) === racine(demande.cle)));
-    const nom = libelleDe?.(racine(demande.cle)) ?? libelleDeRepli(racine(demande.cle), null);
     const possibles = cousin ? cousin.tailles.map((t) => `${t.parts}P`) : [];
     return signaler(
       'ERR_TAILLE_NON_REGLABLE',
-      { produit: libelleDe?.(demande.cle) ?? nom, tailles: possibles.join(' · ') },
+      { produit: libelleDe(demande.cle), tailles: possibles.join(' · ') },
       { champ: 'cle', ...(cousin ? { valeurProposee: possibles } : {}) },
     );
   }
 
-  const libelle = libelleDe?.(taille.cle) ?? libelleDeRepli(taille.cle, taille.parts);
+  const libelle = libelleDe(taille.cle);
   if (taille.fermee === demande.fermer) {
     return signaler('ERR_TAILLE_DEJA_DANS_CET_ETAT', { libelle, fermee: taille.fermee }, { champ: 'cle' });
   }
@@ -228,8 +218,7 @@ export function validerChangementTaille(
   if (demande.fermer && taille.partsMin === null) {
     const autresOuvertes = groupe.tailles.filter((t) => t.cle !== taille.cle && t.partsMin === null && !t.fermee);
     if (autresOuvertes.length === 0) {
-      const nom = libelleDe?.(groupe.surCommande) ?? libelleDeRepli(groupe.surCommande, null);
-      return signaler('ERR_DERNIERE_TAILLE', { nom: groupe.gout ?? nom }, { champ: 'cle' });
+      return signaler('ERR_DERNIERE_TAILLE_OUVERTE', { nom: groupe.gout ?? libelleDe(groupe.surCommande) }, { champ: 'cle' });
     }
   }
 

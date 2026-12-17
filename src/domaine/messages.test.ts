@@ -184,6 +184,7 @@ const EXEMPLES: Partial<Record<CodeCatalogue, unknown>> = {
   ERR_MINIMUM_AVEC_TAILLES_FIXES: { minimum: 10 },
   ERR_TAILLE_AVEC_MINIMUM: { nom: 'Trianon', minimum: 15 },
   ERR_TAILLE_NON_REGLABLE: { produit: 'Bavarois 10P', tailles: '4P · 6P · 8P' },
+  ERR_DERNIERE_TAILLE_OUVERTE: { nom: 'Fraisier' },
   ERR_TAILLE_DEJA_DANS_CET_ETAT: { libelle: 'Fraisier 4P', fermee: true },
   ERR_SERVEUR_INDISPONIBLE: { reference: 'ABC-DEF' },
   ERR_CONFIGURATION_SERVEUR: { reference: 'ABC-DEF' },

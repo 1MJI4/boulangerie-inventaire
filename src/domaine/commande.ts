@@ -371,7 +371,7 @@ export type ContexteLigne = Pick<
   'resoudre' | 'delais' | 'reglement' | 'correspondancesComptoir' | 'goutsSurCommande' | 'formes' | 'taillesInterdites'
 > & {
   /** R87 : produits des lignes déjà enregistrées de la commande modifiée (`existante.lignes`). */
-  lignesDejaEnregistrees?: readonly { produitId: string | null }[];
+  lignesDejaEnregistrees?: readonly { produitId: string | null; quantite?: number | null }[];
 };
 
 /**
@@ -383,15 +383,22 @@ function ligneDejaEnregistree(
   produitId: string,
   index: number,
   fratrie: readonly LigneSaisie[] | undefined,
-  enregistrees: readonly { produitId: string | null }[] | undefined,
+  enregistrees: readonly { produitId: string | null; quantite?: number | null }[] | undefined,
+  quantite: unknown,
+  table: readonly TailleInterdite[] | undefined,
 ): boolean {
   if (!enregistrees) return false;
-  const avant = enregistrees.filter((l) => l.produitId === produitId).length;
-  if (avant === 0) return false;
+  const memes = enregistrees.filter((l) => l.produitId === produitId);
+  if (memes.length === 0) return false;
   const rang = fratrie
     ? fratrie.slice(0, index + 1).filter((l) => (l.produitId?.trim() || null) === produitId).length
     : 1;
-  return rang <= avant;
+  const appariee = memes[rang - 1];
+  if (!appariee) return false;
+  // Entrée à seuil : la quantité fait la taille. Gardée seulement à quantité identique ;
+  // toute autre quantité est jugée comme une ligne neuve (le seuil s'applique).
+  const seuil = table?.find((t) => t.produit === produitId)?.partsMin !== undefined;
+  return seuil ? typeof appariee.quantite === 'number' && appariee.quantite === quantite : true;
 }
 
 /**
@@ -481,7 +488,7 @@ function controlerLigneSansPrefixe(
   // R65 : taille qui ne se fait pas (Matadi chocolat 4P) — avant le minimum.
   // R87 : une ligne déjà enregistrée (même produit, commande modifiée) est gardée,
   // même si sa taille a été fermée depuis ; une ligne ajoutée ou changée de produit, non.
-  if (ctx.taillesInterdites && !ligneDejaEnregistree(fiche.produit.id, index, fratrie, ctx.lignesDejaEnregistrees)) {
+  if (ctx.taillesInterdites && !ligneDejaEnregistree(fiche.produit.id, index, fratrie, ctx.lignesDejaEnregistrees, saisie.quantite, ctx.taillesInterdites)) {
     const ficheDe = (id: string): FicheTarifee | null => {
       const r = ctx.resoudre(id, datePrise);
       return r.ok ? r.donnees : null;

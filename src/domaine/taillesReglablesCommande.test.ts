@@ -49,7 +49,7 @@ const commande = (lignes: LigneSaisie[]): CommandeSaisie => ({
 const existante = (...produits: string[]) => ({
   statut: 'a_imprimer' as const,
   retraitLe: RETRAIT,
-  lignes: produits.map((produitId) => ({ produitId })),
+  lignes: produits.map((produitId) => ({ produitId, quantite: produitId === CREME ? 4 : 1 })),
 });
 const codes = (c: CommandeSaisie, extra: Partial<ContexteCommande> = {}) =>
   blocagesCommande(c, { ...ctx, ...extra }).map((b) => `${b.code}@${b.champ}`);
@@ -87,4 +87,16 @@ test('modification : Crème fraîche 4 parts déjà enregistrée (seuil) est gar
 test('modification sans lignes connues (ancien appelant) : tout est jugé comme neuf', () => {
   const sansLignes = { statut: 'a_imprimer' as const, retraitLe: RETRAIT };
   assert.deepEqual(codes(commande([ligne(F4, 1)]), { existante: sansLignes }), ['ERR_TAILLE_INTERDITE@lignes[0].produitId']);
+});
+
+test('Crème fraîche (seuil) : 4 → 4 accepté, 4 → 3 refusé (ERR_QUANTITE_MIN), 4 → 6 accepté', () => {
+  const garde = (q: number) => codes(commande([ligne(CREME, q)]), { existante: existante(CREME) }).filter((c) => /TAILLE|MIN/.test(c));
+  assert.deepEqual(garde(4), []);
+  assert.deepEqual(garde(3), ['ERR_QUANTITE_MIN@lignes[0].quantite']);
+  assert.deepEqual(garde(6), []);
+});
+
+test('Crème fraîche : ligne enregistrée sans quantité connue → jugée comme neuve', () => {
+  const sans = { statut: 'a_imprimer' as const, retraitLe: RETRAIT, lignes: [{ produitId: CREME }] };
+  assert.ok(codes(commande([ligne(CREME, 4)]), { existante: sans }).some((c) => c.startsWith('ERR_QUANTITE_MIN')));
 });
