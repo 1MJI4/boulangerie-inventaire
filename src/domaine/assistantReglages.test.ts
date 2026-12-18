@@ -20,7 +20,7 @@ import {
   type GateauReglableVue,
   type PropositionReglage,
 } from './assistantReglages.ts';
-import { PRIX_MAX_CENTIMES } from './ajoutProduit.ts';
+import { LONGUEUR_MAX_NOM, PRIX_MAX_CENTIMES } from './ajoutProduit.ts';
 import { typographier } from './messages.ts';
 import { etatsDOrigine, gateauxReglables, type EtatTaille } from './taillesReglables.ts';
 import type { FicheTarifee } from './types.ts';
@@ -209,14 +209,40 @@ test('fiche produit : sans prix → « prix » à compléter, mais un nom déjà
   assert.deepEqual(doublon.refus.map((r) => r.code), ['ERR_PRODUIT_DEJA_AU_TARIF']);
 });
 
-test('fiche produit : rayon inconnu → refus du domaine (rempli, donc montré)', () => {
+test('fiche produit : rayon hors des rayons permis → jamais montré, « rayon » à compléter', () => {
   const f = controlerPropositionReglage(lue(produit({ rayon: { valeur: 'Quincaillerie', origine: 'dit' }, prixDicteCentimes: UN_DE_PLUS })), contexte());
-  assert.deepEqual(f.refus.map((r) => r.champ), ['rayon']);
+  assert.ok(f.aCompleter.includes('rayon'));
+  assert.ok(!f.lignes.some((l) => l.libelle === 'Rayon' || l.valeur.includes('Quincaillerie')));
+  const gateau = controlerPropositionReglage(lue(produit({ type: { valeur: 'par_personne', origine: 'dit' }, rayon: { valeur: 'Quincaillerie', origine: 'dit' } })), contexte());
+  assert.ok(!gateau.lignes.some((l) => l.libelle === 'Rayon'));
 });
 
-test('fiche produit : nom trop long → ERR_NOM_TROP_LONG', () => {
-  const f = controlerPropositionReglage(lue(produit({ nom: 'x'.repeat(100) })), contexte());
-  assert.deepEqual(f.refus.map((r) => r.code), ['ERR_NOM_TROP_LONG']);
+test('lire : un nom, un nouveau nom ou un rayon plus long que la limite du domaine est une raison citant cette limite', () => {
+  const long = 'x'.repeat(LONGUEUR_MAX_NOM + UN_DE_PLUS);
+  for (const brut of [
+    produit({ nom: long }),
+    produit({ rayon: { valeur: long, origine: 'dit' } }),
+    { genre: 'action_produit', produitId: 'x', action: 'renommer', nouveauNom: long, parts: null },
+  ]) {
+    const r = lirePropositionReglage(brut);
+    assert.ok(!r.ok && r.raisons.some((x) => x.includes(`${LONGUEUR_MAX_NOM} caractères`)), JSON.stringify(r));
+  }
+});
+
+test('fiche taille : déjà dans l’état demandé → « déjà fermée » / « déjà ouverte »', () => {
+  const f = controlerPropositionReglage(lue({ genre: 'taille', cle: F4, fermer: true }), contexte());
+  assert.equal(f.titre, typographier('Fraisier 4P : déjà fermée'));
+  const o = controlerPropositionReglage(lue({ genre: 'taille', cle: F6, fermer: false }), contexte());
+  assert.equal(o.titre, typographier('Fraisier 6P : déjà ouverte'));
+});
+
+test('fiche action : remettre en vente un produit ajouté', () => {
+  const f = controlerPropositionReglage(
+    lue({ genre: 'action_produit', produitId: CROISSANT, action: 'remettre', nouveauNom: null, parts: null }),
+    contexte({ ajoutes: new Set([CROISSANT]) }),
+  );
+  assert.deepEqual(f.refus, []);
+  assert.equal(f.titre, typographier('Croissant : remettre en vente'));
 });
 
 test('fiche produit : « propose » → ligne à confirmer ; le prix dicté l’est toujours', () => {

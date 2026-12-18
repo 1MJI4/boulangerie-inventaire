@@ -375,3 +375,55 @@ test('resultatRecherche : « ajoute » et « taillesReglables » sont envoyés, 
   assert.doesNotMatch(resultatRecherche([produitDeLaLecture(lecture, CROISSANT)!]), /taillesReglables|ajoute/);
   assert.match(resultatRecherche([produitDeLaLecture(lecture, LAYER)!]), /"ajoute":true/);
 });
+
+// --- Tour de correction 1 : remettre en vente un produit ajouté puis retiré ------
+
+/** Même lecture, mais le Layer Cake (ajouté) et le Croissant (importé) sont retirés de la vente. */
+const lectureRetires = lectureDepuisRayons(
+  AUJOURDHUI,
+  rayons.map((r) => ({
+    ...r,
+    produits: r.produits.map((x) => (x.produit.id === LAYER || x.produit.id === CROISSANT ? { ...x, produit: { ...x.produit, retire: true } } : x)),
+  })),
+  GOUTS_SUR_COMMANDE,
+  [],
+  [],
+  clesHorsCommande(CORRESPONDANCES_COMPTOIR),
+  new Set([LAYER]),
+);
+const actionSur = (id: string, action: string) => appel(OUTIL_ACTION_PRODUIT, { produitId: id, action, nouveauNom: null, parts: null });
+
+test('un produit ajouté retiré reste dans la lecture, avec son indicateur ; un produit importé retiré est invisible', () => {
+  const trouve = chercherAuCatalogue(lectureRetires, 'layer cake')[0];
+  assert.equal(trouve.cle, LAYER);
+  assert.equal(trouve.retire, true);
+  assert.match(resultatRecherche([trouve]), /"retire":true/);
+  assert.equal(produitDeLaLecture(lectureRetires, CROISSANT, true), null);
+  assert.equal(produitDeLaLecture(lecture, LAYER)!.retire, false);
+});
+
+test('remettre un produit ajouté retiré → accepté', () => {
+  const r = lireAppel(actionSur(LAYER, 'remettre'), lectureRetires);
+  assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test('ce même produit retiré est refusé comme inconnu dans un brouillon, un prix, une taille, une question', () => {
+  const brouillonRetire = lireAppel(appel(OUTIL_BROUILLON, brouillon([ligneCatalogue(LAYER)])), lectureRetires);
+  const prix = lireAppel(appel(OUTIL_PRIX, { produitId: LAYER, [ecart]: 1 + prixDuTarif(CROISSANT) }), lectureRetires);
+  const taille = lireAppel(appel(OUTIL_TAILLE, { cle: LAYER, fermer: true }), lectureRetires);
+  const question = lireAppel(appel(OUTIL_QUESTION, { question: { genre: 'variante', produit: LAYER, variante: 'v', demande: 'd' } }), lectureRetires);
+  for (const r of [brouillonRetire, prix, taille, question]) {
+    assert.ok(!r.ok && r.raisons.some((x) => x.includes('retiré de la vente') && x.includes('remettre')), JSON.stringify(r));
+  }
+});
+
+test('retirer ou renommer un produit déjà retiré, remettre un produit en vente → raison', () => {
+  for (const a of ['retirer', 'fermer_taille']) {
+    const r = lireAppel(appel(OUTIL_ACTION_PRODUIT, { produitId: LAYER, action: a, nouveauNom: null, parts: a === 'fermer_taille' ? 6 : null }), lectureRetires);
+    assert.ok(!r.ok && r.raisons.some((x) => x.includes('retiré') && x.includes('remettre')), a);
+  }
+  const renommer = lireAppel(appel(OUTIL_ACTION_PRODUIT, { produitId: LAYER, action: 'renommer', nouveauNom: 'Autre', parts: null }), lectureRetires);
+  assert.equal(renommer.ok, false);
+  const enVente = lireAppel(actionSur(LAYER, 'remettre'), lecture);
+  assert.ok(!enVente.ok && enVente.raisons.some((x) => x.includes('déjà en vente')));
+});

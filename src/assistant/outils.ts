@@ -311,7 +311,10 @@ function texteRequis(raisons: string[], chemin: string, v: unknown, max: number)
   return t;
 }
 
-function raisonCleInconnue(chemin: string): string {
+function raisonCleInconnue(chemin: string, lecture?: LectureCatalogue, cle?: unknown): string {
+  if (lecture && typeof cle === 'string' && produitDeLaLecture(lecture, cle, true)?.retire === true) {
+    return `${chemin} : ce produit est retiré de la vente. Seule l'action « remettre » de ${OUTIL_ACTION_PRODUIT} s'y applique ; il ne peut entrer ni dans un brouillon, ni dans un prix, ni dans une taille.`;
+  }
   return `${chemin} : clé inconnue du catalogue. Appelez ${OUTIL_CHERCHER} et reprenez une clé trouvée.`;
 }
 
@@ -329,7 +332,7 @@ function lireQuestion(raisons: string[], v: unknown, lecture: LectureCatalogue):
     }
     const candidats: string[] = [];
     v.candidats.forEach((c, i) => {
-      if (typeof c !== 'string' || produitDeLaLecture(lecture, c) === null) raisons.push(raisonCleInconnue(`question.candidats[${i}]`));
+      if (typeof c !== 'string' || produitDeLaLecture(lecture, c) === null) raisons.push(raisonCleInconnue(`question.candidats[${i}]`, lecture, c));
       else if (candidats.includes(c)) raisons.push(`question.candidats[${i}] : clé en double.`);
       else candidats.push(c);
     });
@@ -338,7 +341,7 @@ function lireQuestion(raisons: string[], v: unknown, lecture: LectureCatalogue):
   if (v.genre === 'variante') {
     if (!objetStrict(raisons, 'question', v, ['genre', 'produit', 'variante', 'demande'])) return null;
     const produit = typeof v.produit === 'string' ? v.produit : '';
-    if (produitDeLaLecture(lecture, produit) === null) raisons.push(raisonCleInconnue('question.produit'));
+    if (produitDeLaLecture(lecture, produit) === null) raisons.push(raisonCleInconnue('question.produit', lecture, produit));
     return {
       genre: 'variante',
       produit,
@@ -379,19 +382,23 @@ function lireReglage(genre: PropositionReglage['genre'], entree: unknown, lectur
   const p = lu.proposition;
   const raisons: string[] = [];
   if (p.genre === 'prix') {
-    if (produitDeLaLecture(lecture, p.produitId) === null) raisons.push(raisonCleInconnue('produitId'));
+    if (produitDeLaLecture(lecture, p.produitId) === null) raisons.push(raisonCleInconnue('produitId', lecture, p.produitId));
   } else if (p.genre === 'action_produit') {
-    const produit = produitDeLaLecture(lecture, p.produitId);
+    const produit = produitDeLaLecture(lecture, p.produitId, true);
     if (produit === null) raisons.push(raisonCleInconnue('produitId'));
     else if (!produit.ajoute) {
       raisons.push(
         `produitId : ce produit vient du tarif importé, il ne se renomme ni ne se retire. Pour ouvrir ou fermer une taille de gâteau, utilisez ${OUTIL_TAILLE} ; sinon ${OUTIL_HORS_PORTEE} avec le motif produit_importe.`,
       );
+    } else if (p.action === 'remettre' && !produit.retire) {
+      raisons.push('produitId : ce produit est déjà en vente, il n\'y a rien à remettre.');
+    } else if (p.action !== 'remettre' && produit.retire) {
+      raisons.push(`produitId : ce produit est retiré de la vente. Seule l'action « remettre » s'y applique.`);
     }
   } else if (p.genre === 'taille') {
     if (produitDeLaLecture(lecture, p.cle) === null) {
       // Une taille que la lecture ne montre pas (le 10P retiré du comptoir) est le plus souvent une taille qui ne se règle pas.
-      raisons.push(`${raisonCleInconnue('cle')} Si cette taille n'existe pas au tarif ou ne se règle pas, appelez ${OUTIL_HORS_PORTEE} avec le motif taille_non_reglable.`);
+      raisons.push(`${raisonCleInconnue('cle', lecture, p.cle)} Si cette taille n'existe pas au tarif ou ne se règle pas, appelez ${OUTIL_HORS_PORTEE} avec le motif taille_non_reglable.`);
     } else if (!lecture.produits.some((x) => x.taillesReglables.some((t) => t.cle === p.cle))) {
       raisons.push(`cle : cette taille ne se règle pas (seules celles de « taillesReglables » le peuvent). Appelez ${OUTIL_HORS_PORTEE} avec le motif taille_non_reglable.`);
     }
@@ -418,7 +425,7 @@ export function lireAppel(appel: AppelOutil, lecture: LectureCatalogue): Lu {
       if (!lu.ok) return lu;
       lu.proposition.lignes.forEach((l, i) => {
         if (l.type === 'catalogue' && produitDeLaLecture(lecture, l.produitId) === null) {
-          raisons.push(raisonCleInconnue(`lignes[${i}].produitId`));
+          raisons.push(raisonCleInconnue(`lignes[${i}].produitId`, lecture, l.produitId));
         }
       });
       return raisons.length > 0 ? { ok: false, raisons } : { ok: true, sortie: { outil: 'brouillon', proposition: lu.proposition } };

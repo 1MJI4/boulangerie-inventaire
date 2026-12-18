@@ -30,6 +30,7 @@
 import { formaterEuros } from './argent.ts';
 import { LECTEURS, type ChampPropose, type Lecteur, type ResumeDemande } from './assistant.ts';
 import {
+  LONGUEUR_MAX_NOM,
   PRIX_MAX_CENTIMES,
   validerGateauAjoute,
   validerNomAjout,
@@ -102,8 +103,6 @@ export type ContexteReglage = ContexteAjout & {
 // ---------------------------------------------------------------------------
 
 /** Longueurs et nombres maximaux (réglages nommés). */
-const LONGUEUR_NOM = 120;
-const LONGUEUR_RAYON = 60;
 const LONGUEUR_CLE = 200;
 const TAILLES_MAX = 8;
 
@@ -133,13 +132,13 @@ function lireTailles(l: Lecteur, v: unknown): { parts: number; prixDicteCentimes
 }
 
 function lireProduit(l: Lecteur, b: Record<string, unknown>): PropositionReglage | null {
-  const nom = texteRequis(l, 'nom', b.nom, LONGUEUR_NOM);
+  const nom = texteRequis(l, 'nom', b.nom, LONGUEUR_MAX_NOM);
   const type = champPropose<TypeProduitPropose>(l, 'type', b.type, (x) => {
     const t = TYPES_PRODUIT_PROPOSE.find((y) => y === x);
     if (t === undefined) l.raisons.push(`type.valeur : un de ${TYPES_PRODUIT_PROPOSE.join(', ')}.`);
     return t ?? null;
   });
-  const rayon = champPropose<string>(l, 'rayon', b.rayon, (x) => texte(l, 'rayon.valeur', x, LONGUEUR_RAYON));
+  const rayon = champPropose<string>(l, 'rayon', b.rayon, (x) => texte(l, 'rayon.valeur', x, LONGUEUR_MAX_NOM));
   const prixDicteCentimes = entierPositif(l, 'prixDicteCentimes', b.prixDicteCentimes);
   const tailles = lireTailles(l, b.tailles);
   const prixParPersonneDicteCentimes = entierPositif(l, 'prixParPersonneDicteCentimes', b.prixParPersonneDicteCentimes);
@@ -187,7 +186,7 @@ export function lirePropositionReglage(
     const produitId = texteRequis(l, 'produitId', brut.produitId, LONGUEUR_CLE);
     const action = ACTIONS_PRODUIT.find((a) => a === brut.action);
     if (action === undefined) l.raisons.push(`action : une de ${ACTIONS_PRODUIT.join(', ')}.`);
-    const nouveauNom = texte(l, 'nouveauNom', brut.nouveauNom, LONGUEUR_NOM);
+    const nouveauNom = texte(l, 'nouveauNom', brut.nouveauNom, LONGUEUR_MAX_NOM);
     const parts = entierPositif(l, 'parts', brut.parts);
     if (action === 'renommer' && nouveauNom === null) l.raisons.push('nouveauNom : obligatoire pour « renommer ».');
     if (action !== undefined && action !== 'renommer' && nouveauNom !== null) l.raisons.push('nouveauNom : null sauf pour « renommer ».');
@@ -273,7 +272,9 @@ function ficheTaille(p: Extract<PropositionReglage, { genre: 'taille' }>, ctx: C
   const titre =
     taille === undefined
       ? `${libelle} : ${p.fermer ? 'fermer' : 'ouvrir'} la taille`
-      : `${libelle} : ${taille.fermee ? 'fermée' : 'ouverte'} → ${apres}, tout de suite`;
+      : taille.fermee === p.fermer
+        ? `${libelle} : déjà ${apres}`
+        : `${libelle} : ${taille.fermee ? 'fermée' : 'ouverte'} → ${apres}, tout de suite`;
   const lignes = [ligne('Taille', libelle)];
   if (taille !== undefined) lignes.push(ligne('Avant', taille.fermee ? 'Fermée' : 'Ouverte'));
   lignes.push(ligne('Après', p.fermer ? 'Fermée' : 'Ouverte', true), ligne('Effet', 'Tout de suite, sur toutes les tablettes à la prochaine ouverture du formulaire'));
@@ -313,7 +314,9 @@ function ficheProduit(p: Extract<PropositionReglage, { genre: 'produit' }>, ctx:
   const refus: Echec[] = [];
   const aCompleter: string[] = [];
   const type = p.type?.valeur ?? null;
-  const rayon = p.rayon?.valeur ?? null;
+  // Un rayon hors de ceux du comptoir n'est jamais montré (texte de l'IA) : « à compléter ».
+  const rayonDit = p.rayon?.valeur ?? null;
+  const rayon = rayonDit !== null && ctx.rayons.includes(rayonDit) ? rayonDit : null;
   const remplis = new Set<string>(['nom']);
   const manque = (quoi: string) => aCompleter.push(quoi);
 
@@ -363,7 +366,7 @@ function ficheProduit(p: Extract<PropositionReglage, { genre: 'produit' }>, ctx:
 
   const lignes = [ligne('Nom', p.nom)];
   if (p.type !== null) lignes.push(ligne('Type', LIBELLE_TYPE[p.type.valeur], p.type.origine === 'propose'));
-  if (p.rayon !== null) lignes.push(ligne('Rayon', p.rayon.valeur, p.rayon.origine === 'propose'));
+  if (p.rayon !== null && rayon !== null) lignes.push(ligne('Rayon', rayon, p.rayon.origine === 'propose'));
   if (p.prixDicteCentimes !== null) lignes.push(ligne('Prix', formaterEuros(p.prixDicteCentimes), true));
   for (const t of p.tailles) {
     lignes.push(ligne(`Taille ${t.parts}P`, t.prixDicteCentimes === null ? 'prix à compléter' : formaterEuros(t.prixDicteCentimes), t.prixDicteCentimes !== null));

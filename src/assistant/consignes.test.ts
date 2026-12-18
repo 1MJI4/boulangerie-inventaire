@@ -89,3 +89,9 @@ test('réglages : un prix n’est rempli que si le manager l’a écrit ; produi
   assert.match(c, /taille_non_reglable/);
   assert.match(c, /produit_non_gere/);
 });
+
+test('réglages : « produit_ou_prix » ne dit plus de créer un produit ni de changer un prix (les outils le font)', () => {
+  const c = consignesAssistant();
+  assert.doesNotMatch(c, /produit_ou_prix[^;]*pour créer un produit ou changer un prix/);
+  assert.match(c, /produit_ou_prix[^;]*ni proposer_produit ni proposer_prix/);
+});

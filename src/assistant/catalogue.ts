@@ -60,6 +60,8 @@ export type ProduitCherchable = {
   raccourcis?: RaccourciCherchable[];
   /** Étape 4 : produit ajouté par le manager (R77), seul à pouvoir être renommé ou retiré. */
   ajoute: boolean;
+  /** Produit AJOUTÉ puis retiré de la vente : visible pour être remis en vente, jamais utilisable ailleurs. */
+  retire: boolean;
   /**
    * Étape 4 (R87) : les tailles du gâteau que le manager peut ouvrir ou fermer, avec leur état
    * (toutes celles du même gâteau et du même goût, celle-ci comprise) ; [] si le produit n'en a pas.
@@ -176,7 +178,7 @@ export function lectureDepuisRayons(
   const produits: ProduitCherchable[] = [];
   for (const rayon of rayons) {
     for (const { produit, prix } of rayon.produits) {
-      if (produit.retire === true || produit.famille === FAMILLE_SUPPLEMENT || vus.has(produit.id) || clesHorsCommande.has(produit.id)) continue;
+      if ((produit.retire === true && !ajoutes.has(produit.id)) || produit.famille === FAMILLE_SUPPLEMENT || vus.has(produit.id) || clesHorsCommande.has(produit.id)) continue;
       vus.add(produit.id);
       produits.push({
         cle: produit.id,
@@ -193,6 +195,7 @@ export function lectureDepuisRayons(
         choix: choixDuProduit(goutsSurCommande[produit.id], recettesEntremet),
         ...(parProduit.has(produit.id) ? { raccourcis: parProduit.get(produit.id) } : {}),
         ajoute: ajoutes.has(produit.id),
+        retire: produit.retire === true,
         taillesReglables: taillesReglablesDe(produit.id, gateauxReglables),
       });
     }
@@ -354,6 +357,11 @@ export function chercherAuCatalogue(lecture: LectureCatalogue, recherche: string
     .map((n) => n.p);
 }
 
-export function produitDeLaLecture(lecture: LectureCatalogue, cle: string): ProduitCherchable | null {
-  return lecture.produits.find((p) => p.cle === cle) ?? null;
+/**
+ * Un produit en vente. Un produit ajouté puis retiré n'en fait PAS partie (brouillon, prix,
+ * tailles…) : seul `avecRetires` le rend, pour l'action « remettre en vente ».
+ */
+export function produitDeLaLecture(lecture: LectureCatalogue, cle: string, avecRetires = false): ProduitCherchable | null {
+  const p = lecture.produits.find((x) => x.cle === cle) ?? null;
+  return p !== null && p.retire && !avecRetires ? null : p;
 }

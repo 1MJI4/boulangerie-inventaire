@@ -577,19 +577,27 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
   });
   const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, recettes.map((r) => r.nom), clesHorsCommande(CORRESPONDANCES_COMPTOIR), ajoutes, gateaux.donnees);
   const correspondances = await correspondancesServeur(
-    lecture.produits.map((p) => p.cle),
+    lecture.produits.filter((p) => !p.retire).map((p) => p.cle),
     aujourdhui,
     contexte.reglement.taillesGateau,
     route,
   );
   if (!correspondances.ok) throw new ContexteIndisponible(correspondances.code);
   const resoudre = resoudreDepuisRayons(rayons.donnees, aujourdhui);
+  const retiresAjoutes = new Map<string, { produit: ProduitRegle; prix: PrixRegle }>();
+  for (const r of rayons.donnees) {
+    for (const { produit, prix } of r.produits) {
+      if ((produit as { retire?: boolean }).retire === true && ajoutes.has(produit.id)) retiresAjoutes.set(produit.id, { produit, prix });
+    }
+  }
   const reglages: ContexteReglage = {
     ...ajout.donnees,
     gateaux: gateaux.donnees,
     ficheDe: (id) => {
       const r = resoudre(id, aujourdhui);
-      return r.ok ? r.donnees : null;
+      if (r.ok) return r.donnees;
+      // Un produit AJOUTÉ puis retiré se remet en vente : sa fiche reste lisible (jamais pour un produit importé).
+      return ajoutes.has(id) ? retiresAjoutes.get(id) ?? null : null;
     },
     ajoutes,
   };
