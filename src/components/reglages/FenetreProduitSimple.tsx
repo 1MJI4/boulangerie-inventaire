@@ -12,7 +12,7 @@ import { Bouton } from '@/components/ui';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, ecrireProduit, type ProduitAjouteVue } from './apiProduits';
 import { ChampPar, ChampPrix, CHAMP_FENETRE, ChoixOuiNon, Fenetre, PourquoiInactif, RefusAffiche, classeChoix, focaliserPrenom, type Doublon } from './Fenetre';
-import { corpsSimple, formulaireSimpleVide, lignesRecapSimple, manquantsSimple, refusPrenomVide, type FormSimple } from './formulaireAjout';
+import { TEXTE_PRIX_A_CONFIRMER, corpsSimple, formulaireSimpleVide, lignesRecapSimple, manquantsSimple, refusPrenomVide, type FormSimple } from './formulaireAjout';
 
 const ID = 'ajout-simple';
 
@@ -22,14 +22,18 @@ export function FenetreProduitSimple({
   onCree,
   onAccesPerdu,
   doublon,
+  depart,
 }: {
   rayons: string[];
   onFermer: () => void;
-  onCree: (p: ProduitAjouteVue) => void;
+  /** `f` : le formulaire tel qu'enregistré (l'écran compare à `depart` pour noter l'issue d'une fiche de l'assistant). */
+  onCree: (p: ProduitAjouteVue, f: FormSimple) => void;
   onAccesPerdu: () => void;
   doublon: Doublon;
+  /** Fiche de l'assistant : formulaire prérempli. Son prix est « à confirmer » ; rien n'est enregistré sans le prénom. */
+  depart?: FormSimple;
 }) {
-  const [f, setF] = useState<FormSimple>(formulaireSimpleVide);
+  const [f, setF] = useState<FormSimple>(() => depart ?? formulaireSimpleVide());
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
   const [par, setPar] = useState(usePrenomPreselectionne());
   const [padPrix, setPadPrix] = useState(false);
@@ -53,7 +57,7 @@ export function FenetreProduitSimple({
     const r = await ecrireProduit('POST', corpsSimple(f, par));
     enCours.current = false;
     setOccupe(false);
-    if (r.ok) return onCree(r.donnees);
+    if (r.ok) return onCree(r.donnees, f);
     if (accesPerdu(r.code)) return onAccesPerdu();
     setRefus(r);
     // Le champ fautif est sur la première étape, sauf le prénom.
@@ -125,6 +129,9 @@ export function FenetreProduitSimple({
               onOuvrir={setPadPrix}
               enErreur={refus?.champ === 'prixCentimes' || refus?.champ === 'prix'}
             />
+            {depart !== undefined && depart.prix !== '' && f.prix === depart.prix ? (
+              <p className="mt-2 text-base font-semibold text-ink">{TEXTE_PRIX_A_CONFIRMER}</p>
+            ) : null}
             {refusDe(['prixCentimes', 'prix'])}
           </div>
 

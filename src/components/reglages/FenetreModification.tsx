@@ -26,12 +26,14 @@ import {
   minimumProposeAuGateau,
   refusPrenomVide,
   taillesOffertes,
+  TEXTE_NOM_A_CONFIRMER,
 } from './formulaireAjout';
 
 type Commun = {
   produit: ProduitAjouteVue;
   onFermer: () => void;
-  onFait: (p: ProduitAjouteVue) => void;
+  /** `saisi` : la valeur écrite par le manager, seulement là où l'assistant a proposé une valeur (nom). */
+  onFait: (p: ProduitAjouteVue, saisi?: string) => void;
   onAccesPerdu: () => void;
 };
 
@@ -295,9 +297,9 @@ export function FenetreParPersonne({ produit, onFermer, onFait, onAccesPerdu, on
 }
 
 /** « Corriger le nom » : le nom actuel est repris, la correction s'écrit par-dessus. */
-export function FenetreNom({ produit, onFermer, onFait, onAccesPerdu, onRetirer }: Commun & { onRetirer: () => void }) {
-  const [nom, setNom] = useState(produit.nom);
-  const { refus, occupe, envoyer } = useEnvoi(onFait, onAccesPerdu);
+export function FenetreNom({ produit, onFermer, onFait, onAccesPerdu, onRetirer, nomPropose }: Commun & { onRetirer: () => void; nomPropose?: string }) {
+  const [nom, setNom] = useState(nomPropose ?? produit.nom);
+  const { refus, occupe, envoyer } = useEnvoi((p) => onFait(p, nom), onAccesPerdu);
   const inchange = nom.trim() === produit.nom.trim();
   const valider = () => envoyer(corpsRenommer(produit, nom));
   return (
@@ -315,6 +317,7 @@ export function FenetreNom({ produit, onFermer, onFait, onAccesPerdu, onRetirer 
             maxLength={80}
             className={`${CHAMP_FENETRE} ${refus?.champ === 'nom' ? 'border-bloquant' : ''}`}
           />
+          {nomPropose !== undefined && nom === nomPropose ? <p className="mt-2 text-base font-semibold text-ink">{TEXTE_NOM_A_CONFIRMER}</p> : null}
           <RefusAffiche
             refus={refus}
             champs={['nom']}

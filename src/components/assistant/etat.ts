@@ -11,7 +11,9 @@
 // invalide. Une proposition illisible à la relecture est donc oubliée ici.
 
 import { lireProposition, type PropositionBrouillon } from '../../domaine/assistant.ts';
+import { lirePropositionReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 import type { FicheAssistant } from '../../assistant/harnais.ts';
+import { CLE_PREREMPLISSAGE_REGLAGE } from './preremplissageReglage.ts';
 
 /** Au-delà, la zone de texte montre son compteur (la limite est LIMITE_TEXTE_ASSISTANT). */
 export const SEUIL_COMPTEUR_TEXTE = 18_000;
@@ -27,6 +29,7 @@ export function oublierSessionAssistant(): void {
   try {
     window.sessionStorage.removeItem(CLE_SESSION_ASSISTANT);
     window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+    window.sessionStorage.removeItem(CLE_PREREMPLISSAGE_REGLAGE);
   } catch {
     /* rien à oublier */
   }
@@ -36,6 +39,8 @@ export type EtatAssistant = {
   texte: string;
   fiches: FicheAssistant[];
   proposition: PropositionBrouillon | null;
+  /** Dernière proposition de RÉGLAGE (produit, prix, action, taille), renvoyée en `precedenteReglage`. */
+  reglage: PropositionReglage | null;
   demandeId: number | null;
   /** Champs « proposés » que le manager a confirmés : « 0.unite », « 2.postes », « 1.prix »… */
   confirmes: string[];
@@ -49,27 +54,42 @@ export type EtatAssistant = {
   reponses: string[];
 };
 
-export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, demandeId: null, confirmes: [], reponses: [] };
+export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: null, reglage: null, demandeId: null, confirmes: [], reponses: [] };
 
 /**
  * Une nouvelle réponse REMPLACE les fiches (jamais d'empilement) et vide les confirmations.
  * `reponsesEnvoyees` : les réponses parties avec la demande ([] pour un « Envoyer » simple) ;
- * gardées pour la suivante, sauf si un brouillon arrive.
+ * gardées pour la suivante, sauf si un brouillon ou un réglage arrive.
+ * Une réponse peut porter une proposition ANCIENNE et une nouvelle : l'écran se fie à `fiches`.
+ * La fiche affichée garde sa proposition, l'autre est oubliée (jamais les deux « précédentes »).
  */
 export function apresReponse(
   etat: EtatAssistant,
-  r: { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null },
+  r: { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null; reglage?: PropositionReglage | null },
   reponsesEnvoyees: readonly string[] = [],
 ): EtatAssistant {
   const brouillon = r.fiches.some((f) => f.type === 'brouillon');
+  const reglage = r.fiches.some((f) => f.type === 'reglage');
   return {
     texte: etat.texte,
     fiches: r.fiches,
-    proposition: r.proposition,
+    proposition: reglage ? null : r.proposition,
+    reglage: brouillon ? null : (r.reglage ?? null),
     demandeId: r.demandeId,
     confirmes: [],
-    reponses: brouillon ? [] : [...reponsesEnvoyees],
+    reponses: brouillon || reglage ? [] : [...reponsesEnvoyees],
   };
+}
+
+/**
+ * Les propositions à renvoyer avec une correction ou une réponse : UNE seule, celle de la fiche
+ * affichée. Aucune fiche de l'un ou l'autre genre (question en cours) : celle qui existe ; les deux
+ * existant, le réglage (le plus récent des deux genres tentés).
+ */
+export function precedentesAEnvoyer(etat: EtatAssistant): { precedente: PropositionBrouillon | null; precedenteReglage: PropositionReglage | null } {
+  const fiche = etat.fiches.some((f) => f.type === 'reglage') ? 'reglage' : etat.fiches.some((f) => f.type === 'brouillon') ? 'brouillon' : null;
+  const reglage = fiche === 'reglage' || (fiche === null && etat.reglage !== null);
+  return reglage ? { precedente: null, precedenteReglage: etat.reglage } : { precedente: etat.proposition, precedenteReglage: null };
 }
 
 /**
@@ -142,6 +162,19 @@ function estFiche(v: unknown): v is FicheAssistant {
   }
   if (v.type === 'question') return typeof v.question === 'string' && Array.isArray(v.choix);
   if (v.type === 'hors_portee') return estObjet(v.information) && typeof v.information.message === 'string';
+  if (v.type === 'reglage') {
+    const f = v.fiche;
+    return (
+      estObjet(f) &&
+      estObjet(f.proposition) &&
+      typeof f.titre === 'string' &&
+      Array.isArray(f.lignes) &&
+      f.lignes.every((l) => estObjet(l) && typeof l.libelle === 'string' && typeof l.valeur === 'string' && typeof l.aConfirmer === 'boolean') &&
+      Array.isArray(f.refus) &&
+      f.refus.every((e) => estObjet(e) && typeof e.code === 'string' && typeof e.message === 'string') &&
+      Array.isArray(f.aCompleter)
+    );
+  }
   return false;
 }
 
@@ -156,6 +189,7 @@ export function lireEtat(brut: string | null): EtatAssistant {
   }
   if (!estObjet(v)) return ETAT_VIDE;
   const lue = v.proposition === null || v.proposition === undefined ? null : lireProposition(v.proposition);
+  const lueReglage = v.reglage === null || v.reglage === undefined ? null : lirePropositionReglage(v.reglage);
   const demandeId = typeof v.demandeId === 'number' && Number.isSafeInteger(v.demandeId) && v.demandeId > 0 ? v.demandeId : null;
   // Fiches sans leur demande : « Ouvrir le brouillon » ne pourrait rien faire. Elles
   // sont oubliées (la discussion reste, à renvoyer d'un toucher).
@@ -164,6 +198,7 @@ export function lireEtat(brut: string | null): EtatAssistant {
     texte: typeof v.texte === 'string' ? v.texte : '',
     fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche) : [],
     proposition: lue?.ok ? lue.proposition : null,
+    reglage: lueReglage?.ok ? lueReglage.proposition : null,
     demandeId,
     confirmes: Array.isArray(v.confirmes) ? v.confirmes.filter((c): c is string => typeof c === 'string') : [],
     reponses: Array.isArray(v.reponses) ? v.reponses.filter((c): c is string => typeof c === 'string') : [],

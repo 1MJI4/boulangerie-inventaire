@@ -9,12 +9,14 @@ import {
   basculerConfirmation,
   consigneAvecReponses,
   lireEtat,
+  precedentesAEnvoyer,
   reponsesAEnvoyer,
   sansFiches,
   type EtatAssistant,
 } from './etat.ts';
 import type { FicheAssistant } from '../../assistant/harnais.ts';
 import { horsPortee, type PropositionBrouillon } from '../../domaine/assistant.ts';
+import { controlerPropositionReglage, type ContexteReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 
 const PROPOSITION: PropositionBrouillon = {
   client: 'Client', telephone: null, dateRetrait: null, dateDite: null, heureRetrait: null, remarques: null,
@@ -31,7 +33,7 @@ const QUESTION: FicheAssistant = {
 const HORS_PORTEE: FicheAssistant = { type: 'hors_portee', motif: 'autre', ...horsPortee('autre') };
 
 test('apresReponse : remplace les fiches (jamais d’empilement) et vide les confirmations', () => {
-  const avant: EtatAssistant = { texte: 'bonjour', fiches: [QUESTION], proposition: null, demandeId: 3, confirmes: ['0.unite'], reponses: [] };
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [QUESTION], proposition: null, reglage: null, demandeId: 3, confirmes: ['0.unite'], reponses: [] };
   const apres = apresReponse(avant, { demandeId: 4, fiches: [HORS_PORTEE], proposition: PROPOSITION });
   assert.deepEqual(apres.fiches, [HORS_PORTEE]);
   assert.deepEqual(apres.confirmes, []);
@@ -55,7 +57,7 @@ test('lireEtat : illisible ou absent → ETAT_VIDE', () => {
 });
 
 test('lireEtat : relit ce qui a été écrit', () => {
-  const etat: EtatAssistant = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: ['0.unite'], reponses: ['R1', 'R2'] };
+  const etat: EtatAssistant = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, reglage: null, demandeId: 7, confirmes: ['0.unite'], reponses: ['R1', 'R2'] };
   assert.deepEqual(lireEtat(JSON.stringify(etat)), etat);
 });
 
@@ -115,7 +117,7 @@ test('réponses : gardées à la sauvegarde et relues', () => {
 });
 
 test('apresControle : fiches et proposition remplacées, tout le reste gardé (confirmations, demande, réponses, texte)', () => {
-  const avant: EtatAssistant = { texte: 'bonjour', fiches: [HORS_PORTEE], proposition: null, demandeId: 5, confirmes: ['0.unite'], reponses: ['Samedi'] };
+  const avant: EtatAssistant = { texte: 'bonjour', fiches: [HORS_PORTEE], proposition: null, reglage: null, demandeId: 5, confirmes: ['0.unite'], reponses: ['Samedi'] };
   const apres = apresControle(avant, { fiches: [QUESTION], proposition: PROPOSITION });
   assert.deepEqual(apres.fiches, [QUESTION]);
   assert.deepEqual(apres.proposition, PROPOSITION);
@@ -128,7 +130,7 @@ test('apresControle : fiches et proposition remplacées, tout le reste gardé (c
 test('mémoire de session : la proposition modifiée sur la fiche est celle relue (et renvoyée en `precedente`)', () => {
   const modifiee: PropositionBrouillon = { ...PROPOSITION, client: 'Sarah', telephone: '0470 12 34 56', dateRetrait: '2026-12-18', heureRetrait: '10:00' };
   const etat = apresControle(
-    { texte: 't', fiches: [], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] },
+    { texte: 't', fiches: [], proposition: PROPOSITION, reglage: null, demandeId: 5, confirmes: [], reponses: [] },
     { fiches: [], proposition: modifiee },
   );
   const relu = lireEtat(JSON.stringify(etat));
@@ -137,7 +139,7 @@ test('mémoire de session : la proposition modifiée sur la fiche est celle relu
 });
 
 test('appliquerSiCourant : appliquée si la fiche est celle qui a été envoyée, ignorée sinon', () => {
-  const etat: EtatAssistant = { texte: '', fiches: [HORS_PORTEE], proposition: PROPOSITION, demandeId: 5, confirmes: [], reponses: [] };
+  const etat: EtatAssistant = { texte: '', fiches: [HORS_PORTEE], proposition: PROPOSITION, reglage: null, demandeId: 5, confirmes: [], reponses: [] };
   const reponse = { fiches: [QUESTION], proposition: { ...PROPOSITION, client: 'Sarah' } };
   const envoye = { proposition: structuredClone(PROPOSITION), demandeId: 5 };
   assert.deepEqual(appliquerSiCourant(etat, envoye, reponse).proposition, reponse.proposition);
@@ -155,4 +157,75 @@ test('lireEtat : une fiche sans uniteQuantite (session d’avant) est écartée,
   const brut = (f: FicheAssistant) => JSON.stringify({ texte: '', fiches: [f], proposition: null, demandeId: 3, confirmes: [], reponses: [] });
   assert.deepEqual(lireEtat(brut(sans)).fiches, []);
   assert.equal(lireEtat(brut(avec)).fiches.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Étape 4 : fiches de réglage
+// ---------------------------------------------------------------------------
+
+const CLE_TAILLE = 'catalogue/fraisier/4p';
+const REGLAGE_TAILLE: PropositionReglage = { genre: 'taille', cle: CLE_TAILLE, fermer: false };
+const REGLAGE_PRIX: PropositionReglage = { genre: 'prix', produitId: 'catalogue/exemple', prixDicteCentimes: 123 };
+const CONTEXTE_VIDE = {
+  gateaux: [],
+  ficheDe: () => null,
+  ajoutes: new Set<string>(),
+  rayons: [],
+  taillesStandard: [],
+  nomUtilisable: () => ({ ok: true }),
+} as unknown as ContexteReglage;
+const ficheReglage = (p: PropositionReglage): FicheAssistant => ({ type: 'reglage', fiche: controlerPropositionReglage(p, CONTEXTE_VIDE) });
+
+test('apresReponse : une réponse « réglage » remplace la fiche précédente, la proposition ancienne est oubliée', () => {
+  const avant: EtatAssistant = { ...ETAT_VIDE, texte: 'bonjour', fiches: [BROUILLON], proposition: PROPOSITION, demandeId: 3, confirmes: ['0.unite'], reponses: ['R1'] };
+  const fiche = ficheReglage(REGLAGE_TAILLE);
+  // Le serveur peut renvoyer l'ancienne proposition en même temps : l'écran se fie à `fiches`.
+  const apres = apresReponse(avant, { demandeId: 4, fiches: [fiche], proposition: PROPOSITION, reglage: REGLAGE_TAILLE }, ['R1', 'R2']);
+  assert.deepEqual(apres.fiches, [fiche]);
+  assert.deepEqual(apres.reglage, REGLAGE_TAILLE);
+  assert.equal(apres.proposition, null);
+  assert.equal(apres.demandeId, 4);
+  assert.deepEqual(apres.confirmes, []);
+  assert.deepEqual(apres.reponses, []);
+  assert.equal(apres.texte, 'bonjour');
+});
+
+test('apresReponse : un brouillon qui arrive remplace une fiche de réglage (la proposition de réglage est oubliée)', () => {
+  const avant: EtatAssistant = { ...ETAT_VIDE, fiches: [ficheReglage(REGLAGE_TAILLE)], reglage: REGLAGE_TAILLE, demandeId: 3 };
+  const apres = apresReponse(avant, { demandeId: 4, fiches: [BROUILLON], proposition: PROPOSITION, reglage: REGLAGE_TAILLE });
+  assert.deepEqual(apres.fiches, [BROUILLON]);
+  assert.deepEqual(apres.proposition, PROPOSITION);
+  assert.equal(apres.reglage, null);
+});
+
+test('apresReponse : une question garde les propositions telles que le serveur les renvoie', () => {
+  const apres = apresReponse(ETAT_VIDE, { demandeId: 4, fiches: [QUESTION], proposition: null, reglage: REGLAGE_PRIX }, ['Samedi']);
+  assert.deepEqual(apres.reglage, REGLAGE_PRIX);
+  assert.deepEqual(apres.reponses, ['Samedi']);
+});
+
+test('precedentesAEnvoyer : jamais les deux, celle de la fiche affichée', () => {
+  const deux = { ...ETAT_VIDE, proposition: PROPOSITION, reglage: REGLAGE_PRIX, demandeId: 3 };
+  assert.deepEqual(precedentesAEnvoyer({ ...deux, fiches: [ficheReglage(REGLAGE_PRIX)] }), { precedente: null, precedenteReglage: REGLAGE_PRIX });
+  assert.deepEqual(precedentesAEnvoyer({ ...deux, fiches: [BROUILLON] }), { precedente: PROPOSITION, precedenteReglage: null });
+  // Question en cours : celle qui existe ; les deux existant, le réglage.
+  assert.deepEqual(precedentesAEnvoyer({ ...deux, fiches: [QUESTION], reglage: null }), { precedente: PROPOSITION, precedenteReglage: null });
+  assert.deepEqual(precedentesAEnvoyer({ ...deux, fiches: [QUESTION], proposition: null }), { precedente: null, precedenteReglage: REGLAGE_PRIX });
+  assert.deepEqual(precedentesAEnvoyer({ ...deux, fiches: [QUESTION] }), { precedente: null, precedenteReglage: REGLAGE_PRIX });
+  assert.deepEqual(precedentesAEnvoyer(ETAT_VIDE), { precedente: null, precedenteReglage: null });
+});
+
+test('lireEtat : une fiche et une proposition de réglage sont relues ; une fiche abîmée ou une proposition fausse est écartée', () => {
+  const fiche = ficheReglage(REGLAGE_TAILLE);
+  const etat: EtatAssistant = { ...ETAT_VIDE, texte: 'x', fiches: [fiche], reglage: REGLAGE_TAILLE, demandeId: 7 };
+  assert.deepEqual(lireEtat(JSON.stringify(etat)), etat);
+  const abimee = { type: 'reglage', fiche: { titre: 'x', lignes: [{ libelle: 'a' }], refus: [], aCompleter: [], proposition: {} } };
+  const lu = lireEtat(JSON.stringify({ ...etat, fiches: [abimee, fiche], reglage: { genre: 'taille', cle: 1 } }));
+  assert.deepEqual(lu.fiches, [fiche]);
+  assert.equal(lu.reglage, null);
+});
+
+test('lireEtat : une session d’avant l’étape 4 (sans réglage) se relit', () => {
+  const ancien = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: [], reponses: [] };
+  assert.equal(lireEtat(JSON.stringify(ancien)).reglage, null);
 });

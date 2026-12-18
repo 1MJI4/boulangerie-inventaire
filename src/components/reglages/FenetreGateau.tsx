@@ -27,6 +27,7 @@ import {
   minimumPropose,
   refusPrenomVide,
   taillesOffertes,
+  TEXTE_PRIX_A_CONFIRMER,
   type FormGateau,
 } from './formulaireAjout';
 
@@ -39,14 +40,18 @@ export function FenetreGateau({
   onCree,
   onAccesPerdu,
   doublon,
+  depart,
 }: {
   taillesStandard: number[];
   onFermer: () => void;
-  onCree: (p: ProduitAjouteVue) => void;
+  /** `f` : le formulaire tel qu'enregistré (l'écran compare à `depart` pour noter l'issue d'une fiche de l'assistant). */
+  onCree: (p: ProduitAjouteVue, f: FormGateau) => void;
   onAccesPerdu: () => void;
   doublon: Doublon;
+  /** Fiche de l'assistant : formulaire prérempli. Ses prix sont « à confirmer » ; rien n'est enregistré sans le prénom. */
+  depart?: FormGateau;
 }) {
-  const [f, setF] = useState<FormGateau>(formulaireGateauVide);
+  const [f, setF] = useState<FormGateau>(() => depart ?? formulaireGateauVide());
   const [etape, setEtape] = useState<'saisie' | 'recap'>('saisie');
   const [par, setPar] = useState(usePrenomPreselectionne());
   /** Pavé ouvert : « taille-6 », « par » ou « minimum ». */
@@ -71,7 +76,7 @@ export function FenetreGateau({
     const r = await ecrireProduit('POST', corpsGateau(f, par));
     enCours.current = false;
     setOccupe(false);
-    if (r.ok) return onCree(r.donnees);
+    if (r.ok) return onCree(r.donnees, f);
     if (accesPerdu(r.code)) return onAccesPerdu();
     setRefus(r);
     if (r.champ !== undefined && r.champ !== 'par') setEtape('saisie');
@@ -111,6 +116,10 @@ export function FenetreGateau({
   );
   const offertes = taillesOffertes(taillesStandard, f.parPersonne);
   const manquants = manquantsGateau(f);
+  // Un prix de la fiche est « à confirmer » tant que le manager n'y a pas touché (taille ou prix par personne).
+  const aPrixProposes =
+    depart !== undefined &&
+    (f.tailles.some((t) => depart.tailles.some((d) => d.parts === t.parts && d.prix !== '' && d.prix === t.prix)) || (depart.prixPar !== '' && f.prixPar === depart.prixPar));
 
   return (
     <Fenetre id={ID} titre={etape === 'saisie' ? 'Nouveau gâteau' : 'Vérifiez avant d’enregistrer'} onFermer={onFermer} occupe={occupe}>
@@ -158,6 +167,7 @@ export function FenetreGateau({
                 />
               ))}
             </div>
+            {aPrixProposes ? <p className="mt-2 text-base font-semibold text-ink">{TEXTE_PRIX_A_CONFIRMER}</p> : null}
             {refusDe(['tailles', 'parts'])}
           </div>
 

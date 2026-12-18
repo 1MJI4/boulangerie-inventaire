@@ -16,15 +16,21 @@
 //     ajouter au prochain import puis à « ranger ».
 // Un onglet par sujet : la page ne défile pas. Tout se règle au doigt (−/+,
 // pavé de l'application), jamais au clavier du système.
+// Fiche de réglage de l'assistant du manager (« ?assistant=1 ») : la fiche, relue de la mémoire de
+// session (puis effacée), ouvre l'onglet Produits et la bonne fenêtre PRÉREMPLIE. Le code du manager
+// est demandé comme d'habitude (appareil non reconnu) AVANT. Fiche illisible : un message, jamais rien.
 // Le message du serveur est affiché tel quel (jamais « Code incorrect » en dur),
 // et le code est redemandé dès que l'accès gérant a expiré (403).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bouton, Carte, Chargement, Entete, LienBouton, Puce } from '@/components/ui';
 import { ListeSignalements } from '@/components/signalement';
 import { RappelChargement } from '@/components/rappels';
 import { AccesGerant } from '@/components/commande/AccesGerant';
 import { ProduitsAjoutes } from '@/components/reglages/ProduitsAjoutes';
+import { FenetreMessage } from '@/components/reglages/FenetreMessage';
+import { refusFicheIllisible } from '@/components/reglages/formulaireAjout';
+import { CLE_PREREMPLISSAGE_REGLAGE, lirePreremplissageReglage, type PreremplissageReglage } from '@/components/assistant/preremplissageReglage';
 import { echecReseau, lireReponse } from '@/components/commande/modele';
 import { PaveEntier, SelecteurDateRetrait } from '@/components/saisie';
 import { libelleLong } from '@/components/saisie/dates';
@@ -84,6 +90,31 @@ export default function ReglagesCommandes() {
   const [reglages, setReglages] = useState<Reglages | null>(null);
   const [options, setOptions] = useState<OptionsGateau | null>(null);
   const [signales, setSignales] = useState<ProduitSignale[]>([]);
+  const [assistant, setAssistant] = useState<PreremplissageReglage | null>(null);
+  const [ficheIllisible, setFicheIllisible] = useState(false);
+  const lectureAssistant = useRef(false);
+
+  // Venue de l'assistant : la fiche est lue UNE fois, puis la mémoire et l'adresse sont nettoyées.
+  useEffect(() => {
+    if (lectureAssistant.current) return;
+    lectureAssistant.current = true;
+    if (new URLSearchParams(window.location.search).get('assistant') !== '1') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    let brut: string | null = null;
+    try {
+      brut = window.sessionStorage.getItem(CLE_PREREMPLISSAGE_REGLAGE);
+      window.sessionStorage.removeItem(CLE_PREREMPLISSAGE_REGLAGE);
+    } catch {
+      /* mémoire de session indisponible : message ci-dessous */
+    }
+    const fiche = lirePreremplissageReglage(brut);
+    void Promise.resolve().then(() => {
+      if (fiche) {
+        setAssistant(fiche);
+        setOnglet('produits');
+      } else setFicheIllisible(true);
+    });
+  }, []);
 
   const charger = useCallback(async () => {
     try {
@@ -236,6 +267,9 @@ export default function ReglagesCommandes() {
         ))}
       </div>
       {refusAffiche}
+      {ficheIllisible ? (
+        <FenetreMessage {...refusFicheIllisible()} onFermer={() => setFicheIllisible(false)} />
+      ) : null}
 
       {options === null || reglages === null || cal === null ? (
         <>
@@ -262,7 +296,7 @@ export default function ReglagesCommandes() {
           <ListeOptions titre="Décorations" detail="Facultatives (Oreo, Kinder…). Mots seulement : un supplément payant passe par le tarif." genre="decoration" liste={options.decorations} envoyer={envoyer} />
         </div>
       ) : onglet === 'produits' ? (
-        <ProduitsAjoutes onAccesPerdu={() => setAcces('ferme')} />
+        <ProduitsAjoutes onAccesPerdu={() => setAcces('ferme')} assistant={assistant} onAssistantTraite={() => setAssistant(null)} />
       ) : (
         <section>
           <h2 className="text-base font-semibold text-ink">Produits signalés au comptoir</h2>

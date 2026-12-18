@@ -1,6 +1,7 @@
 // node --test src/components/reglages/formulaireAjout.test.ts
 // Logique pure du formulaire « Produits » des réglages (aucun prix réel : valeurs de test nommées).
 import { test } from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { signaler } from '../../domaine/messages.ts';
 import { lirePatch, lirePost } from '../../app/api/catalogue/produits/corps.ts';
@@ -45,7 +46,16 @@ import {
   texteCaseTaille,
   texteSansPrixDuTarif,
   questionTaille,
+  questionAction,
   noteTailleChangee,
+  TEXTE_EFFET_TAILLE,
+  TEXTE_PRIX_A_CONFIRMER,
+  verdictTaille,
+  refusProduitIntrouvable,
+  refusFicheIllisible,
+  refusProduitAjouteIntrouvable,
+  TEXTE_NOM_A_CONFIRMER,
+  verdictActionProduit,
   libelleDuPrix,
   quandProchainPrix,
 } from './formulaireAjout.ts';
@@ -505,4 +515,85 @@ test('tailles : question, phrase sans prix du tarif (aucun montant), note de suc
   assert.doesNotMatch(phrase, /€/);
   assert.match(noteTailleChangee('Fraisier 4P', false), /rouverte/);
   assert.match(noteTailleChangee('Fraisier 4P', true), /fermée/);
+});
+
+test('tailles : la question suit l’action figée à l’ouverture, pas l’état relu', () => {
+  assert.equal(questionAction(true), 'Fermer cette taille ?');
+  assert.equal(questionAction(false), 'Rouvrir cette taille ?');
+  assert.equal(questionTaille(GATEAUX[0]!.tailles[0]!), questionAction(false));
+});
+
+test('tailles : le texte « vaut tout de suite… » n’est écrit qu’UNE fois (formulaireAjout), jamais dans un composant', () => {
+  assert.match(TEXTE_EFFET_TAILLE, /vaut tout de suite/);
+  assert.match(TEXTE_EFFET_TAILLE, /prochaine ouverture du formulaire/);
+  const dossier = new URL('.', import.meta.url);
+  for (const nom of readdirSync(dossier).filter((f) => f.endsWith('.tsx'))) {
+    const source = readFileSync(new URL(nom, dossier), 'utf8');
+    assert.doesNotMatch(source, /prochaine ouverture/, `${nom} recopie le texte`);
+    assert.doesNotMatch(source, /vaut tout de suite/, `${nom} recopie le texte`);
+  }
+});
+
+test('ouverture depuis l’assistant : taille inconnue → message qui dit quoi faire, jamais muet', () => {
+  const v = verdictTaille(GATEAUX, 'cle/inconnue', true);
+  assert.equal(v.ok, false);
+  if (!v.ok) {
+    assert.match(v.message, /Cherchez le gâteau/);
+    assert.ok(v.titre.length > 0 && v.bouton.length > 0);
+  }
+});
+
+test('ouverture depuis l’assistant : taille déjà dans l’état demandé → message, pas de fenêtre qui ferait l’inverse', () => {
+  const fermee = verdictTaille(GATEAUX, 'g/4', true);
+  assert.equal(fermee.ok, false);
+  if (!fermee.ok) assert.match(fermee.message, /Gâteau 4P est déjà fermée/);
+  const ouverte = verdictTaille(GATEAUX, 'g/6', false);
+  assert.equal(ouverte.ok, false);
+  if (!ouverte.ok) assert.match(ouverte.message, /déjà ouverte/);
+  // L'état demandé n'est pas encore atteint : la fenêtre s'ouvre.
+  assert.deepEqual(verdictTaille(GATEAUX, 'g/4', false), { ok: true });
+  assert.deepEqual(verdictTaille(GATEAUX, 'g/6', true), { ok: true });
+});
+
+test('ouverture depuis l’assistant : retirer / remettre un produit ajouté, taille retirée ou remise', () => {
+  const g = gateau('g', 'Brésilienne', { tailles: [4, 6] });
+  const retire = { ...gateau('h', 'Opéra'), actif: false };
+  assert.deepEqual(verdictActionProduit(g, 'retirer', null), { ok: true });
+  assert.equal(verdictActionProduit(retire, 'retirer', null).ok, false);
+  assert.deepEqual(verdictActionProduit(retire, 'remettre', null), { ok: true });
+  assert.equal(verdictActionProduit(g, 'remettre', null).ok, false);
+  assert.deepEqual(verdictActionProduit(g, 'renommer', null), { ok: true });
+  assert.deepEqual(verdictActionProduit(g, 'fermer_taille', 6), { ok: true });
+  assert.equal(verdictActionProduit(g, 'ouvrir_taille', 6).ok, false, 'une taille en vente ne s’ouvre pas');
+  const sans4 = { ...g, prix: g.prix.map((l) => (l.parts === 4 ? { ...l, actif: false } : l)) };
+  assert.equal(verdictActionProduit(sans4, 'fermer_taille', 4).ok, false);
+  assert.deepEqual(verdictActionProduit(sans4, 'ouvrir_taille', 4), { ok: true });
+  const inconnue = verdictActionProduit(g, 'fermer_taille', 15);
+  assert.equal(inconnue.ok, false);
+  if (!inconnue.ok) assert.match(inconnue.message, /pas de taille de 15 parts/);
+  assert.equal(verdictActionProduit(retire, 'fermer_taille', 6).ok, false, 'produit retiré : remettre d’abord');
+});
+
+test('prix proposé : le texte dit « à confirmer » et ne contient aucun montant', () => {
+  assert.match(TEXTE_PRIX_A_CONFIRMER, /à confirmer/);
+  assert.doesNotMatch(TEXTE_PRIX_A_CONFIRMER, /\d/);
+});
+
+test('ouverture depuis l’assistant : produit introuvable → message et sortie vers la recherche', () => {
+  const r = refusProduitIntrouvable();
+  assert.match(r.message, /Cherchez-le par son nom/);
+  assert.ok(r.titre.length > 0 && r.bouton.length > 0);
+});
+
+test('ouverture depuis l’assistant : produit ajouté introuvable, nom proposé « à confirmer »', () => {
+  const r = refusProduitAjouteIntrouvable();
+  assert.match(r.message, /Produits ajoutés par le manager/);
+  assert.ok(r.titre.length > 0 && r.bouton.length > 0);
+  assert.match(TEXTE_NOM_A_CONFIRMER, /à confirmer/);
+});
+
+test('ouverture depuis l’assistant : fiche illisible → message avec sa sortie', () => {
+  const r = refusFicheIllisible();
+  assert.match(r.message, /Revenez à l’assistant/);
+  assert.ok(r.titre.length > 0 && r.bouton.length > 0);
 });

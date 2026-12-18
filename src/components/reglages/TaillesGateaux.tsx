@@ -7,7 +7,9 @@
 // Une ligne par gâteau, une case par taille (« 4P fermée » / « 6P ✓ »). Toucher une
 // case ouvre la fenêtre de confirmation PAR-DESSUS la page (FenetreTaille.tsx).
 // Libellés et prix tels que renvoyés par la route (catalogue) ; aucune règle ici.
-// `ouvrir` : ouvre d'emblée la fenêtre de cette taille (fiche de l'assistant).
+// `ouvrir` : ouvre d'emblée la fenêtre de cette taille (fiche de l'assistant). Si la taille n'existe
+// plus ou est déjà dans l'état demandé, un message est posé par-dessus la page (jamais un toucher muet) ;
+// la fenêtre, elle, fait toujours l'action de la fiche.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alerte, Bouton, Carte, Chargement } from '@/components/ui';
@@ -15,17 +17,22 @@ import { Signalement } from '@/components/signalement';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, lireTailles, type EtatTaille, type GateauReglableVue } from './apiProduits';
 import { CHAMP_FENETRE } from './Fenetre';
+import { FenetreMessage } from './FenetreMessage';
 import { FenetreTailleGateau } from './FenetreTaille';
-import { filtrerGateaux, noteTailleChangee, texteCaseTaille } from './formulaireAjout';
+import { TEXTE_EFFET_TAILLE, filtrerGateaux, noteTailleChangee, texteCaseTaille, verdictTaille, type RefusOuverture } from './formulaireAjout';
+import { noterIssueAssistant, reglageFait } from './suiteAssistant';
 
 export function TaillesGateaux({
   onAccesPerdu: accesPerduParent,
   ouvrir = null,
   demandeId = null,
+  onTraitee,
 }: {
   onAccesPerdu: () => void;
   ouvrir?: { cle: string; fermer: boolean } | null;
   demandeId?: number | null;
+  /** La demande de l'assistant a été prise en compte (fenêtre ou message ouvert) : la page l'oublie. */
+  onTraitee?: () => void;
 }) {
   // Même patron que PrixDuTarif : la fonction du parent change à chaque affichage.
   const parent = useRef(accesPerduParent);
@@ -33,6 +40,10 @@ export function TaillesGateaux({
     parent.current = accesPerduParent;
   });
   const onAccesPerdu = useCallback(() => parent.current(), []);
+  const traitee = useRef(onTraitee);
+  useEffect(() => {
+    traitee.current = onTraitee;
+  });
 
   const [gateaux, setGateaux] = useState<GateauReglableVue[] | null>(null);
   const [echec, setEchec] = useState<Echec | null>(null);
@@ -41,6 +52,10 @@ export function TaillesGateaux({
   const [note, setNote] = useState<string | null>(null);
   const [surligne, setSurligne] = useState<string | null>(null);
   const demandeTraitee = useRef<number | null>(null);
+  const champRecherche = useRef<HTMLInputElement>(null);
+  /** Demande de l'assistant dont la fenêtre est ouverte (pour noter l'issue). */
+  const [viaAssistant, setViaAssistant] = useState<number | null>(null);
+  const [message, setMessage] = useState<(RefusOuverture & { chercher: boolean }) | null>(null);
 
   const charger = useCallback(async () => {
     const r = await lireTailles();
@@ -66,16 +81,19 @@ export function TaillesGateaux({
   useEffect(() => {
     if (!ouvrir || demandeId === null || !gateaux || demandeTraitee.current === demandeId) return;
     demandeTraitee.current = demandeId;
+    const verdict = verdictTaille(gateaux, ouvrir.cle, ouvrir.fermer);
     const cle = ouvrir.cle;
-    if (!gateaux.some((g) => g.tailles.some((t) => t.cle === cle))) return;
-    let annule = false;
-    (async () => {
-      await Promise.resolve();
-      if (!annule) setOuverte(cle);
-    })();
-    return () => {
-      annule = true;
-    };
+    const id = demandeId;
+    void Promise.resolve().then(() => {
+      traitee.current?.();
+      if (verdict.ok) {
+        setViaAssistant(id);
+        setOuverte(cle);
+      } else {
+        noterIssueAssistant(id, 'abandonnee');
+        setMessage({ titre: verdict.titre, message: verdict.message, bouton: verdict.bouton, chercher: verdict.bouton !== 'Fermer' });
+      }
+    });
   }, [ouvrir, demandeId, gateaux]);
 
   useEffect(() => {
@@ -101,6 +119,19 @@ export function TaillesGateaux({
     setOuverte(null);
     setSurligne(r.cle);
     setNote(noteTailleChangee(libelle, r.fermee));
+    if (viaAssistant !== null) {
+      reglageFait(viaAssistant, 'confirmee');
+      setViaAssistant(null);
+    }
+  };
+
+  /** Fenêtre fermée sans enregistrer : une fiche de l'assistant est notée « abandonnée ». */
+  const fermerFenetre = () => {
+    if (viaAssistant !== null) {
+      noterIssueAssistant(viaAssistant, 'abandonnee');
+      setViaAssistant(null);
+    }
+    setOuverte(null);
   };
 
   const reessayer = () => {
@@ -115,7 +146,7 @@ export function TaillesGateaux({
   return (
     <section className="mb-8 border-b border-line pb-6">
       <h2 className="text-base font-semibold text-ink">Tailles des gâteaux</h2>
-      <p className="mb-3 mt-0.5 text-sm text-ink-2">Touchez une taille pour la fermer ou la rouvrir. Le changement vaut tout de suite.</p>
+      <p className="mb-3 mt-0.5 text-sm text-ink-2">Touchez une taille pour la fermer ou la rouvrir. {TEXTE_EFFET_TAILLE}</p>
 
       {echec ? (
         <Signalement
@@ -132,6 +163,7 @@ export function TaillesGateaux({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <input
+              ref={champRecherche}
               type="search"
               inputMode="text"
               enterKeyHint="search"
@@ -186,10 +218,22 @@ export function TaillesGateaux({
           key={ouverte}
           gateau={gateauOuvert}
           cle={ouverte}
-          onFermer={() => setOuverte(null)}
+          onFermer={fermerFenetre}
           onFait={fait}
           onAccesPerdu={onAccesPerdu}
           onEtatChange={() => void charger()}
+        />
+      ) : null}
+
+      {message ? (
+        <FenetreMessage
+          titre={message.titre}
+          message={message.message}
+          bouton={message.bouton}
+          onFermer={() => {
+            if (message.chercher) champRecherche.current?.focus();
+            setMessage(null);
+          }}
         />
       ) : null}
 

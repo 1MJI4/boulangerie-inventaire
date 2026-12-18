@@ -22,7 +22,10 @@ import { dateDuJour } from '@/lib/dateProduction';
 import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, changerPrixTarif, lirePrixTarif, type LignePrixTarif, type PrixChange } from './apiProduits';
 import { CHAMP_FENETRE, ChampPar, ChampPrix, Fenetre, RefusAffiche, focaliserPrenom, sortieSansCible } from './Fenetre';
-import { filtrerPrixTarif, libelleDuPrix, quandProchainPrix, refusPrenomVide } from './formulaireAjout';
+import { FenetreMessage } from './FenetreMessage';
+import { TEXTE_PRIX_A_CONFIRMER, filtrerPrixTarif, libelleDuPrix, quandProchainPrix, refusPrenomVide, refusProduitIntrouvable, type RefusOuverture } from './formulaireAjout';
+import { issueReglage, textePrixDicte } from '@/components/assistant/preremplissageReglage';
+import { noterIssueAssistant, reglageFait } from './suiteAssistant';
 
 /** Au-delà, la liste deviendrait illisible au doigt : on demande de préciser. */
 const RESULTATS_MAX = 30;
@@ -51,12 +54,20 @@ export function PrixDuTarif({
   onAccesPerdu: accesPerduParent,
   onPrixChange,
   version = 0,
+  ouvrir = null,
+  demandeId = null,
+  onTraitee,
 }: {
   onAccesPerdu: () => void;
   /** Après un changement réussi : le parent relit sa propre liste (produits ajoutés). */
   onPrixChange?: (r: PrixChange) => void;
   /** Change quand la liste des produits ajoutés a été modifiée : la liste des prix est relue. */
   version?: number;
+  /** Fiche de l'assistant : ouvre d'emblée la fenêtre de ce produit, avec le prix dicté (« à confirmer »). */
+  ouvrir?: { cleCatalogue: string; prixDicteCentimes: number } | null;
+  demandeId?: number | null;
+  /** La demande de l'assistant a été prise en compte (fenêtre ou message ouvert) : la page l'oublie. */
+  onTraitee?: () => void;
 }) {
   // Même patron que la liste des produits ajoutés : la fonction du parent change à chaque affichage.
   const parent = useRef(accesPerduParent);
@@ -64,6 +75,10 @@ export function PrixDuTarif({
     parent.current = accesPerduParent;
   });
   const onAccesPerdu = useCallback(() => parent.current(), []);
+  const traitee = useRef(onTraitee);
+  useEffect(() => {
+    traitee.current = onTraitee;
+  });
 
   const [produits, setProduits] = useState<LignePrixTarif[] | null>(null);
   const [echec, setEchec] = useState<Echec | null>(null);
@@ -71,6 +86,11 @@ export function PrixDuTarif({
   const [ouverte, setOuverte] = useState<LignePrixTarif | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [surligne, setSurligne] = useState<string | null>(null);
+  const champRecherche = useRef<HTMLInputElement>(null);
+  const demandeTraitee = useRef<number | null>(null);
+  /** Fiche de l'assistant dont la fenêtre est ouverte : sa demande et le prix dicté (texte du champ). */
+  const [viaAssistant, setViaAssistant] = useState<{ demandeId: number; depart: string } | null>(null);
+  const [message, setMessage] = useState<RefusOuverture | null>(null);
 
   const charger = useCallback(async () => {
     const r = await lirePrixTarif();
@@ -93,6 +113,25 @@ export function PrixDuTarif({
     // `version` : relire après une modification faite dans la liste des produits ajoutés (recherche gardée).
   }, [charger, version]);
 
+  // Demande venue de l'assistant : la fenêtre du produit s'ouvre dès la liste lue (une fois par demande).
+  useEffect(() => {
+    if (!ouvrir || demandeId === null || !produits || demandeTraitee.current === demandeId) return;
+    demandeTraitee.current = demandeId;
+    const ligne = produits.find((l) => l.cleCatalogue === ouvrir.cleCatalogue);
+    const depart = textePrixDicte(ouvrir.prixDicteCentimes);
+    const id = demandeId;
+    void Promise.resolve().then(() => {
+      traitee.current?.();
+      if (ligne) {
+        setViaAssistant({ demandeId: id, depart });
+        setOuverte(ligne);
+      } else {
+        noterIssueAssistant(id, 'abandonnee');
+        setMessage(refusProduitIntrouvable());
+      }
+    });
+  }, [ouvrir, demandeId, produits]);
+
   // Note de succès : visible quelques secondes, au premier plan.
   useEffect(() => {
     if (!note) return;
@@ -108,7 +147,20 @@ export function PrixDuTarif({
     return () => clearTimeout(t);
   }, [surligne]);
 
-  const change = (r: PrixChange) => {
+  /** Fenêtre fermée sans enregistrer : une fiche de l'assistant est notée « abandonnée ». */
+  const fermerFenetre = () => {
+    if (viaAssistant) {
+      noterIssueAssistant(viaAssistant.demandeId, 'abandonnee');
+      setViaAssistant(null);
+    }
+    setOuverte(null);
+  };
+
+  const change = (r: PrixChange, saisi: string) => {
+    if (viaAssistant) {
+      reglageFait(viaAssistant.demandeId, issueReglage(viaAssistant.depart, saisi.trim()));
+      setViaAssistant(null);
+    }
     // La réponse EST la ligne relue (PrixChange étend LignePrixTarif) : elle remplace l'ancienne, sans recharger.
     setProduits((liste) => (liste ? liste.map((l) => (l.cleCatalogue === r.cleCatalogue ? r : l)) : liste));
     setOuverte(null);
@@ -151,6 +203,7 @@ export function PrixDuTarif({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <input
+              ref={champRecherche}
               type="search"
               inputMode="text"
               enterKeyHint="search"
@@ -203,7 +256,27 @@ export function PrixDuTarif({
         </>
       )}
 
-      {ouverte ? <FenetrePrixTarif ligne={ouverte} onFermer={() => setOuverte(null)} onFait={change} onAccesPerdu={onAccesPerdu} /> : null}
+      {ouverte ? (
+        <FenetrePrixTarif
+          ligne={ouverte}
+          depart={viaAssistant?.depart}
+          onFermer={fermerFenetre}
+          onFait={change}
+          onAccesPerdu={onAccesPerdu}
+        />
+      ) : null}
+
+      {message ? (
+        <FenetreMessage
+          titre={message.titre}
+          message={message.message}
+          bouton={message.bouton}
+          onFermer={() => {
+            champRecherche.current?.focus();
+            setMessage(null);
+          }}
+        />
+      ) : null}
 
       {note ? (
         <div className="sans-impression fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-1/2 z-30 w-[min(calc(100%-1.5rem),28rem)] -translate-x-1/2 shadow-lg">
@@ -217,16 +290,19 @@ export function PrixDuTarif({
 /** Fenêtre « Changer le prix » d'un produit du tarif : prix en cours, nouveau prix, prénom. */
 function FenetrePrixTarif({
   ligne,
+  depart,
   onFermer,
   onFait,
   onAccesPerdu,
 }: {
   ligne: LignePrixTarif;
+  /** Prix dicté à l'assistant (texte du champ), « à confirmer » tant que le manager n'y touche pas. */
+  depart?: string;
   onFermer: () => void;
-  onFait: (r: PrixChange) => void;
+  onFait: (r: PrixChange, saisi: string) => void;
   onAccesPerdu: () => void;
 }) {
-  const [prix, setPrix] = useState('');
+  const [prix, setPrix] = useState(depart ?? '');
   const [par, setPar] = useState(usePrenomPreselectionne());
   const [pad, setPad] = useState(false);
   const [refus, setRefus] = useState<Echec | null>(null);
@@ -256,7 +332,7 @@ function FenetrePrixTarif({
     const r = await changerPrixTarif({ cleCatalogue: ligne.cleCatalogue, prix, par });
     enCours.current = false;
     setOccupe(false);
-    if (r.ok) return onFait(r.donnees);
+    if (r.ok) return onFait(r.donnees, prix);
     if (accesPerdu(r.code)) return onAccesPerdu();
     setRefus(r);
   };
@@ -296,6 +372,7 @@ function FenetrePrixTarif({
             onOuvrir={setPad}
             enErreur={refus?.champ === 'prix' || refus?.champ === 'prixCentimes'}
           />
+          {depart !== undefined && prix === depart ? <p className="mt-2 text-base font-semibold text-ink">{TEXTE_PRIX_A_CONFIRMER}</p> : null}
           {refusDe(['prix', 'prixCentimes'])}
           <p className="mt-2 text-base font-semibold text-ink">Le nouveau prix s’appliquera à partir de demain.</p>
         </div>

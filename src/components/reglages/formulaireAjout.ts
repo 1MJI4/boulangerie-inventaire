@@ -409,12 +409,111 @@ export function texteSansPrixDuTarif(t: TailleReglableVue): string {
   return `${t.parts} parts se vendent au prix par personne : il n'y a pas de prix du tarif pour cette taille.`;
 }
 
+/** Question de la fenêtre pour une action donnée (fermer / rouvrir), figée à l'ouverture. */
+export function questionAction(fermer: boolean): string {
+  return fermer ? 'Fermer cette taille ?' : 'Rouvrir cette taille ?';
+}
+
 /** Question de la fenêtre, d'après l'état actuel de la taille. */
 export function questionTaille(t: TailleReglableVue): string {
-  return t.fermee ? 'Rouvrir cette taille ?' : 'Fermer cette taille ?';
+  return questionAction(!t.fermee);
 }
 
 /** Confirmation affichée après le changement (premier plan, quelques secondes). */
 export function noteTailleChangee(libelle: string, fermee: boolean): string {
   return `${libelle} : ${fermee ? 'taille fermée' : 'taille rouverte'}. Valable tout de suite.`;
 }
+
+/**
+ * UNE seule source du texte « le changement vaut tout de suite… » (écran des tailles et
+ * fenêtre de confirmation) : il ne s'écrit nulle part ailleurs.
+ */
+export const TEXTE_EFFET_TAILLE =
+  'Le changement vaut tout de suite. Les tablettes le prennent à la prochaine ouverture du formulaire de commande.';
+
+// ------------------------------------------------------------ Ouverture depuis l'assistant
+
+/** Ce que dit le message posé par-dessus la page quand une fiche de l'assistant ne peut pas ouvrir sa fenêtre. */
+export type RefusOuverture = { titre: string; message: string; bouton: string };
+
+/** La taille de la fiche n'existe plus (ou ne se règle pas) : le toucher dit quoi faire, il ne reste jamais muet. */
+export function refusTailleIntrouvable(): RefusOuverture {
+  return {
+    titre: 'Cette taille n’est pas dans la liste',
+    message: 'La taille proposée par l’assistant ne se règle pas ou n’existe plus. Cherchez le gâteau dans la liste et touchez sa taille.',
+    bouton: 'Chercher le gâteau',
+  };
+}
+
+/** La fiche de l'assistant n'a pas pu être reprise (page rechargée, mémoire de session vidée) : on le dit, avec la sortie. */
+export function refusFicheIllisible(): RefusOuverture {
+  return {
+    titre: 'La fiche de l’assistant n’est plus là',
+    message: 'La fiche n’a pas pu être reprise (page rechargée, ou mémoire de la tablette vidée). Revenez à l’assistant et touchez de nouveau le bouton de la fiche, ou faites le réglage ici.',
+    bouton: 'Fermer',
+  };
+}
+
+/** Le produit de la fiche n'est plus au tarif (retiré, ou clé périmée) : on le dit, et on renvoie à la recherche. */
+export function refusProduitIntrouvable(): RefusOuverture {
+  return {
+    titre: 'Ce produit n’est pas dans la liste',
+    message: 'Le produit de la fiche n’est plus au tarif en vigueur, ou n’existe plus. Cherchez-le par son nom, puis touchez-le pour changer son prix.',
+    bouton: 'Chercher le produit',
+  };
+}
+
+/** Le produit de la fiche n'est pas dans la liste des produits AJOUTÉS (importé du tarif, ou clé périmée). */
+export function refusProduitAjouteIntrouvable(): RefusOuverture {
+  return {
+    titre: 'Ce produit n’est pas dans la liste',
+    message: 'Le produit de la fiche n’est pas dans « Produits ajoutés par le manager » (un produit du tarif importé ne se renomme ni ne se retire ici). Cherchez-le dans la liste.',
+    bouton: 'Voir la liste',
+  };
+}
+
+/** La fiche demande un état que la taille a déjà (changé entre-temps, ou par un autre manager) : rien à faire. */
+export function refusTailleDejaDansCetEtat(libelle: string, fermee: boolean): RefusOuverture {
+  return {
+    titre: `${libelle} : rien à changer`,
+    message: `${libelle} est déjà ${fermee ? 'fermée' : 'ouverte'}. Rien à changer.`,
+    bouton: 'Fermer',
+  };
+}
+
+/**
+ * La taille de la fiche existe-t-elle, et son état est-il encore à changer ? Décide AVANT d'ouvrir la
+ * fenêtre : l'action de la fenêtre est celle de la fiche, jamais celle déduite de l'état d'après.
+ */
+export function verdictTaille(gateaux: readonly GateauReglableVue[], cle: string, fermer: boolean): { ok: true } | ({ ok: false } & RefusOuverture) {
+  const taille = gateaux.flatMap((g) => g.tailles).find((t) => t.cle === cle);
+  if (!taille) return { ok: false, ...refusTailleIntrouvable() };
+  if (taille.fermee === fermer) return { ok: false, ...refusTailleDejaDansCetEtat(taille.libelle, fermer) };
+  return { ok: true };
+}
+
+/**
+ * Action de la fiche sur un produit AJOUTÉ (retirer, remettre, taille retirée ou remise) : encore à faire ?
+ * Sinon le message qui dit pourquoi rien ne s'ouvre. `parts` : la taille visée (actions sur une taille).
+ */
+export function verdictActionProduit(
+  p: ProduitAjouteVue,
+  action: 'renommer' | 'retirer' | 'remettre' | 'fermer_taille' | 'ouvrir_taille',
+  parts: number | null,
+): { ok: true } | ({ ok: false } & RefusOuverture) {
+  const refus = (message: string): { ok: false } & RefusOuverture => ({ ok: false, titre: `${p.nom} : rien à changer`, message, bouton: 'Fermer' });
+  if (action === 'renommer') return { ok: true };
+  if (action === 'retirer') return p.actif ? { ok: true } : refus(`« ${p.nom} » est déjà retiré de la vente. Rien à changer.`);
+  if (action === 'remettre') return p.actif ? refus(`« ${p.nom} » est déjà en vente. Rien à changer.`) : { ok: true };
+  const ligne = p.prix.find((l) => l.parts !== null && l.parts === parts);
+  if (!ligne) return refus(`« ${p.nom} » n’a pas de taille de ${parts ?? '?'} parts. Choisissez-la dans la liste ci-dessous.`);
+  if (!p.actif) return refus(`« ${p.nom} » est retiré de la vente : remettez d’abord le produit.`);
+  if (action === 'fermer_taille') return ligne.actif ? { ok: true } : refus(`La taille de ${parts} parts de « ${p.nom} » est déjà retirée. Rien à changer.`);
+  return ligne.actif ? refus(`La taille de ${parts} parts de « ${p.nom} » est déjà en vente. Rien à changer.`) : { ok: true };
+}
+
+/** Sous un nom proposé par l'assistant, dans la fenêtre : donnée à vérifier, jamais une phrase de l'application. */
+export const TEXTE_NOM_A_CONFIRMER = 'Nom proposé par l’assistant — à confirmer : vérifiez-le, puis signez de votre prénom.';
+
+/** Sous un prix proposé par l'assistant, dans la fenêtre : il n'est pas encore le prix du manager. */
+export const TEXTE_PRIX_A_CONFIRMER = 'Prix proposé par l’assistant — à confirmer : vérifiez-le, puis signez de votre prénom.';

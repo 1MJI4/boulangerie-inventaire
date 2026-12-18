@@ -4,9 +4,10 @@
 //
 // Écran « Assistant » du manager (12/12/2026, conception docs/superpowers/specs/
 // 2026-12-11-assistant-manager-design.md §7). Une boîte (texte et jusqu'à 4
-// captures), des fiches en réponse (Brouillon, Question, « Je ne sais pas faire »),
-// et le passage au formulaire de brouillon prérempli. RIEN n'est enregistré ici :
-// le brouillon se crée dans le formulaire, par le manager.
+// captures), des fiches en réponse (Brouillon, Réglage, Question, « Je ne sais pas faire »),
+// et le passage au formulaire de brouillon prérempli, ou à l'écran Réglages → Produits prérempli
+// (fiche de réglage : produit, prix, action sur un produit ajouté, taille). RIEN n'est enregistré
+// ici : le brouillon se crée dans le formulaire, le réglage dans sa fenêtre, par le manager.
 // Propriétaire : `design-ux`.
 //
 //  - Mémoire : texte, fiches, proposition et confirmations dans la mémoire de
@@ -31,6 +32,7 @@ import {
   type FicheBrouillon,
   type PropositionBrouillon,
 } from '@/domaine/assistant';
+import type { FicheReglage, PropositionReglage } from '@/domaine/assistantReglages';
 import { signaler } from '@/domaine/messages';
 import type { Echec } from '@/domaine/resultat';
 import type { FicheAssistant } from '@/assistant/harnais';
@@ -46,19 +48,28 @@ import {
   sansFiches,
   basculerConfirmation,
   lireEtat,
+  precedentesAEnvoyer,
   type EtatAssistant,
 } from './etat';
 import { preremplir } from './preremplissage';
+import { CLE_PREREMPLISSAGE_REGLAGE, preremplirReglage } from './preremplissageReglage';
 import { appliquerModification, type ModificationFiche } from './modification';
 import { reduireCapture, type CaptureReduite } from './reduireCapture';
 import { FicheBrouillonVue } from './FicheBrouillonVue';
+import { FicheReglageVue } from './FicheReglageVue';
 import { FicheQuestionVue } from './FicheQuestionVue';
 import { FicheHorsPorteeVue } from './FicheHorsPorteeVue';
 import { oublierDisponibilite } from './useAssistantDisponible';
 
 const FORMULAIRE = '/brouillons/nouveau';
+const REGLAGES = '/commandes/reglages';
 
-type ReponseOk = { demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null };
+type ReponseOk = {
+  demandeId: number;
+  fiches: FicheAssistant[];
+  proposition: PropositionBrouillon | null;
+  reglage: PropositionReglage | null;
+};
 
 type Refus = {
   echec: Echec;
@@ -70,10 +81,11 @@ function tropLongue(): Echec {
   return signaler('ERR_ASSISTANT_DEMANDE_TROP_LONGUE', { limiteTexte: LIMITE_TEXTE_ASSISTANT, limiteImages: LIMITE_IMAGES_ASSISTANT }, { champ: 'texte' });
 }
 
-/** Le préremplissage d'une fiche remplacée ou écartée (nom, téléphone du client) ne reste pas en mémoire. */
+/** Le préremplissage d'une fiche remplacée ou écartée (nom, téléphone du client, nom dicté) ne reste pas en mémoire. */
 function oublierPreremplissage() {
   try {
     window.sessionStorage.removeItem(CLE_PREREMPLISSAGE);
+    window.sessionStorage.removeItem(CLE_PREREMPLISSAGE_REGLAGE);
   } catch {
     /* rien à oublier */
   }
@@ -168,8 +180,9 @@ export function EcranAssistant() {
           texte,
           images: captures.map((c) => ({ mediaType: c.mediaType, donneesBase64: c.donneesBase64 })),
           consigne,
-          // Correction ou réponse : le brouillon déjà proposé repart avec la phrase.
-          precedente: consigne !== null ? etat.proposition : null,
+          // Correction ou réponse : la proposition de la fiche affichée repart avec la phrase (brouillon OU
+          // réglage, jamais les deux).
+          ...(consigne !== null ? precedentesAEnvoyer(etat) : { precedente: null, precedenteReglage: null }),
           demandePrecedente: etat.demandeId,
         };
         const r = await lireReponse<ReponseOk>(
@@ -182,7 +195,7 @@ export function EcranAssistant() {
         );
         if (r.ok) {
           setEtat((e) => apresReponse(e, r.donnees, reponses));
-        } else if (r.code === 'ERR_SAISIE_INVALIDE' && r.champ === 'precedente') {
+        } else if (r.code === 'ERR_SAISIE_INVALIDE' && (r.champ === 'precedente' || r.champ === 'precedenteReglage')) {
           // Proposition gardée refusée : oubliée, la demande est à refaire depuis la discussion.
           setEtat(sansFiches);
           setRefus({ echec: r, recommencer: true });
@@ -302,6 +315,18 @@ export function EcranAssistant() {
       return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
     }
     router.push(`${FORMULAIRE}?assistant=1`);
+    return null;
+  };
+
+  /** Écrit la fiche de réglage (champs proposés non confirmés retirés) puis ouvre Réglages ; sinon le refus à montrer. */
+  const ouvrirReglage = (fiche: FicheReglage): Echec | null => {
+    if (etat.demandeId === null) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    try {
+      window.sessionStorage.setItem(CLE_PREREMPLISSAGE_REGLAGE, JSON.stringify(preremplirReglage(fiche, etat.demandeId, etat.confirmes)));
+    } catch {
+      return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    }
+    router.push(`${REGLAGES}?assistant=1`);
     return null;
   };
 
@@ -435,7 +460,18 @@ export function EcranAssistant() {
                 />
               ) : f.type === 'hors_portee' ? (
                 <FicheHorsPorteeVue key={`${etat.demandeId}-${i}`} information={f.information} chemin={f.chemin} />
-              ) : null /* fiche de réglage : montée à la tâche suivante (étape 4) */,
+              ) : (
+                <FicheReglageVue
+                  key={`${etat.demandeId}-${i}`}
+                  fiche={f.fiche}
+                  confirmes={etat.confirmes}
+                  occupe={envoi || verification}
+                  onConfirmer={(cle) => setEtat((e) => basculerConfirmation(e, cle))}
+                  onOuvrir={() => ouvrirReglage(f.fiche)}
+                  onCorriger={(phrase) => void envoyer(phrase)}
+                  onEcarter={ecarter}
+                />
+              ),
             )}
           </>
         )}
