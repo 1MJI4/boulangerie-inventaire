@@ -12,7 +12,7 @@ import { etatsDOrigine, type EtatTaille } from "../domaine/taillesReglables.ts";
 import { signaler } from "../domaine/messages.ts";
 import { succes } from "../domaine/resultat.ts";
 import { definirDestination } from "../lib/journal.ts";
-import { changerTaille, lireGateauxReglables, lireTaillesInterdites, type CatalogueTailles, type DepotTailles } from "./taillesBase.ts";
+import { changerTaille, depotTaillesPrisma, lireGateauxReglables, lireTaillesInterdites, type CatalogueTailles, type DepotTailles } from "./taillesBase.ts";
 
 definirDestination(() => {});
 
@@ -190,4 +190,37 @@ test("lecture : une taille ou un gâteau sans libellé au catalogue n'est pas li
   assert.equal(r.donnees.some((g) => g.surCommande === CREME), false);
   assert.equal(JSON.stringify(r.donnees).includes(F4), false);
   assert.equal(JSON.stringify(r.donnees).includes(CREME), false);
+});
+
+test("dépôt Prisma : la dernière ligne par clé est la plus récente par `id`, jamais par l'heure `le` (fuseau de la base)", async () => {
+  // Faux client : applique le ORDER BY de la requête réelle (DISTINCT ON "cle") à des lignes du journal.
+  // La ligne de la migration a l'heure de la base (en avance si le fuseau n'est pas UTC) : `id` plus petit, `le` plus récent.
+  const lignes = [
+    { id: 1, cle: F4, partsMin: null, fermee: true, le: new Date("2026-12-18T10:00:00Z") },
+    { id: 2, cle: F4, partsMin: null, fermee: false, le: new Date("2026-12-18T09:00:00Z") },
+  ];
+  const client = {
+    async $queryRaw(parties: TemplateStringsArray) {
+      const sql = parties.join("");
+      const ordre = /ORDER BY ([\s\S]*)$/.exec(sql)![1]!.split(",").map((x) => {
+        const m = /"(\w+)"(?:\s+(DESC|ASC))?/i.exec(x)!;
+        return { col: m[1]! as "cle" | "id" | "le", desc: (m[2] ?? "").toUpperCase() === "DESC" };
+      });
+      const tri = [...lignes].sort((a, b) => {
+        for (const { col, desc } of ordre) {
+          const x = a[col] instanceof Date ? (a[col] as Date).getTime() : a[col];
+          const y = b[col] instanceof Date ? (b[col] as Date).getTime() : b[col];
+          if (x === y) continue;
+          return (x < y ? -1 : 1) * (desc ? -1 : 1);
+        }
+        return 0;
+      });
+      const vu = new Set<string>();
+      return tri.filter((l) => (vu.has(l.cle) ? false : (vu.add(l.cle), true)));
+    },
+    changementTaille: { async create() { return undefined; } },
+    async $transaction<T>(t: (tx: never) => Promise<T>) { return t(undefined as never); },
+  };
+  const etats = await depotTaillesPrisma(client as never, false).dernierParCle();
+  assert.deepEqual(etats, [{ cle: F4, partsMin: null, fermee: false }]);
 });

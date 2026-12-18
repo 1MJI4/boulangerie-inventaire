@@ -873,3 +873,11 @@ l'avez pas confirmé ici.
      confirmer ») ; pour des tailles fixes (6P, 8P à prix exact), il faut les choisir à la main
      dans la fenêtre. Une réponse en une phrase suffit : « Par personne suffit » ou « Proposez
      aussi les tailles fixes ». *(en attendant : par personne seulement.)*
+
+156. **Commande WhatsApp à payer d'avance, dans une taille refermée avant le paiement : la
+     créer quand même ?** Exemple : un brouillon est pris en Fraisier 4P (taille ouverte), puis
+     vous refermez cette taille avant que le client ait payé. À « Paiement reçu », l'application
+     contrôle la commande comme une commande neuve et **refuse de la créer**, alors que
+     l'argent est reçu. Une commande déjà prise, elle, garde sa ligne. Une réponse en une phrase
+     suffit : « Honorez le brouillon » ou « Gardez le refus ». *(en attendant : refus ; pour
+     s'en sortir, le manager rouvre la taille, confirme le paiement, puis la referme.)*

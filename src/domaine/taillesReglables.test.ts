@@ -190,3 +190,49 @@ test('seuil rouvert puis refermé : l’entrée d’origine revient à l’ident
 test('un état à seuil ne ferme pas une clé du comptoir par erreur', () => {
   assert.deepEqual(table(avec({ cle: CREME, partsMin: null, fermee: true })).map((e) => e.produit), T.map((e) => e.produit));
 });
+
+// --- une sortie ne mène jamais à une taille fermée (relecture finale) --------
+
+const M4 = 'gateaux-et-tartes/matadi-chocolat/4p';
+const M6 = 'gateaux-et-tartes/matadi-chocolat/6p';
+const MOUSSE4 = 'gateaux-et-tartes/mousse-chocolat/4p';
+const sorties = (t: readonly { produit: string; remplacements: readonly { produitId: string; action: string }[] }[], cle: string) =>
+  t.find((e) => e.produit === cle)?.remplacements.map((r) => r.produitId);
+
+test('Fraisier 6P fermé : Fraisier 4P (fermé d’origine) propose 8P et plus 6P', () => {
+  const t = table(avec(ferme(F6)));
+  assert.deepEqual(sorties(t, F4), [F8]);
+  assert.ok(t.find((e) => e.produit === F4)?.remplacements.every((r) => r.action === 'passer'));
+  assert.equal(t.find((e) => e.produit === F4)?.grisee, true);
+});
+
+test('Matadi 6P fermé : Matadi 4P ne propose plus 6P mais garde Mousse chocolat 4P (« prendre »)', () => {
+  const t = table(avec(ferme(M6)));
+  assert.deepEqual(t.find((e) => e.produit === M4)?.remplacements, [{ produitId: MOUSSE4, action: 'prendre' }]);
+});
+
+test('Mousse chocolat 4P fermée : Matadi 4P garde Matadi 6P seulement', () => {
+  const t = table(avec(ferme(MOUSSE4)));
+  assert.deepEqual(t.find((e) => e.produit === M4)?.remplacements, [{ produitId: M6, action: 'passer' }]);
+});
+
+test('aucune sortie ne vise jamais une taille fermée (plusieurs combinaisons)', () => {
+  const combinaisons: EtatTaille[][] = [
+    [ferme(F6)],
+    [ferme(F6), ferme(F8)],
+    [ferme(M6)],
+    [ferme(MOUSSE4)],
+    [ferme(M6), ferme(MOUSSE4)],
+    [ouvre(F4), ferme(F6)],
+    [ferme(F6), ferme(M6), ferme(MOUSSE4)],
+  ];
+  for (const c of combinaisons) {
+    const t = table(avec(...c));
+    const fermees = new Set(t.map((e) => e.produit));
+    for (const e of t) for (const r of e.remplacements) assert.equal(fermees.has(r.produitId), false, `${e.produit} → ${r.produitId}`);
+  }
+});
+
+test('rien d’autre de fermé : la table reste strictement TAILLES_INTERDITES (remplacements, ordre, actions, grisee)', () => {
+  assert.deepEqual(table(avec(ferme(F4), ferme(M4), ferme(CREME))), T);
+});

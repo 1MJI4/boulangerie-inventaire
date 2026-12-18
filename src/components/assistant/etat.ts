@@ -61,7 +61,9 @@ export const ETAT_VIDE: EtatAssistant = { texte: '', fiches: [], proposition: nu
  * `reponsesEnvoyees` : les réponses parties avec la demande ([] pour un « Envoyer » simple) ;
  * gardées pour la suivante, sauf si un brouillon ou un réglage arrive.
  * Une réponse peut porter une proposition ANCIENNE et une nouvelle : l'écran se fie à `fiches`.
- * La fiche affichée garde sa proposition, l'autre est oubliée (jamais les deux « précédentes »).
+ * Chaque fiche affichée garde sa proposition, celle d'un genre absent est oubliée. Les deux fiches
+ * ensemble gardent les deux propositions (le contrôle des champs du brouillon en a besoin) ; seule
+ * `precedentesAEnvoyer` choisit laquelle repart (jamais les deux « précédentes »).
  */
 export function apresReponse(
   etat: EtatAssistant,
@@ -73,8 +75,10 @@ export function apresReponse(
   return {
     texte: etat.texte,
     fiches: r.fiches,
-    proposition: reglage ? null : r.proposition,
-    reglage: brouillon ? null : (r.reglage ?? null),
+    // Chaque proposition est gardée quand SA fiche est affichée (le harnais peut rendre les deux ensemble) ;
+    // celle dont la fiche est absente est oubliée quand l'autre genre de fiche est là.
+    proposition: reglage && !brouillon ? null : r.proposition,
+    reglage: brouillon && !reglage ? null : (r.reglage ?? null),
     demandeId: r.demandeId,
     confirmes: [],
     reponses: brouillon || reglage ? [] : [...reponsesEnvoyees],
@@ -83,7 +87,8 @@ export function apresReponse(
 
 /**
  * Les propositions à renvoyer avec une correction ou une réponse : UNE seule, celle de la fiche
- * affichée. Aucune fiche de l'un ou l'autre genre (question en cours) : celle qui existe ; les deux
+ * affichée. Les deux fiches affichées : le réglage (le plus récent des deux genres tentés) ; une seule proposition précédente part par demande.
+ * Aucune fiche de l'un ou l'autre genre (question en cours) : celle qui existe ; les deux
  * existant, le réglage (le plus récent des deux genres tentés).
  */
 export function precedentesAEnvoyer(etat: EtatAssistant): { precedente: PropositionBrouillon | null; precedenteReglage: PropositionReglage | null } {

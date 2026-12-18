@@ -35,7 +35,7 @@ import type { DateISO, PrixEnVigueurServeur, ProduitServeur } from "./types.ts";
 const ROUTE_JOURNAL = "catalogue/tailles";
 
 export interface DepotTailles {
-  /** Dernière ligne du journal pour chaque clé (ordre `le`, puis `id`). */
+  /** Dernière ligne du journal pour chaque clé (la plus récente par `id` : l'heure `le` dépend du fuseau de la base). */
   dernierParCle(): Promise<EtatTaille[]>;
   ajouter(c: { cle: string; partsMin: number | null; fermee: boolean; par: string }): Promise<void>;
   /**
@@ -71,7 +71,7 @@ export function depotTaillesPrisma(client: ClientTailles, transactionnel = true)
       const lignes = await client.$queryRaw`
         SELECT DISTINCT ON ("cle") "cle", "partsMin", "fermee"
         FROM "ChangementTaille"
-        ORDER BY "cle", "le" DESC, "id" DESC`;
+        ORDER BY "cle", "id" DESC`;
       return lignes.map((l) => ({ cle: String(l.cle), partsMin: l.partsMin === null ? null : Number(l.partsMin), fermee: Boolean(l.fermee) }));
     },
     async ajouter(c) {

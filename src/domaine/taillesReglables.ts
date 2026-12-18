@@ -134,7 +134,15 @@ export function tableTaillesInterdites(
     const e = parCle.get(o.produit);
     if (e && !e.fermee) continue;
     // Le seuil vient toujours de l'origine : le manager l'ouvre ou le ferme, il n'en change pas la valeur.
-    table.push(o);
+    // Une sortie ne mène jamais à une taille fermée (LOI 8) : on retire les remplacements d'origine
+    // qui visent une taille fermée ; s'il n'en reste aucun, repli sur la voisine ouverte du même gâteau.
+    // Rien de retiré : l'entrée d'origine est gardée telle quelle.
+    const gardes = o.remplacements.filter((r) => !fermees.has(r.produitId));
+    if (gardes.length === o.remplacements.length) {
+      table.push(o);
+    } else {
+      table.push({ ...o, remplacements: gardes.length > 0 ? gardes : voisinesOuvertes(o.produit, correspondances, fermees) });
+    }
   }
 
   const dansOrigine = new Set(origine.map((o) => o.produit));

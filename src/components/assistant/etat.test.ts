@@ -252,3 +252,32 @@ test('lireEtat : suggestions mal formées ignorées, la fiche Brouillon et les c
     assert.deepEqual((lire(brut)[0] as { suggestions: unknown }).suggestions, []);
   }
 });
+
+test('apresReponse : brouillon ET réglage dans la même réponse, chaque fiche garde sa proposition', () => {
+  const fiche = ficheReglage(REGLAGE_PRIX);
+  const apres = apresReponse(ETAT_VIDE, { demandeId: 5, fiches: [BROUILLON, fiche], proposition: PROPOSITION, reglage: REGLAGE_PRIX });
+  assert.deepEqual(apres.fiches, [BROUILLON, fiche]);
+  assert.deepEqual(apres.proposition, PROPOSITION);
+  assert.deepEqual(apres.reglage, REGLAGE_PRIX);
+  assert.deepEqual(apres.reponses, []);
+});
+
+test('apresReponse : une seule fiche, l’autre proposition reste oubliée (brouillon seul, réglage seul)', () => {
+  const seulBrouillon = apresReponse(ETAT_VIDE, { demandeId: 5, fiches: [BROUILLON], proposition: PROPOSITION, reglage: REGLAGE_PRIX });
+  assert.deepEqual(seulBrouillon.proposition, PROPOSITION);
+  assert.equal(seulBrouillon.reglage, null);
+  const seulReglage = apresReponse(ETAT_VIDE, { demandeId: 5, fiches: [ficheReglage(REGLAGE_PRIX)], proposition: PROPOSITION, reglage: REGLAGE_PRIX });
+  assert.equal(seulReglage.proposition, null);
+  assert.deepEqual(seulReglage.reglage, REGLAGE_PRIX);
+});
+
+test('deux fiches à l’écran : le contrôle d’un champ du brouillon s’applique, et seule la proposition du réglage repart avec une phrase', () => {
+  const fiche = ficheReglage(REGLAGE_PRIX);
+  const etat = apresReponse(ETAT_VIDE, { demandeId: 5, fiches: [BROUILLON, fiche], proposition: PROPOSITION, reglage: REGLAGE_PRIX });
+  // Le contrôle du brouillon part de `etat.proposition` (non nulle) et revient s'appliquer à la même demande.
+  const envoye = { proposition: etat.proposition, demandeId: etat.demandeId };
+  const nouvelle = appliquerSiCourant(etat, envoye, { fiches: [BROUILLON, fiche], proposition: PROPOSITION });
+  assert.notEqual(nouvelle, etat);
+  // Jamais brouillon ET réglage ensemble : le réglage (la fiche la plus récente des deux genres) l'emporte.
+  assert.deepEqual(precedentesAEnvoyer(etat), { precedente: null, precedenteReglage: REGLAGE_PRIX });
+});
