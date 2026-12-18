@@ -149,6 +149,24 @@ function estObjet(v: unknown): v is Objet {
 }
 
 /** Forme minimale d'une fiche (elle a été écrite par cet écran, à partir d'une réponse du serveur). */
+/** Une suggestion lue de la session : libellé, prix, gâteau et nom proche du bon type (sinon la carte planterait au rendu). */
+function estSuggestion(v: unknown): boolean {
+  return (
+    estObjet(v) &&
+    typeof v.libelle === 'string' &&
+    (v.prixDicteCentimes === null || (typeof v.prixDicteCentimes === 'number' && Number.isSafeInteger(v.prixDicteCentimes) && v.prixDicteCentimes > 0)) &&
+    (v.gateau === null || typeof v.gateau === 'boolean') &&
+    (v.nomProche === null || typeof v.nomProche === 'string')
+  );
+}
+
+/** Suggestions d'une fiche Brouillon gardée en session : celles qui sont bien formées ; le reste est ignoré, la fiche reste. */
+function nettoyerSuggestions(f: FicheAssistant): FicheAssistant {
+  if (f.type !== 'brouillon') return f;
+  const brutes: unknown = (f as { suggestions?: unknown }).suggestions;
+  return { ...f, suggestions: Array.isArray(brutes) ? (brutes.filter(estSuggestion) as NonNullable<typeof f.suggestions>) : [] };
+}
+
 function estFiche(v: unknown): v is FicheAssistant {
   if (!estObjet(v)) return false;
   // `uniteQuantite` : une fiche d'avant (sans elle) serait corrigée avec le mauvais pavé (kg compté en pièces) : écartée.
@@ -196,7 +214,7 @@ export function lireEtat(brut: string | null): EtatAssistant {
   if (demandeId === null) return { ...ETAT_VIDE, texte: typeof v.texte === 'string' ? v.texte : '' };
   return {
     texte: typeof v.texte === 'string' ? v.texte : '',
-    fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche) : [],
+    fiches: Array.isArray(v.fiches) ? v.fiches.filter(estFiche).map(nettoyerSuggestions) : [],
     proposition: lue?.ok ? lue.proposition : null,
     reglage: lueReglage?.ok ? lueReglage.proposition : null,
     demandeId,

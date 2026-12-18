@@ -235,3 +235,34 @@ test('proposition sans type : pas d’exception, relecture refusée', () => {
   assert.equal(lirePreremplissageReglage(JSON.stringify({ demandeId: 3, proposition: sansType, confirmes: [] })), null);
   assert.doesNotThrow(() => preremplirReglage(fiche(sansType as unknown as PropositionReglage), 3, []));
 });
+
+// ---------------------------------------------------------------------------
+// Passage depuis une carte « L'ajouter aux produits » (tour de correction 1)
+// ---------------------------------------------------------------------------
+
+import { suiteReglage } from './preremplissageReglage.ts';
+
+const NOUVEAU: Produit = produit({ nom: 'Cougnou chocolat' });
+const ecrit = (extra: Record<string, unknown> = {}) => JSON.stringify({ demandeId: 7, proposition: NOUVEAU, confirmes: [], ...extra });
+
+test('suiteReglage : fiche de réglage → issue notée et session oubliée (comportement inchangé), abandon : issue sans oubli', () => {
+  assert.deepEqual(suiteReglage(null, 'confirmee'), { noter: 'confirmee', oublierSession: true, masquer: null });
+  assert.deepEqual(suiteReglage(null, 'confirmee_corrigee'), { noter: 'confirmee_corrigee', oublierSession: true, masquer: null });
+  assert.deepEqual(suiteReglage(null, 'abandonnee'), { noter: 'abandonnee', oublierSession: false, masquer: null });
+});
+
+test('suiteReglage : carte de suggestion → AUCUNE issue, session gardée ; produit ajouté, la carte (son rang) est masquée', () => {
+  assert.deepEqual(suiteReglage(2, 'confirmee'), { noter: null, oublierSession: false, masquer: 2 });
+  assert.deepEqual(suiteReglage(0, 'confirmee_corrigee'), { noter: null, oublierSession: false, masquer: 0 });
+  assert.deepEqual(suiteReglage(2, 'abandonnee'), { noter: null, oublierSession: false, masquer: null });
+});
+
+test('lecture d’un passage de suggestion : rang gardé ; forme stricte (champ libre, rang faux, autre genre → refus)', () => {
+  assert.equal(lirePreremplissageReglage(ecrit({ suggestion: 1 }))?.suggestion, 1);
+  assert.equal(lirePreremplissageReglage(ecrit())?.suggestion, undefined);
+  for (const mauvais of [{ suggestion: -1 }, { suggestion: 1.5 }, { suggestion: '1' }, { suggestion: true }, { suggestion: 1, libre: 'x' }]) {
+    assert.equal(lirePreremplissageReglage(ecrit(mauvais)), null, JSON.stringify(mauvais));
+  }
+  const prix = JSON.stringify({ demandeId: 7, proposition: { genre: 'prix', produitId: 'a', prixDicteCentimes: PRIX_A }, confirmes: [], suggestion: 0 });
+  assert.equal(lirePreremplissageReglage(prix), null, 'une carte ne mène qu’à un nouveau produit');
+});

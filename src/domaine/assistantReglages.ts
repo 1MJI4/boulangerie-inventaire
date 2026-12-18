@@ -38,6 +38,7 @@ import {
   validerProduitSimple,
   type ContexteAjout,
 } from './ajoutProduit.ts';
+import { UNITES_LIBRES_PROPOSEES } from './commande.ts';
 import { libelleProduitFiche } from './libelles.ts';
 import { signaler, typographier } from './messages.ts';
 import type { Echec } from './resultat.ts';
@@ -465,7 +466,10 @@ export const SUGGESTIONS_MAX = 3;
 export type SuggestionAjout = {
   /** Titre dicté de la ligne libre, tel quel (borné à `LONGUEUR_MAX_NOM`) : montré comme une donnée. */
   libelle: string;
-  /** Prix dicté sur la ligne, centimes ; null s'il n'a pas été dit. Jamais confirmé ici. */
+  /**
+   * Prix dicté sur la ligne, centimes, SEULEMENT si l'unité de la ligne est la pièce (un prix « par personne » ou « par
+   * part » n'est pas un prix à la pièce) ; null sinon, ou s'il n'a pas été dit. Jamais confirmé ici.
+   */
   prixDicteCentimes: number | null;
   /** Gâteau ou non, tel que la ligne le porte (dit ou proposé) ; null si inconnu. À confirmer dans la fenêtre. */
   gateau: boolean | null;
@@ -496,7 +500,8 @@ export function suggestionsAjout(
     const cle = libelle.toLocaleLowerCase('fr');
     if (vus.has(cle) || !nomUtilisable(libelle)) continue;
     vus.add(cle);
-    sortie.push({ libelle, prixDicteCentimes: l.prixDicteCentimes, gateau: l.gateau?.valeur ?? null, nomProche: nomProche(libelle) });
+    const enPieces = l.unite?.valeur.trim().toLocaleLowerCase('fr') === UNITES_LIBRES_PROPOSEES[0];
+    sortie.push({ libelle, prixDicteCentimes: enPieces ? l.prixDicteCentimes : null, gateau: l.gateau?.valeur ?? null, nomProche: nomProche(libelle) });
   }
   return sortie;
 }

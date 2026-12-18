@@ -22,7 +22,25 @@ import { prixNormalise } from '../reglages/formulaireAjout.ts';
 
 export const CLE_PREREMPLISSAGE_REGLAGE = 'boulangerie:assistant:reglage';
 
-export type PreremplissageReglage = { demandeId: number; proposition: PropositionReglage; confirmes: string[] };
+/**
+ * `suggestion` : rang de la carte « L'ajouter aux produits » d'où vient le passage (absent pour une fiche de
+ * réglage). Dans ce mode `demandeId` est celui du BROUILLON : il ne sert qu'à reconnaître la demande, jamais à
+ * noter une issue ni à vider la session de l'assistant (voir `suiteReglage`).
+ */
+export type PreremplissageReglage = { demandeId: number; proposition: PropositionReglage; confirmes: string[]; suggestion?: number };
+
+export type IssueReglage = 'confirmee' | 'confirmee_corrigee' | 'abandonnee';
+
+/**
+ * Que faire à la fin d'un passage vers Réglages ? Fiche de réglage : l'issue est notée, la fiche et la session
+ * de l'assistant sont oubliées. Carte de suggestion : le brouillon n'a rien à voir avec ce produit — AUCUNE
+ * issue, la session (discussion et fiche Brouillon) est gardée, seul le préremplissage est oublié ; produit
+ * ajouté, la carte est masquée pour cette demande (`masquer` = son rang).
+ */
+export function suiteReglage(suggestion: number | null, issue: IssueReglage): { noter: IssueReglage | null; oublierSession: boolean; masquer: number | null } {
+  if (suggestion === null) return { noter: issue, oublierSession: issue !== 'abandonnee', masquer: null };
+  return { noter: null, oublierSession: false, masquer: issue === 'abandonnee' ? null : suggestion };
+}
 
 /** Clés de confirmation des champs proposés d'un nouveau produit. */
 export const CONFIRMATION_TYPE = 'type';
@@ -70,12 +88,23 @@ export function lirePreremplissageReglage(brut: string | null): PreremplissageRe
   }
   if (!estObjet(v)) return null;
   const cles = Object.keys(v);
-  if (cles.length !== 3 || !['demandeId', 'proposition', 'confirmes'].every((c) => cles.includes(c))) return null;
-  const { demandeId, proposition, confirmes } = v;
+  const obligatoires = ['demandeId', 'proposition', 'confirmes'];
+  const avecSuggestion = cles.includes('suggestion');
+  if (cles.length !== (avecSuggestion ? 4 : 3) || !obligatoires.every((c) => cles.includes(c))) return null;
+  const { demandeId, proposition, confirmes, suggestion } = v;
+  if (avecSuggestion && (typeof suggestion !== 'number' || !Number.isSafeInteger(suggestion) || suggestion < 0)) return null;
   if (typeof demandeId !== 'number' || !Number.isSafeInteger(demandeId) || demandeId <= 0) return null;
   if (!Array.isArray(confirmes) || !confirmes.every((c) => typeof c === 'string')) return null;
   const lue = lirePropositionReglage(proposition);
-  return lue.ok ? { demandeId, proposition: retenirConfirmes(lue.proposition, confirmes), confirmes: [...confirmes] } : null;
+  if (!lue.ok) return null;
+  // Une suggestion ne mène qu'à un nouveau produit.
+  if (avecSuggestion && lue.proposition.genre !== 'produit') return null;
+  return {
+    demandeId,
+    proposition: retenirConfirmes(lue.proposition, confirmes),
+    confirmes: [...confirmes],
+    ...(avecSuggestion ? { suggestion: suggestion as number } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

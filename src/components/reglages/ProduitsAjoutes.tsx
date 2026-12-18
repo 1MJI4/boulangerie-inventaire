@@ -90,7 +90,7 @@ export function ProduitsAjoutes({
   const remiseEnCours = useRef(false);
   const assistantTraite = useRef<number | null>(null);
   /** Fiche de l'assistant dont la fenêtre est ouverte : sa demande et ce qui était prérempli (pour noter l'issue). */
-  const [viaAssistant, setViaAssistant] = useState<{ demandeId: number; depart: unknown } | null>(null);
+  const [viaAssistant, setViaAssistant] = useState<{ demandeId: number; depart: unknown; suggestion: number | null } | null>(null);
   const [message, setMessage] = useState<RefusOuverture | null>(null);
   // Relit « Prix du tarif » après toute modification faite dans cette liste (prix, taille, nom, retrait…).
   const [versionTarif, setVersionTarif] = useState(0);
@@ -126,7 +126,7 @@ export function ProduitsAjoutes({
   /** Fenêtre fermée sans enregistrer : une fiche de l'assistant est notée « abandonnée ». */
   const fermerFenetre = () => {
     if (viaAssistant) {
-      noterIssueAssistant(viaAssistant.demandeId, 'abandonnee');
+      noterIssueAssistant(viaAssistant.demandeId, 'abandonnee', viaAssistant.suggestion);
       setViaAssistant(null);
     }
     setFenetre(null);
@@ -140,8 +140,9 @@ export function ProduitsAjoutes({
     if (p.genre !== 'produit' && p.genre !== 'action_produit') return;
     assistantTraite.current = assistant.demandeId;
     const id = assistant.demandeId;
+    const suggestion = assistant.suggestion ?? null;
     const abandon = (refus: RefusOuverture) => {
-      noterIssueAssistant(id, 'abandonnee');
+      noterIssueAssistant(id, 'abandonnee', suggestion);
       setMessage(refus);
     };
     void Promise.resolve().then(() => {
@@ -149,11 +150,11 @@ export function ProduitsAjoutes({
       if (p.genre === 'produit') {
         if (fenetreProduit(p) === 'simple') {
           const depart = formSimpleDepuis(p, liste.rayons);
-          setViaAssistant({ demandeId: id, depart: saisieSimple(depart) });
+          setViaAssistant({ demandeId: id, depart: saisieSimple(depart), suggestion });
           setFenetre({ genre: 'simple', depart });
         } else {
           const depart = formGateauDepuis(p);
-          setViaAssistant({ demandeId: id, depart: saisieGateau(depart) });
+          setViaAssistant({ demandeId: id, depart: saisieGateau(depart), suggestion });
           setFenetre({ genre: 'gateau', depart });
         }
         return;
@@ -163,7 +164,7 @@ export function ProduitsAjoutes({
       const verdict = verdictActionProduit(produit, p.action, p.parts);
       if (!verdict.ok) return abandon(verdict);
       // Renommer : le nom proposé est ce qui est prérempli (corrigé s'il est retapé) ; les autres actions n'ont rien à corriger.
-      setViaAssistant({ demandeId: id, depart: p.action === 'renommer' ? (p.nouveauNom ?? '').trim() : null });
+      setViaAssistant({ demandeId: id, depart: p.action === 'renommer' ? (p.nouveauNom ?? '').trim() : null, suggestion });
       if (p.action === 'renommer') setFenetre({ genre: 'nom', produit, nomPropose: p.nouveauNom ?? undefined });
       else if (p.action === 'retirer' || p.action === 'remettre') setFenetre({ genre: 'etat', produit, retirer: p.action === 'retirer' });
       else setFenetre({ genre: 'etat', produit, retirer: p.action === 'fermer_taille', taille: p.parts ?? undefined });
@@ -176,7 +177,7 @@ export function ProduitsAjoutes({
    */
   const fait = (message: string) => (p: ProduitAjouteVue, saisie?: unknown) => {
     if (viaAssistant) {
-      reglageFait(viaAssistant.demandeId, saisie === undefined || issueReglage(viaAssistant.depart, saisie) === 'confirmee' ? 'confirmee' : 'confirmee_corrigee');
+      reglageFait(viaAssistant.demandeId, saisie === undefined || issueReglage(viaAssistant.depart, saisie) === 'confirmee' ? 'confirmee' : 'confirmee_corrigee', viaAssistant.suggestion);
       setViaAssistant(null);
     }
     setFenetre(null);

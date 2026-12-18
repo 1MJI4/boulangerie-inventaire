@@ -309,15 +309,15 @@ test('fiche action : fermer_taille garde ses parts ; rien d’écrit', () => {
 // Suggestion « L'ajouter aux produits » (étape 4, tâche 8)
 // ---------------------------------------------------------------------------
 
-type LigneEssai = { type: 'catalogue' | 'libre'; libelle: string; prixDicteCentimes?: number | null; gateau?: { valeur: boolean; origine: 'dit' | 'propose' } | null };
+type LigneEssai = { type: 'catalogue' | 'libre'; libelle: string; unite?: { valeur: string; origine: 'dit' | 'propose' } | null; prixDicteCentimes?: number | null; gateau?: { valeur: boolean; origine: 'dit' | 'propose' } | null };
 const ficheAvec = (...lignes: LigneEssai[]): FicheBrouillon =>
-  ({ lignes: lignes.map((l) => ({ prixDicteCentimes: null, gateau: null, ...l })), aCompleter: [], blocages: [] }) as unknown as FicheBrouillon;
+  ({ lignes: lignes.map((l) => ({ prixDicteCentimes: null, gateau: null, unite: null, ...l })), aCompleter: [], blocages: [] }) as unknown as FicheBrouillon;
 const toutInconnu = () => true;
 const aucunProche = () => null;
 const SUGGERE_UN_PRIX = 1;
 
 test('suggestionsAjout : une ligne libre au nom inconnu donne une suggestion (libellé, prix dicté, gâteau)', () => {
-  const f = ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat', prixDicteCentimes: SUGGERE_UN_PRIX, gateau: { valeur: false, origine: 'propose' } });
+  const f = ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat', unite: { valeur: 'pièces', origine: 'dit' }, prixDicteCentimes: SUGGERE_UN_PRIX, gateau: { valeur: false, origine: 'propose' } });
   assert.deepEqual(suggestionsAjout(f, toutInconnu, aucunProche), [
     { libelle: 'Cougnou chocolat', prixDicteCentimes: SUGGERE_UN_PRIX, gateau: false, nomProche: null },
   ]);
@@ -355,4 +355,14 @@ test('suggestionsAjout : un libellé de plus de 60 caractères ou vide ne donne 
   assert.deepEqual(suggestionsAjout(f, toutInconnu, aucunProche), []);
   const juste = suggestionsAjout(ficheAvec({ type: 'libre', libelle: 'y'.repeat(LONGUEUR_MAX_NOM) }), toutInconnu, aucunProche);
   assert.equal(juste.length, 1);
+});
+
+test('suggestionsAjout : le prix dicté n\'est repris que si l\'unité de la ligne est la pièce (personnes, parts, sans unité : aucun prix)', () => {
+  const prix = (unite: LigneEssai['unite']) =>
+    suggestionsAjout(ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat', unite, prixDicteCentimes: SUGGERE_UN_PRIX }), toutInconnu, aucunProche)[0].prixDicteCentimes;
+  assert.equal(prix({ valeur: 'pièces', origine: 'propose' }), SUGGERE_UN_PRIX);
+  assert.equal(prix({ valeur: 'Pièces', origine: 'dit' }), SUGGERE_UN_PRIX);
+  assert.equal(prix({ valeur: 'personnes', origine: 'dit' }), null);
+  assert.equal(prix({ valeur: 'parts', origine: 'dit' }), null);
+  assert.equal(prix(null), null);
 });

@@ -20,6 +20,7 @@ test('« L’ajouter » : nom proposé = libellé de la ligne, rien d’autre n�
     genre: 'produit', nom: 'Cougnou chocolat', type: null, rayon: null, prixDicteCentimes: null, tailles: [], prixParPersonneDicteCentimes: null, minimum: null,
   });
   assert.deepEqual(p.confirmes, []);
+  assert.equal(p.suggestion, 0);
 });
 
 test('le type (simple ou gâteau) est PROPOSÉ : retiré tant qu’il n’est pas confirmé sur la carte, gardé « proposé » une fois confirmé', () => {
@@ -45,6 +46,7 @@ test('ce qui est écrit en session est relu tel quel par la page Réglages (mêm
   const avant = preremplirSuggestion(S({ prixDicteCentimes: PRIX_DIT, gateau: false }), 0, 5, [cleTypeSuggestion(0)]);
   const relu = lirePreremplissageReglage(JSON.stringify(avant));
   assert.deepEqual(relu, avant);
+  assert.equal(avant.suggestion, 0, 'le passage porte le rang de la carte : Réglages n\'écrit aucune issue');
 });
 
 test('« Non merci » : une clé « demande:rang » en mémoire de session, sans doublon, sans nom ; une mémoire illisible ne ferme rien', () => {

@@ -238,3 +238,17 @@ test('lireEtat : une fiche de réglage dont la proposition est fausse ou sans ty
   assert.doesNotThrow(() => lireEtat(JSON.stringify(etat)));
   assert.deepEqual(lireEtat(JSON.stringify(etat)).fiches, [fiche]);
 });
+
+test('lireEtat : suggestions mal formées ignorées, la fiche Brouillon et les cartes valides sont gardées (jamais de plantage)', () => {
+  const bonne = { libelle: 'Cougnou chocolat', prixDicteCentimes: null, gateau: null, nomProche: 'Cougnou' };
+  const fiche = (suggestions: unknown) => ({ type: 'brouillon', fiche: { lignes: [], aCompleter: [] }, suggestions });
+  const lire = (suggestions: unknown) =>
+    lireEtat(JSON.stringify({ texte: 't', fiches: [fiche(suggestions)], proposition: null, demandeId: 3, confirmes: [], reponses: [] })).fiches;
+  const mauvaises = [{ libelle: 12 }, { libelle: 'x', prixDicteCentimes: 'a', gateau: null, nomProche: null }, { libelle: 'x', prixDicteCentimes: null, gateau: 'oui', nomProche: null }, null, 'texte', 4];
+  const gardees = lire([...mauvaises, bonne]);
+  assert.equal(gardees.length, 1, 'la fiche Brouillon reste');
+  assert.deepEqual((gardees[0] as { suggestions: unknown }).suggestions, [bonne]);
+  for (const brut of ['pas une liste', 7, null, { libelle: 'x' }]) {
+    assert.deepEqual((lire(brut)[0] as { suggestions: unknown }).suggestions, []);
+  }
+});

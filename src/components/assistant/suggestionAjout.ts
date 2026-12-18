@@ -43,7 +43,8 @@ export function preremplirSuggestion(s: SuggestionAjout, rang: number, demandeId
     prixParPersonneDicteCentimes: null,
     minimum: null,
   };
-  return { demandeId, proposition: retenirConfirmes(proposition, confirme ? [CONFIRMATION_TYPE] : []), confirmes: confirme ? [CONFIRMATION_TYPE] : [] };
+  // `suggestion` : le passage vient d'une carte, pas d'une fiche de réglage (aucune issue notée, session gardée).
+  return { demandeId, proposition: retenirConfirmes(proposition, confirme ? [CONFIRMATION_TYPE] : []), confirmes: confirme ? [CONFIRMATION_TYPE] : [], suggestion: rang };
 }
 
 export const cleRefus = (demandeId: number, rang: number): string => `${demandeId}:${rang}`;
