@@ -153,16 +153,41 @@ test("gateaux réglables : libellés et prix du catalogue ; une taille sans prix
   assert.equal(CORRESPONDANCES_COMPTOIR.some((c) => c.comptoir === F8), true);
 });
 
-test("libellé absent du catalogue : échec technique typé, jamais un refus portant la clé brute, rien d'écrit", async () => {
+test("clé absente du catalogue : ERR_PRODUIT_INCONNU (pas une panne), rien d'écrit, jamais la clé brute", async () => {
   const depot = fauxDepot(origine());
   const cat = fauxCatalogue();
   const getProduit = cat.getProduit.bind(cat);
   cat.getProduit = async (cle) => (cle === F4 ? signaler("ERR_PRODUIT_INCONNU", {}) : getProduit(cle));
   const r = await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, cat);
-  assert.equal(r.ok, false);
-  if (!r.ok) {
-    assert.doesNotMatch(r.code, /^ERR_TAILLE_/);
-    assert.equal(JSON.stringify(r).includes(F4), false);
-  }
+  assert.equal(r.ok === false && r.code, "ERR_PRODUIT_INCONNU");
+  assert.equal(JSON.stringify(r).includes(F4), false);
   assert.equal(depot.journal.length, origine().length);
+});
+
+test("vraie panne de lecture du catalogue : échec technique, pas ERR_PRODUIT_INCONNU, rien d'écrit", async () => {
+  const depot = fauxDepot(origine());
+  const cat = fauxCatalogue();
+  const getProduit = cat.getProduit.bind(cat);
+  cat.getProduit = async (cle) => (cle === F4 ? signaler("ERR_CATALOGUE_ABSENT", {}) : getProduit(cle));
+  const r = await changerTaille({ cle: F4, fermer: false, par: PAR }, JOUR, depot, cat);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.notEqual(r.code, "ERR_PRODUIT_INCONNU");
+  assert.equal(depot.journal.length, origine().length);
+});
+
+test("lecture : une taille ou un gâteau sans libellé au catalogue n'est pas listé, jamais affiché sous sa clé", async () => {
+  const depot = fauxDepot(origine());
+  const cat = fauxCatalogue();
+  const getProduit = cat.getProduit.bind(cat);
+  cat.getProduit = async (cle) => (cle === F4 || cle === CREME ? signaler("ERR_PRODUIT_INCONNU", {}) : getProduit(cle));
+  const r = await lireGateauxReglables(JOUR, depot, cat);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const fraisier = r.donnees.find((g) => g.gout === "Fraisier")!;
+  assert.equal(fraisier.tailles.some((t) => t.parts === 4), false);
+  assert.equal(fraisier.tailles.some((t) => t.parts === 6), true);
+  assert.equal(fraisier.tailles.some((t) => t.cle === F4), false);
+  assert.equal(r.donnees.some((g) => g.surCommande === CREME), false);
+  assert.equal(JSON.stringify(r.donnees).includes(F4), false);
+  assert.equal(JSON.stringify(r.donnees).includes(CREME), false);
 });

@@ -22,6 +22,7 @@ import { FenetreGateau } from './FenetreGateau';
 import { FenetreConfirmer, FenetreNom, FenetreParPersonne, FenetrePrix, FenetreTaille, texteDuPrix } from './FenetreModification';
 import { FenetreProduitSimple } from './FenetreProduitSimple';
 import { PrixDuTarif } from './PrixDuTarif';
+import { TaillesGateaux } from './TaillesGateaux';
 import { actionsLigne, actionsProduit, sortieDoublon } from './formulaireAjout';
 
 type Ouverte =
@@ -123,7 +124,12 @@ export function ProduitsAjoutes({ onAccesPerdu: accesPerduParent }: { onAccesPer
 
   // « Prix du tarif » EN HAUT de l'onglet, affiché même pendant le chargement de la liste en dessous.
   // Un prix changé là-haut fait relire cette liste (le « demain » d'un produit ajouté).
-  const prixDuTarif = <PrixDuTarif onAccesPerdu={onAccesPerdu} onPrixChange={() => void charger()} version={versionTarif} />;
+  const prixDuTarif = (
+    <>
+      <PrixDuTarif onAccesPerdu={onAccesPerdu} onPrixChange={() => void charger()} version={versionTarif} />
+      <TaillesGateaux onAccesPerdu={onAccesPerdu} />
+    </>
+  );
 
   if (echec) {
     return (

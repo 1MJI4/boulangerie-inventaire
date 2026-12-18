@@ -17,6 +17,7 @@ import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalo
 import { dateEnTexte } from '../../catalogue/normaliser.ts';
 import { lendemain } from '../../domaine/changementPrix.ts';
 import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
+import type { GateauReglableVue, TailleReglableVue } from '../../catalogue/taillesBase.ts';
 
 export type FormSimple = { nom: string; rayon: string | null; prix: string; enGrille: boolean };
 export type TailleSaisie = { parts: number; prix: string };
@@ -386,4 +387,34 @@ export function manquantsGateau(f: FormGateau): string[] {
   for (const t of f.tailles) if (!prixLisible(t.prix)) m.push(`Le prix des ${t.parts} parts`);
   if (f.parPersonne && !prixLisible(f.prixPar)) m.push('Le prix par personne');
   return m;
+}
+
+// ------------------------------------------------------------ Tailles des gâteaux (R87)
+
+/** Gâteaux dont le libellé contient la recherche (casse et accents ignorés) ; recherche vide : tous, la liste est courte. */
+export function filtrerGateaux(gateaux: readonly GateauReglableVue[], recherche: string): GateauReglableVue[] {
+  const cible = cleRecherche(recherche);
+  if (cible === '') return [...gateaux];
+  return gateaux.filter((g) => cleRecherche(g.libelle).includes(cible));
+}
+
+/** Ce que dit une case : « 4P fermée » ou « 6P ✓ » (la case à seuil de la Crème fraîche s'écrit « 4 »). */
+export function texteCaseTaille(t: TailleReglableVue): string {
+  const nom = t.partsMin !== null ? `${t.parts}` : `${t.parts}P`;
+  return t.fermee ? `${nom} fermée` : `${nom} ✓`;
+}
+
+/** Phrase de la fenêtre qui remplace le prix du tarif quand la case n'en a pas (seuil, prix par personne). */
+export function texteSansPrixDuTarif(t: TailleReglableVue): string {
+  return `${t.parts} parts se vendent au prix par personne : il n'y a pas de prix du tarif pour cette taille.`;
+}
+
+/** Question de la fenêtre, d'après l'état actuel de la taille. */
+export function questionTaille(t: TailleReglableVue): string {
+  return t.fermee ? 'Rouvrir cette taille ?' : 'Fermer cette taille ?';
+}
+
+/** Confirmation affichée après le changement (premier plan, quelques secondes). */
+export function noteTailleChangee(libelle: string, fermee: boolean): string {
+  return `${libelle} : ${fermee ? 'taille fermée' : 'taille rouverte'}. Valable tout de suite.`;
 }

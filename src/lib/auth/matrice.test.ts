@@ -157,6 +157,9 @@ test('écritures sensibles réservées au gérant, tout le reste ouvert à la ta
     // Prix de tous les produits du tarif (R81), lecture comprise.
     'src/app/api/catalogue/prix/route.ts GET',
     'src/app/api/catalogue/prix/route.ts PATCH',
+    // Tailles des gâteaux (R87), lecture comprise.
+    'src/app/api/catalogue/tailles/route.ts GET',
+    'src/app/api/catalogue/tailles/route.ts POST',
     // Notifications du manager (21/11/2026) : seul le profil manager abonne un appareil.
     'src/app/api/notifications/abonnement/route.ts POST',
     'src/app/api/notifications/abonnement/route.ts DELETE',

@@ -7,6 +7,7 @@ import { lirePatch, lirePost } from '../../app/api/catalogue/produits/corps.ts';
 import { formaterEuros, lireMontant } from '../../domaine/argent.ts';
 import { RAYON_GATEAUX_COMPTOIR, RAYON_GATEAUX_SUR_COMMANDE } from '../../catalogue/produitsAjoutes.ts';
 import type { LignePrixTarif, ProduitAjouteVue } from '../../catalogue/produitsAjoutesBase.ts';
+import type { GateauReglableVue, TailleReglableVue } from '../../catalogue/taillesBase.ts';
 import { TAILLE_FIXE_MAX_AVEC_PAR_PERSONNE } from '../../domaine/ajoutProduit.ts';
 import {
   appliquerProposition,
@@ -40,6 +41,11 @@ import {
   avisMinimumRetire,
   refusPrenomVide,
   filtrerPrixTarif,
+  filtrerGateaux,
+  texteCaseTaille,
+  texteSansPrixDuTarif,
+  questionTaille,
+  noteTailleChangee,
   libelleDuPrix,
   quandProchainPrix,
 } from './formulaireAjout.ts';
@@ -460,4 +466,43 @@ test('prochain prix : « Demain » seulement si la version commence le lendemain
   assert.equal(quandProchainPrix('2027-01-01', '2026-12-31'), 'Demain', 'passage d’année');
   assert.equal(quandProchainPrix('2026-12-12', '2026-12-12'), 'À partir du 12/12/2026', 'jamais « Demain » pour aujourd’hui');
   assert.equal(quandProchainPrix(null, '2026-12-12'), null);
+});
+
+// ------------------------------------------------------------ Tailles des gâteaux (R87)
+
+const PRIX_TAILLE = 2400;
+const taille = (parts: number, fermee: boolean, partsMin: number | null = null): TailleReglableVue => ({
+  cle: `g/${parts}`,
+  parts,
+  partsMin,
+  fermee,
+  libelle: `Gâteau ${parts}P`,
+  prixCentimes: partsMin === null ? PRIX_TAILLE : null,
+});
+const GATEAUX: GateauReglableVue[] = [
+  { surCommande: 'a', gout: 'Fraisier', libelle: 'Fraisier', tailles: [taille(4, true), taille(6, false), taille(8, false)] },
+  { surCommande: 'b', gout: null, libelle: 'Crème fraîche', tailles: [taille(4, true, 6), taille(6, false)] },
+];
+
+test('tailles : recherche vide = tous ; « creme » trouve « Crème fraîche » ; rien sinon', () => {
+  assert.equal(filtrerGateaux(GATEAUX, '').length, 2);
+  assert.deepEqual(filtrerGateaux(GATEAUX, 'CREME').map((g) => g.libelle), ['Crème fraîche']);
+  assert.deepEqual(filtrerGateaux(GATEAUX, 'frais').map((g) => g.libelle), ['Fraisier']);
+  assert.deepEqual(filtrerGateaux(GATEAUX, 'zzz'), []);
+});
+
+test('tailles : texte des cases (fermée / ouverte, case à seuil sans « P »)', () => {
+  assert.equal(texteCaseTaille(GATEAUX[0]!.tailles[0]!), '4P fermée');
+  assert.equal(texteCaseTaille(GATEAUX[0]!.tailles[1]!), '6P ✓');
+  assert.equal(texteCaseTaille(GATEAUX[1]!.tailles[0]!), '4 fermée');
+});
+
+test('tailles : question, phrase sans prix du tarif (aucun montant), note de succès', () => {
+  assert.equal(questionTaille(GATEAUX[0]!.tailles[0]!), 'Rouvrir cette taille ?');
+  assert.equal(questionTaille(GATEAUX[0]!.tailles[1]!), 'Fermer cette taille ?');
+  const phrase = texteSansPrixDuTarif(GATEAUX[1]!.tailles[0]!);
+  assert.match(phrase, /prix par personne/);
+  assert.doesNotMatch(phrase, /€/);
+  assert.match(noteTailleChangee('Fraisier 4P', false), /rouverte/);
+  assert.match(noteTailleChangee('Fraisier 4P', true), /fermée/);
 });

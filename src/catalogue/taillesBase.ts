@@ -26,6 +26,7 @@ import {
   type TailleReglable,
 } from "../domaine/taillesReglables.ts";
 import { succes, type Resultat, type Echec } from "../domaine/resultat.ts";
+import { signaler } from "../domaine/messages.ts";
 import { diagnostiquer } from "../lib/erreurBase.ts";
 import { journaliser } from "../lib/journal.ts";
 import { CORRESPONDANCES_COMPTOIR } from "./correspondancesComptoir.ts";
@@ -133,10 +134,17 @@ export async function lireTaillesInterdites(depot?: DepotTailles): Promise<Taill
   return tableTaillesInterdites(await lireEtats(d), TAILLES_INTERDITES, CORRESPONDANCES_COMPTOIR);
 }
 
-/** Libellé du tarif à la lettre : produit + sous-catégorie (« Fraisier 4P »), ou null si inconnu. */
+/**
+ * Libellé du tarif à la lettre : produit + sous-catégorie (« Fraisier 4P »), ou null si la clé
+ * est absente du catalogue (ERR_PRODUIT_INCONNU). Toute autre raison de ne pas lire le produit
+ * (catalogue jamais importé, base en panne…) est une vraie panne : elle remonte en échec technique.
+ */
 async function libelleDuTarif(catalogue: CatalogueTailles, cle: string): Promise<string | null> {
   const r = await catalogue.getProduit(cle);
-  if (!r.ok) return null;
+  if (!r.ok) {
+    if (r.code === "ERR_PRODUIT_INCONNU") return null;
+    throw new Error(`Lecture du produit impossible (${r.code}) : ${cle}.`);
+  }
   const sc = r.donnees.sousCategorie?.trim();
   return sc ? `${r.donnees.produit} ${sc}` : r.donnees.produit;
 }
@@ -160,16 +168,20 @@ export async function lireGateauxReglables(
     const groupes = gateauxReglables(CORRESPONDANCES_COMPTOIR, TAILLES_INTERDITES, await lireEtats(d));
     const vues: GateauReglableVue[] = [];
     for (const g of groupes) {
+      // Jamais de libellé fabriqué depuis la clé (LOI 5) : un gâteau ou une taille sans libellé lu au catalogue n'est pas listé.
+      const libelleGateau = g.gout ?? (await libelleDuTarif(cat, g.surCommande));
+      if (libelleGateau === null) continue;
       const tailles: TailleReglableVue[] = [];
       for (const t of g.tailles) {
         // La case à seuil (Crème fraîche « 4 ») n'est pas un produit du comptoir : ni prix, ni fiche propre.
         const prix = t.partsMin !== null ? null : await cat.getPrix(t.cle, date);
         if (prix !== null && !prix.ok) continue;
-        const libelle = t.partsMin !== null ? `${g.gout ?? (await libelleDuTarif(cat, g.surCommande)) ?? g.surCommande} ${t.parts}P` : ((await libelleDuTarif(cat, t.cle)) ?? t.cle);
+        const libelle = t.partsMin !== null ? `${libelleGateau} ${t.parts}P` : await libelleDuTarif(cat, t.cle);
+        if (libelle === null) continue;
         tailles.push({ ...t, libelle, prixCentimes: prix === null ? null : prix.ok ? prix.donnees.prixCentimes : null });
       }
       if (tailles.length === 0) continue;
-      vues.push({ ...g, libelle: g.gout ?? (await libelleDuTarif(cat, g.surCommande)) ?? g.surCommande, tailles });
+      vues.push({ ...g, libelle: libelleGateau, tailles });
     }
     return succes(vues);
   } catch (e) {
@@ -205,6 +217,8 @@ export async function changerTaille(
       const l = await libelleDuTarif(cat, c);
       if (l !== null) libelles.set(c, l);
     }
+    // Clé absente du catalogue : refus lisible vers « Choisir un autre produit » (pas une panne).
+    if (!libelles.has(demande.cle)) return signaler("ERR_PRODUIT_INCONNU", {}, { champ: "cle" });
     // Un libellé absent du catalogue n'est jamais fabriqué depuis la clé (LOI 5 et 9) : la lecture
     // est alors une panne (échec technique typé, attrapé plus bas), pas un refus avec du texte technique.
     const libelleDe = (cle: string): string => {

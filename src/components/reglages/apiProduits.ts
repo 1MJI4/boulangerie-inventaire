@@ -6,8 +6,10 @@
 import { echecReseau, lireReponse } from '@/components/commande/modele';
 import type { Resultat } from '@/domaine/resultat';
 import type { LignePrixTarif, PrixChange, ProduitAjouteVue } from '@/catalogue/produitsAjoutesBase';
+import type { GateauReglableVue } from '@/catalogue/taillesBase';
+import type { EtatTaille } from '@/domaine/taillesReglables';
 
-export type { LignePrixTarif, PrixChange, ProduitAjouteVue };
+export type { EtatTaille, GateauReglableVue, LignePrixTarif, PrixChange, ProduitAjouteVue };
 
 /** GET : produits ajoutés, rayons où un produit simple peut entrer, tailles standard. */
 export type ListeProduits = { produits: ProduitAjouteVue[]; rayons: string[]; taillesStandard: number[] };
@@ -48,6 +50,28 @@ export async function changerPrixTarif(corps: { cleCatalogue: string; prix: stri
   try {
     return await lireReponse<PrixChange>(
       await fetch(URL_PRIX, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }),
+    );
+  } catch {
+    return echecReseau();
+  }
+}
+
+const URL_TAILLES = '/api/catalogue/tailles';
+
+/** GET « Tailles des gâteaux » (R87) : gâteaux réglables, chaque taille ouverte ou fermée, avec son prix du tarif. */
+export async function lireTailles(): Promise<Resultat<{ gateaux: GateauReglableVue[] }>> {
+  try {
+    return await lireReponse<{ gateaux: GateauReglableVue[] }>(await fetch(URL_TAILLES, { cache: 'no-store' }));
+  } catch {
+    return echecReseau();
+  }
+}
+
+/** POST : ouvre (`fermer: false`) ou ferme une taille ; prénom du manager. Effet immédiat au serveur. */
+export async function changerTailleGateau(corps: { cle: string; fermer: boolean; par: string }): Promise<Resultat<EtatTaille>> {
+  try {
+    return await lireReponse<EtatTaille>(
+      await fetch(URL_TAILLES, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }),
     );
   } catch {
     return echecReseau();

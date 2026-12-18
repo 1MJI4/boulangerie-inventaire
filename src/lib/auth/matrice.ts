@@ -107,6 +107,11 @@ export const MATRICE_ACCES: Record<string, Partial<Record<Methode, EntreeMatrice
     GET: { role: 'gerant', action: 'consulter les prix du tarif' },
     PATCH: { role: 'gerant', action: 'changer le prix d\'un produit' },
   },
+  // Tailles des gâteaux (R87) : lecture et changement réservés au gérant.
+  'src/app/api/catalogue/tailles/route.ts': {
+    GET: { role: 'gerant', action: 'consulter les tailles des gâteaux' },
+    POST: { role: 'gerant', action: 'ouvrir ou fermer une taille de gâteau' },
+  },
   'src/app/api/gateaux/route.ts': {
     GET: { role: 'tablette', action: 'consulter les gâteaux' },
     POST: { role: 'gerant', action: 'ajouter une option de gâteau' },
