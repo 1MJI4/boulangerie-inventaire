@@ -837,3 +837,39 @@ l'avez pas confirmé ici.
      L'alerte « Commande après le ticket » se base sur le ticket de l'imprimante du magasin :
      l'application ne sait pas qu'une feuille est sortie sur papier. *(en attendant : après une
      feuille « Sur papier », seule l'alerte d'après 13h, pour aujourd'hui ou demain, fonctionne.)*
+
+### Tailles des gâteaux ouvertes ou fermées, et assistant (18/12/2026)
+
+151. **Croûtes, tartes et bûches : faut-il pouvoir aussi ouvrir et fermer leurs tailles, une par
+     une ?** Aujourd'hui seuls les gâteaux du comptoir en 4, 6 et 8 parts (Fraisier, Matadi
+     chocolat, Bavarois…) et la Crème fraîche se règlent. Pour une croûte, une tarte ou une bûche,
+     l'assistant répond « Je ne sais pas faire ». Une réponse en une phrase suffit : « Laissez
+     comme ça » ou « Ajoutez les bûches » (ou les croûtes, les tartes). *(en attendant : seuls
+     les gâteaux du comptoir et la Crème fraîche se règlent.)*
+
+152. **Quand une taille est fermée, que doit-on proposer au vendeur ?** Aujourd'hui il voit un
+     bouton vers **le même gâteau dans la taille ouverte la plus proche, d'abord au-dessus** :
+     « Passer en Fraisier 6P ». Seul le Matadi chocolat 4P propose aussi **un autre gâteau** («
+     Prendre Mousse chocolat 4P »), parce que vous l'avez demandé ainsi. Une réponse en une phrase
+     suffit : « C'est bien comme ça » ou « Proposez aussi tel autre gâteau pour tel gâteau ».
+     *(en attendant : la taille au-dessus d'abord, puis en dessous ; un autre gâteau seulement
+     pour le Matadi chocolat 4P.)*
+
+153. **Un prix dit à l'assistant : faut-il vraiment toucher « Confirmer ce prix » avant
+     d'enregistrer ?** Aujourd'hui le bouton d'enregistrement reste gris tant que vous n'avez ni
+     touché « Confirmer ce prix » ni retapé le prix ; votre prénom est demandé en plus. Une réponse
+     en une phrase suffit : « Gardez la confirmation » ou « Le prénom suffit ». *(en attendant :
+     confirmation obligatoire, c'est le choix le plus sûr.)*
+
+154. **Commande déjà prise dans une taille fermée depuis : est-ce voulu qu'on ne puisse plus y
+     revenir ?** La ligne est gardée quand on modifie la commande, mais la case de cette taille
+     reste grisée. Si le vendeur change la taille puis se ravise, il ne peut plus remettre la
+     taille d'origine. Une réponse en une phrase suffit : « Voulu » ou « Laissez-la
+     choisissable sur une commande qui l'avait ». *(en attendant : case grisée, ligne gardée
+     tant qu'on ne la change pas.)*
+
+155. **Suggestion « L'ajouter aux produits » pour un gâteau : faut-il proposer aussi les tailles
+     fixes ?** Aujourd'hui la carte ouvre l'ajout d'un gâteau **par personne** (« proposé — à
+     confirmer ») ; pour des tailles fixes (6P, 8P à prix exact), il faut les choisir à la main
+     dans la fenêtre. Une réponse en une phrase suffit : « Par personne suffit » ou « Proposez
+     aussi les tailles fixes ». *(en attendant : par personne seulement.)*
