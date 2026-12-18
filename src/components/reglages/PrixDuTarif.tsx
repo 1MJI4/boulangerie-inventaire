@@ -23,8 +23,8 @@ import type { Echec } from '@/domaine/resultat';
 import { accesPerdu, changerPrixTarif, lirePrixTarif, type LignePrixTarif, type PrixChange } from './apiProduits';
 import { CHAMP_FENETRE, ChampPar, ChampPrix, Fenetre, RefusAffiche, focaliserPrenom, sortieSansCible } from './Fenetre';
 import { FenetreMessage } from './FenetreMessage';
-import { TEXTE_PRIX_A_CONFIRMER, filtrerPrixTarif, libelleDuPrix, quandProchainPrix, refusPrenomVide, refusProduitIntrouvable, type RefusOuverture } from './formulaireAjout';
-import { issueReglage, textePrixDicte } from '@/components/assistant/preremplissageReglage';
+import { TEXTE_CONFIRMER_PRIX, TEXTE_PRIX_A_CONFIRMER, filtrerPrixTarif, prixPretAEnregistrer, libelleDuPrix, quandProchainPrix, refusPrenomVide, refusProduitIntrouvable, type RefusOuverture } from './formulaireAjout';
+import { issuePrix, textePrixDicte } from '@/components/assistant/preremplissageReglage';
 import { noterIssueAssistant, reglageFait } from './suiteAssistant';
 
 /** Au-delà, la liste deviendrait illisible au doigt : on demande de préciser. */
@@ -158,7 +158,7 @@ export function PrixDuTarif({
 
   const change = (r: PrixChange, saisi: string) => {
     if (viaAssistant) {
-      reglageFait(viaAssistant.demandeId, issueReglage(viaAssistant.depart, saisi.trim()));
+      reglageFait(viaAssistant.demandeId, issuePrix(viaAssistant.depart, saisi));
       setViaAssistant(null);
     }
     // La réponse EST la ligne relue (PrixChange étend LignePrixTarif) : elle remplace l'ancienne, sans recharger.
@@ -303,6 +303,10 @@ function FenetrePrixTarif({
   onAccesPerdu: () => void;
 }) {
   const [prix, setPrix] = useState(depart ?? '');
+  /** Prix proposé par l'assistant : confirmé d'un toucher, ou remplacé par celui que le manager tape. */
+  const [confirme, setConfirme] = useState(false);
+  const pret = prixPretAEnregistrer(depart, prix, confirme);
+  const propose = !pret.pret;
   const [par, setPar] = useState(usePrenomPreselectionne());
   const [pad, setPad] = useState(false);
   const [refus, setRefus] = useState<Echec | null>(null);
@@ -372,7 +376,16 @@ function FenetrePrixTarif({
             onOuvrir={setPad}
             enErreur={refus?.champ === 'prix' || refus?.champ === 'prixCentimes'}
           />
-          {depart !== undefined && prix === depart ? <p className="mt-2 text-base font-semibold text-ink">{TEXTE_PRIX_A_CONFIRMER}</p> : null}
+          {propose ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-attention-doux px-3 py-2">
+              <p className="min-w-0 text-base font-semibold text-ink">{TEXTE_PRIX_A_CONFIRMER}</p>
+              <Bouton variante="secondaire" className="min-h-12 w-full sm:w-auto" disabled={occupe} onClick={() => setConfirme(true)}>
+                {TEXTE_CONFIRMER_PRIX}
+              </Bouton>
+            </div>
+          ) : depart !== undefined && confirme ? (
+            <p className="mt-2 text-base font-semibold text-ok">Prix confirmé.</p>
+          ) : null}
           {refusDe(['prix', 'prixCentimes'])}
           <p className="mt-2 text-base font-semibold text-ink">Le nouveau prix s’appliquera à partir de demain.</p>
         </div>
@@ -385,9 +398,10 @@ function FenetrePrixTarif({
           <Bouton variante="discret" className="min-h-12" disabled={occupe} onClick={onFermer}>
             Annuler
           </Bouton>
-          <Bouton variante="principal" className="min-h-14" disabled={occupe} onClick={() => void valider()}>
+          <Bouton variante="principal" className="min-h-14" disabled={occupe || !pret.pret} onClick={() => void valider()}>
             {occupe ? 'Enregistrement…' : 'Changer le prix'}
           </Bouton>
+          {pret.pourquoi ? <p className="w-full text-right text-base text-ink-2">{pret.pourquoi}</p> : null}
         </div>
       </div>
     </Fenetre>

@@ -166,7 +166,7 @@ function estFiche(v: unknown): v is FicheAssistant {
     const f = v.fiche;
     return (
       estObjet(f) &&
-      estObjet(f.proposition) &&
+      lirePropositionReglage(f.proposition).ok &&
       typeof f.titre === 'string' &&
       Array.isArray(f.lignes) &&
       f.lignes.every((l) => estObjet(l) && typeof l.libelle === 'string' && typeof l.valeur === 'string' && typeof l.aConfirmer === 'boolean') &&

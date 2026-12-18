@@ -18,6 +18,7 @@ import { lirePropositionReglage, type FicheReglage, type PropositionReglage } fr
 import type { Echec } from '../../domaine/resultat.ts';
 import type { FormGateau, FormSimple } from '../reglages/formulaireAjout.ts';
 import { texteDepuisCentimes } from '../saisie/lecteurs.ts';
+import { prixNormalise } from '../reglages/formulaireAjout.ts';
 
 export const CLE_PREREMPLISSAGE_REGLAGE = 'boulangerie:assistant:reglage';
 
@@ -31,7 +32,7 @@ type Produit = Extract<PropositionReglage, { genre: 'produit' }>;
 
 /** Valeur d'un champ proposé si elle a été dite, ou confirmée par le manager ; sinon null. */
 function retenu<T>(champ: { valeur: T; origine: 'dit' | 'propose' } | null, cle: string, confirmes: readonly string[]) {
-  if (champ === null) return null;
+  if (!champ) return null;
   return champ.origine === 'dit' || confirmes.includes(cle) ? champ : null;
 }
 
@@ -40,12 +41,14 @@ function retenu<T>(champ: { valeur: T; origine: 'dit' | 'propose' } | null, cle:
  * (la fenêtre les marque « à confirmer »).
  */
 export function preremplirReglage(f: FicheReglage, demandeId: number, confirmes: readonly string[]): PreremplissageReglage {
-  const p = f.proposition;
-  const proposition: PropositionReglage =
-    p.genre === 'produit'
-      ? { ...p, type: retenu(p.type, CONFIRMATION_TYPE, confirmes), rayon: retenu(p.rayon, CONFIRMATION_RAYON, confirmes) }
-      : p;
-  return { demandeId, proposition, confirmes: [...confirmes] };
+  return { demandeId, proposition: retenirConfirmes(f.proposition, confirmes), confirmes: [...confirmes] };
+}
+
+/** Le filtre « proposé non confirmé » : rejoué à l'écriture ET à la relecture (la mémoire de session n'est pas digne de foi). */
+export function retenirConfirmes(p: PropositionReglage, confirmes: readonly string[]): PropositionReglage {
+  return p.genre === 'produit'
+    ? { ...p, type: retenu(p.type, CONFIRMATION_TYPE, confirmes), rayon: retenu(p.rayon, CONFIRMATION_RAYON, confirmes) }
+    : p;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,7 +75,7 @@ export function lirePreremplissageReglage(brut: string | null): PreremplissageRe
   if (typeof demandeId !== 'number' || !Number.isSafeInteger(demandeId) || demandeId <= 0) return null;
   if (!Array.isArray(confirmes) || !confirmes.every((c) => typeof c === 'string')) return null;
   const lue = lirePropositionReglage(proposition);
-  return lue.ok ? { demandeId, proposition: lue.proposition, confirmes: [...confirmes] } : null;
+  return lue.ok ? { demandeId, proposition: retenirConfirmes(lue.proposition, confirmes), confirmes: [...confirmes] } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,20 +132,25 @@ export function textePrixDicte(centimes: number): string {
 
 /** Ce qui compte comme « prérempli » d'un produit simple (le choix « grille de départ » n'est jamais proposé par l'assistant). */
 export function saisieSimple(f: FormSimple): unknown {
-  return { nom: f.nom.trim(), rayon: f.rayon, prix: f.prix.trim() };
+  return { nom: f.nom.trim(), rayon: f.rayon, prix: prixNormalise(f.prix) };
 }
 
 export function saisieGateau(f: FormGateau): unknown {
   return {
     nom: f.nom.trim(),
-    tailles: f.tailles.map((t) => ({ parts: t.parts, prix: t.prix.trim() })),
+    tailles: f.tailles.map((t) => ({ parts: t.parts, prix: prixNormalise(t.prix) })),
     parPersonne: f.parPersonne,
-    prixPar: f.prixPar.trim(),
+    prixPar: prixNormalise(f.prixPar),
     minimum: f.minimum.trim(),
   };
 }
 
 /** `confirmee` si rien de prérempli n'a changé, sinon `confirmee_corrigee` (aucune valeur n'est notée). */
+/** Issue d'un changement de prix : les montants se comparent en centimes (« 1,6 » = « 1,60 »). */
+export function issuePrix(depart: string, saisi: string): 'confirmee' | 'confirmee_corrigee' {
+  return issueReglage(prixNormalise(depart), prixNormalise(saisi));
+}
+
 export function issueReglage(depart: unknown, final: unknown): 'confirmee' | 'confirmee_corrigee' {
   return JSON.stringify(depart) === JSON.stringify(final) ? 'confirmee' : 'confirmee_corrigee';
 }

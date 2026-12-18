@@ -229,3 +229,12 @@ test('lireEtat : une session d’avant l’étape 4 (sans réglage) se relit', (
   const ancien = { texte: 'x', fiches: [QUESTION], proposition: PROPOSITION, demandeId: 7, confirmes: [], reponses: [] };
   assert.equal(lireEtat(JSON.stringify(ancien)).reglage, null);
 });
+
+test('lireEtat : une fiche de réglage dont la proposition est fausse ou sans type est écartée (sans exception)', () => {
+  const fiche = ficheReglage(REGLAGE_TAILLE);
+  const sansType = { genre: 'produit', nom: 'Exemple', rayon: null, prixDicteCentimes: null, tailles: [], prixParPersonneDicteCentimes: null, minimum: null };
+  const f = (proposition: unknown) => ({ type: 'reglage', fiche: { ...(fiche as { fiche: object }).fiche, proposition } });
+  const etat = { ...ETAT_VIDE, fiches: [f(sansType), f({ genre: 'taille' }), fiche], demandeId: 7 };
+  assert.doesNotThrow(() => lireEtat(JSON.stringify(etat)));
+  assert.deepEqual(lireEtat(JSON.stringify(etat)).fiches, [fiche]);
+});

@@ -517,3 +517,24 @@ export const TEXTE_NOM_A_CONFIRMER = 'Nom proposé par l’assistant — à conf
 
 /** Sous un prix proposé par l'assistant, dans la fenêtre : il n'est pas encore le prix du manager. */
 export const TEXTE_PRIX_A_CONFIRMER = 'Prix proposé par l’assistant — à confirmer : vérifiez-le, puis signez de votre prénom.';
+
+// ------------------------------------------------------------ Prix proposé par l'assistant : relecture avant d'enregistrer
+
+/** Prix tapé comparable : le montant en centimes (« 1,6 » = « 1,60 »), sinon le texte rogné. Jamais de flottant. */
+export function prixNormalise(texte: string): string {
+  const r = lireMontant(texte);
+  return r.ok ? `c${r.donnees}` : texte.trim();
+}
+
+export const TEXTE_CONFIRMER_PRIX = 'Confirmer ce prix';
+export const TEXTE_PRIX_NON_CONFIRME = 'Confirmez le prix proposé, ou tapez le vôtre.';
+
+/**
+ * Le bouton d'enregistrement d'une fenêtre de PRIX est-il actif ? Hors assistant (`depart` absent) : oui,
+ * rien ne change. Prix venu de l'assistant : seulement si le manager l'a confirmé (« Confirmer ce prix »)
+ * ou en a tapé un autre ; sinon inactif, avec la raison à côté du bouton.
+ */
+export function prixPretAEnregistrer(depart: string | undefined, prix: string, confirme: boolean): { pret: boolean; pourquoi: string | null } {
+  if (depart === undefined || confirme || prixNormalise(prix) !== prixNormalise(depart)) return { pret: true, pourquoi: null };
+  return { pret: false, pourquoi: TEXTE_PRIX_NON_CONFIRME };
+}

@@ -6,6 +6,7 @@ import {
   fenetreProduit,
   formGateauDepuis,
   formSimpleDepuis,
+  issuePrix,
   issueReglage,
   lirePreremplissageReglage,
   preremplirReglage,
@@ -40,7 +41,7 @@ const produit = (p: Partial<Produit> = {}): Produit => ({
 const fiche = (proposition: PropositionReglage): FicheReglage => ({ proposition, titre: 't', lignes: [], refus: [], aCompleter: [] });
 
 test('preremplirReglage : un champ proposé non confirmé est absent, un champ dit ou confirmé est gardé', () => {
-  const p = produit({ type: { valeur: 'par_personne', origine: 'propose' }, rayon: { valeur: 'Rayon exemple', origine: 'propose' } });
+  const p = produit({ type: { valeur: 'par_personne', origine: 'propose' }, rayon: { valeur: 'Rayon exemple', origine: 'propose' }, prixDicteCentimes: null });
   const sans = preremplirReglage(fiche(p), 5, []).proposition as Produit;
   assert.equal(sans.type, null);
   assert.equal(sans.rayon, null);
@@ -204,4 +205,33 @@ test('sortieRefusReglage : tout refus a une sortie (écarter, phrase, ou la fen�
   assert.equal(refusBloqueLOuverture([prix]), false);
   assert.equal(refusBloqueLOuverture([prix, deja]), true);
   assert.equal(refusBloqueLOuverture([]), false);
+});
+
+test('issue d’un prix : les montants se comparent en centimes, « 1,6 » et « 1,60 » ne sont pas une correction', () => {
+  assert.equal(issuePrix('1,60', '1,6'), 'confirmee');
+  assert.equal(issuePrix('1,60', ' 1,60 '), 'confirmee');
+  assert.equal(issuePrix('1,60', '1,70'), 'confirmee_corrigee');
+  const depart = formSimpleDepuis(produit(), ['Rayon exemple']);
+  assert.equal(issueReglage(saisieSimple(depart), saisieSimple({ ...depart, prix: '3,21' })), 'confirmee');
+  const g = formGateauDepuis(produit({ type: { valeur: 'tailles_fixes', origine: 'dit' }, prixDicteCentimes: null, tailles: [{ parts: 6, prixDicteCentimes: 300 }] }));
+  assert.equal(issueReglage(saisieGateau(g), saisieGateau({ ...g, tailles: [{ parts: 6, prix: '3' }] })), 'confirmee');
+});
+
+test('relecture : un type « proposé » non confirmé n’est pas repris, même écrit en session', () => {
+  const p = produit({ type: { valeur: 'par_personne', origine: 'propose' }, rayon: { valeur: 'Rayon exemple', origine: 'propose' }, prixDicteCentimes: null });
+  const brut = (confirmes: string[]) => JSON.stringify({ demandeId: 3, proposition: p, confirmes });
+  const sans = lirePreremplissageReglage(brut([]))!.proposition as Produit;
+  assert.equal(sans.type, null);
+  assert.equal(sans.rayon, null);
+  assert.equal(fenetreProduit(sans), 'simple');
+  const avec = lirePreremplissageReglage(brut(['type']))!.proposition as Produit;
+  assert.equal(avec.type?.valeur, 'par_personne');
+  assert.equal(avec.rayon, null);
+});
+
+test('proposition sans type : pas d’exception, relecture refusée', () => {
+  const { type: _type, ...sansType } = produit();
+  void _type;
+  assert.equal(lirePreremplissageReglage(JSON.stringify({ demandeId: 3, proposition: sansType, confirmes: [] })), null);
+  assert.doesNotThrow(() => preremplirReglage(fiche(sansType as unknown as PropositionReglage), 3, []));
 });

@@ -53,6 +53,9 @@ import {
   verdictTaille,
   refusProduitIntrouvable,
   refusFicheIllisible,
+  prixPretAEnregistrer,
+  prixNormalise,
+  TEXTE_PRIX_NON_CONFIRME,
   refusProduitAjouteIntrouvable,
   TEXTE_NOM_A_CONFIRMER,
   verdictActionProduit,
@@ -596,4 +599,17 @@ test('ouverture depuis l’assistant : fiche illisible → message avec sa sorti
   const r = refusFicheIllisible();
   assert.match(r.message, /Revenez à l’assistant/);
   assert.ok(r.titre.length > 0 && r.bouton.length > 0);
+});
+
+test('prix proposé : enregistrement inactif tant qu’il n’est ni confirmé ni retapé, et la raison est dite', () => {
+  const depart = '1,60';
+  assert.deepEqual(prixPretAEnregistrer(depart, depart, false), { pret: false, pourquoi: TEXTE_PRIX_NON_CONFIRME });
+  // Même montant écrit autrement : toujours le prix proposé.
+  assert.equal(prixPretAEnregistrer(depart, '1,6', false).pret, false);
+  assert.equal(prixPretAEnregistrer(depart, depart, true).pret, true, 'confirmé');
+  assert.equal(prixPretAEnregistrer(depart, '2', false).pret, true, 'retapé');
+  assert.equal(prixPretAEnregistrer(depart, '', false).pret, true, 'effacé : le serveur le refusera avec sa sortie');
+  // Hors assistant : aucun changement.
+  assert.deepEqual(prixPretAEnregistrer(undefined, '', false), { pret: true, pourquoi: null });
+  assert.equal(prixNormalise('1,6'), prixNormalise('1,60'));
 });
