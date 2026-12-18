@@ -28,7 +28,7 @@
 // même, les champs vides sont « à compléter »).
 
 import { formaterEuros } from './argent.ts';
-import { LECTEURS, type ChampPropose, type Lecteur, type ResumeDemande } from './assistant.ts';
+import { LECTEURS, type ChampPropose, type FicheBrouillon, type Lecteur, type ResumeDemande } from './assistant.ts';
 import {
   LONGUEUR_MAX_NOM,
   PRIX_MAX_CENTIMES,
@@ -453,4 +453,50 @@ export function resumerReglage(f: FicheReglage): ResumeDemande {
     champs,
     blocages: [...new Set(f.refus.map((e) => e.code))],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Suggestion « L'ajouter aux produits » (§5.3) — calculée par l'application, jamais par l'IA
+// ---------------------------------------------------------------------------
+
+/** Au plus ce nombre de cartes sous un brouillon : une suggestion est un coup de pouce, pas une liste. */
+export const SUGGESTIONS_MAX = 3;
+
+export type SuggestionAjout = {
+  /** Titre dicté de la ligne libre, tel quel (borné à `LONGUEUR_MAX_NOM`) : montré comme une donnée. */
+  libelle: string;
+  /** Prix dicté sur la ligne, centimes ; null s'il n'a pas été dit. Jamais confirmé ici. */
+  prixDicteCentimes: number | null;
+  /** Gâteau ou non, tel que la ligne le porte (dit ou proposé) ; null si inconnu. À confirmer dans la fenêtre. */
+  gateau: boolean | null;
+  /** Nom existant qui ressemble (« Il existe déjà : … ») ; null s'il n'y en a pas. */
+  nomProche: string | null;
+};
+
+const sansEspacesEnTrop = (t: string): string => t.trim().replace(/\s+/g, ' ');
+
+/**
+ * Une suggestion par ligne LIBRE dont le nom est utilisable (`nomUtilisable` : le nom n'est ni au tarif ni
+ * pris, retirés compris, comparaison casse et accents ignorés = celle de `ERR_PRODUIT_DEJA_AU_TARIF`),
+ * au plus `SUGGESTIONS_MAX`. Un libellé vide ou de plus de `LONGUEUR_MAX_NOM` caractères ne devient jamais
+ * un nom de produit : aucune carte. Le brouillon n'est pas touché ; rien n'est écrit.
+ */
+export function suggestionsAjout(
+  f: FicheBrouillon,
+  nomUtilisable: (nom: string) => boolean,
+  nomProche: (nom: string) => string | null,
+): SuggestionAjout[] {
+  const vus = new Set<string>();
+  const sortie: SuggestionAjout[] = [];
+  for (const l of f.lignes) {
+    if (sortie.length >= SUGGESTIONS_MAX) break;
+    if (l.type !== 'libre') continue;
+    const libelle = sansEspacesEnTrop(l.libelle);
+    if (libelle === '' || libelle.length > LONGUEUR_MAX_NOM) continue;
+    const cle = libelle.toLocaleLowerCase('fr');
+    if (vus.has(cle) || !nomUtilisable(libelle)) continue;
+    vus.add(cle);
+    sortie.push({ libelle, prixDicteCentimes: l.prixDicteCentimes, gateau: l.gateau?.valeur ?? null, nomProche: nomProche(libelle) });
+  }
+  return sortie;
 }

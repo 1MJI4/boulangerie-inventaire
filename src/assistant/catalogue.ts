@@ -365,3 +365,30 @@ export function produitDeLaLecture(lecture: LectureCatalogue, cle: string, avecR
   const p = lecture.produits.find((x) => x.cle === cle) ?? null;
   return p !== null && p.retire && !avecRetires ? null : p;
 }
+
+/**
+ * Le nom (casse, accents et ponctuation ignorés, comme `ERR_PRODUIT_DEJA_AU_TARIF`) est-il déjà un produit de la
+ * lecture ? Les produits ajoutés puis retirés comptent : un nom retiré se remet en vente, il ne se recrée pas.
+ */
+export function nomDuCatalogue(lecture: LectureCatalogue, nom: string): boolean {
+  const cle = slug(nom);
+  return cle !== '' && lecture.produits.some((p) => slug(p.libelle) === cle);
+}
+
+/**
+ * Un produit existant qui RESSEMBLE au nom : tous les mots de l'un sont dans l'autre (« Cougnou » pour
+ * « Cougnou chocolat », « Tarte au citron » pour « tarte citron »). Rien de plus souple : jamais de
+ * correspondance approximative. Un nom identique n'est pas « proche », il est déjà pris (`nomDuCatalogue`).
+ * Le libellé est rendu à la lettre (LOI 5) ; le premier dans l'ordre du catalogue.
+ */
+export function nomProcheAuCatalogue(lecture: LectureCatalogue, nom: string): string | null {
+  const cherches = new Set(mots(nom));
+  if (cherches.size === 0) return null;
+  const trouve = lecture.produits.find((p) => {
+    const siens = new Set(mots(p.libelle));
+    if (siens.size === 0 || slug(p.libelle) === slug(nom)) return false;
+    const [petit, grand] = cherches.size <= siens.size ? [cherches, siens] : [siens, cherches];
+    return [...petit].every((m) => grand.has(m));
+  });
+  return trouve?.libelle ?? null;
+}

@@ -16,11 +16,13 @@ import {
   TYPES_PRODUIT_PROPOSE,
   controlerPropositionReglage,
   lirePropositionReglage,
+  suggestionsAjout,
   type ContexteReglage,
   type GateauReglableVue,
   type PropositionReglage,
 } from './assistantReglages.ts';
 import { LONGUEUR_MAX_NOM, PRIX_MAX_CENTIMES } from './ajoutProduit.ts';
+import type { FicheBrouillon } from './assistant.ts';
 import { typographier } from './messages.ts';
 import { etatsDOrigine, gateauxReglables, type EtatTaille } from './taillesReglables.ts';
 import type { FicheTarifee } from './types.ts';
@@ -301,4 +303,56 @@ test('fiche action : fermer_taille garde ses parts ; rien d’écrit', () => {
   );
   assert.equal(f.titre, typographier('Croissant : fermer la taille 6P'));
   assert.deepEqual(f.refus, []);
+});
+
+// ---------------------------------------------------------------------------
+// Suggestion « L'ajouter aux produits » (étape 4, tâche 8)
+// ---------------------------------------------------------------------------
+
+type LigneEssai = { type: 'catalogue' | 'libre'; libelle: string; prixDicteCentimes?: number | null; gateau?: { valeur: boolean; origine: 'dit' | 'propose' } | null };
+const ficheAvec = (...lignes: LigneEssai[]): FicheBrouillon =>
+  ({ lignes: lignes.map((l) => ({ prixDicteCentimes: null, gateau: null, ...l })), aCompleter: [], blocages: [] }) as unknown as FicheBrouillon;
+const toutInconnu = () => true;
+const aucunProche = () => null;
+const SUGGERE_UN_PRIX = 1;
+
+test('suggestionsAjout : une ligne libre au nom inconnu donne une suggestion (libellé, prix dicté, gâteau)', () => {
+  const f = ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat', prixDicteCentimes: SUGGERE_UN_PRIX, gateau: { valeur: false, origine: 'propose' } });
+  assert.deepEqual(suggestionsAjout(f, toutInconnu, aucunProche), [
+    { libelle: 'Cougnou chocolat', prixDicteCentimes: SUGGERE_UN_PRIX, gateau: false, nomProche: null },
+  ]);
+});
+
+test('suggestionsAjout : prix et gâteau non dits restent null (jamais devinés)', () => {
+  const [s] = suggestionsAjout(ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat' }), toutInconnu, aucunProche);
+  assert.equal(s.prixDicteCentimes, null);
+  assert.equal(s.gateau, null);
+});
+
+test('suggestionsAjout : un nom déjà au tarif (jugé par nomUtilisable) ne donne rien', () => {
+  const f = ficheAvec({ type: 'libre', libelle: 'COUGNOU Chocolat' });
+  assert.deepEqual(suggestionsAjout(f, (n) => n !== 'COUGNOU Chocolat', aucunProche), []);
+});
+
+test('suggestionsAjout : les lignes du catalogue ne donnent rien, seules les lignes libres comptent', () => {
+  assert.deepEqual(suggestionsAjout(ficheAvec({ type: 'catalogue', libelle: 'Croissant' }), toutInconnu, aucunProche), []);
+});
+
+test('suggestionsAjout : le nom proche existant est rendu tel que le donne la fonction', () => {
+  const [s] = suggestionsAjout(ficheAvec({ type: 'libre', libelle: 'Cougnou chocolat' }), toutInconnu, (n) => (n === 'Cougnou chocolat' ? 'Cougnou' : null));
+  assert.equal(s.nomProche, 'Cougnou');
+});
+
+test('suggestionsAjout : au plus 3, une seule pour un même libellé (casse et espaces ignorés)', () => {
+  const f = ficheAvec(
+    ...['A1', 'a1 ', 'B2', 'C3', 'D4', 'E5'].map((libelle) => ({ type: 'libre' as const, libelle })),
+  );
+  assert.deepEqual(suggestionsAjout(f, toutInconnu, aucunProche).map((s) => s.libelle), ['A1', 'B2', 'C3']);
+});
+
+test('suggestionsAjout : un libellé de plus de 60 caractères ou vide ne donne rien (il ne deviendrait jamais un nom)', () => {
+  const f = ficheAvec({ type: 'libre', libelle: 'x'.repeat(LONGUEUR_MAX_NOM + UN_DE_PLUS) }, { type: 'libre', libelle: '   ' });
+  assert.deepEqual(suggestionsAjout(f, toutInconnu, aucunProche), []);
+  const juste = suggestionsAjout(ficheAvec({ type: 'libre', libelle: 'y'.repeat(LONGUEUR_MAX_NOM) }), toutInconnu, aucunProche);
+  assert.equal(juste.length, 1);
 });

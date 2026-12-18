@@ -18,7 +18,7 @@
 //  - Aucun message technique : refus du serveur tels quels (français, LOI 9), avec
 //    leur sortie (formulaire habituel, profil Manager, raccourcir, recommencer).
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alerte, Bouton, Chargement, Entete, LienBouton } from '@/components/ui';
 import { useProfil } from '@/components/ProfilAppareil';
@@ -32,7 +32,7 @@ import {
   type FicheBrouillon,
   type PropositionBrouillon,
 } from '@/domaine/assistant';
-import type { FicheReglage, PropositionReglage } from '@/domaine/assistantReglages';
+import type { FicheReglage, PropositionReglage, SuggestionAjout } from '@/domaine/assistantReglages';
 import { signaler } from '@/domaine/messages';
 import type { Echec } from '@/domaine/resultat';
 import type { FicheAssistant } from '@/assistant/harnais';
@@ -57,6 +57,8 @@ import { appliquerModification, type ModificationFiche } from './modification';
 import { reduireCapture, type CaptureReduite } from './reduireCapture';
 import { FicheBrouillonVue } from './FicheBrouillonVue';
 import { FicheReglageVue } from './FicheReglageVue';
+import { CarteSuggestionAjout } from './CarteSuggestionAjout';
+import { CLE_SUGGESTIONS_REFUSEES, ajouterRefus, cleRefus, cleTypeSuggestion, lireRefus, preremplirSuggestion } from './suggestionAjout';
 import { FicheQuestionVue } from './FicheQuestionVue';
 import { FicheHorsPorteeVue } from './FicheHorsPorteeVue';
 import { oublierDisponibilite } from './useAssistantDisponible';
@@ -330,6 +332,51 @@ export function EcranAssistant() {
     return null;
   };
 
+  /** Cartes « L'ajouter aux produits » fermées par « Non merci » : « demande:rang », mémoire de session. */
+  const [refusees, setRefusees] = useState<string[]>([]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        setRefusees(lireRefus(window.sessionStorage.getItem(CLE_SUGGESTIONS_REFUSEES)));
+      } catch {
+        /* navigation privée : les cartes réapparaissent, sans mal */
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  const refuserSuggestion = (rang: number) => {
+    if (etat.demandeId === null) return;
+    const demandeId = etat.demandeId;
+    setRefusees((r) => {
+      let brut: string | null = null;
+      try {
+        brut = window.sessionStorage.getItem(CLE_SUGGESTIONS_REFUSEES);
+      } catch {
+        /* la carte se ferme au moins pour la page */
+      }
+      const suite = ajouterRefus(JSON.stringify([...new Set([...r, ...lireRefus(brut)])]), demandeId, rang);
+      try {
+        window.sessionStorage.setItem(CLE_SUGGESTIONS_REFUSEES, JSON.stringify(suite));
+      } catch {
+        /* idem */
+      }
+      return suite;
+    });
+  };
+
+  /** Écrit le préremplissage « nouveau produit » (même chemin que la fiche de réglage) puis ouvre Réglages ; sinon le refus à montrer. */
+  const ouvrirSuggestion = (rang: number, suggestion: SuggestionAjout): Echec | null => {
+    if (etat.demandeId === null) return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    try {
+      window.sessionStorage.setItem(CLE_PREREMPLISSAGE_REGLAGE, JSON.stringify(preremplirSuggestion(suggestion, rang, etat.demandeId, etat.confirmes)));
+    } catch {
+      return signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+    }
+    router.push(`${REGLAGES}?assistant=1`);
+    return null;
+  };
+
   const ecarter = () => {
     oublierPreremplissage();
     if (etat.demandeId !== null) noterAbandon(etat.demandeId);
@@ -436,20 +483,35 @@ export function EcranAssistant() {
             ) : null}
             {etat.fiches.map((f, i) =>
               f.type === 'brouillon' ? (
-                <FicheBrouillonVue
-                  key={`${etat.demandeId}-${i}`}
-                  fiche={f.fiche}
-                  proposition={etat.proposition}
-                  confirmes={etat.confirmes}
-                  occupe={envoi}
-                  onConfirmer={(cle) => setEtat((e) => basculerConfirmation(e, cle))}
-                  onModifier={modifier}
-                  verification={verification}
-                  onProfilManager={ouvrirSelecteur}
-                  onOuvrir={() => ouvrirBrouillon(f.fiche)}
-                  onCorriger={(phrase) => void envoyer(phrase)}
-                  onEcarter={ecarter}
-                />
+                <Fragment key={`${etat.demandeId}-${i}`}>
+                  <FicheBrouillonVue
+                    fiche={f.fiche}
+                    proposition={etat.proposition}
+                    confirmes={etat.confirmes}
+                    occupe={envoi}
+                    onConfirmer={(cle) => setEtat((e) => basculerConfirmation(e, cle))}
+                    onModifier={modifier}
+                    verification={verification}
+                    onProfilManager={ouvrirSelecteur}
+                    onOuvrir={() => ouvrirBrouillon(f.fiche)}
+                    onCorriger={(phrase) => void envoyer(phrase)}
+                    onEcarter={ecarter}
+                  />
+                  {/* Une fiche gardée d'avant l'étape 4 n'a pas de suggestions : aucune carte. */}
+                  {(f.suggestions ?? []).map((s, rang) =>
+                    etat.demandeId !== null && refusees.includes(cleRefus(etat.demandeId, rang)) ? null : (
+                      <CarteSuggestionAjout
+                        key={`suggestion-${etat.demandeId}-${rang}`}
+                        suggestion={s}
+                        typeConfirme={etat.confirmes.includes(cleTypeSuggestion(rang))}
+                        occupe={envoi || verification}
+                        onConfirmerType={() => setEtat((e) => basculerConfirmation(e, cleTypeSuggestion(rang)))}
+                        onAjouter={() => ouvrirSuggestion(rang, s)}
+                        onNonMerci={() => refuserSuggestion(rang)}
+                      />
+                    ),
+                  )}
+                </Fragment>
               ) : f.type === 'question' ? (
                 <FicheQuestionVue
                   key={`${etat.demandeId}-${i}`}

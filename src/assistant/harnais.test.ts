@@ -592,3 +592,62 @@ test('réglage : lectures en panne → un produit proposé aboutit à « je ne s
   assert.ok(q.ok);
   if (q.ok) assert.deepEqual(q.fiches.map((f) => f.type), ['reglage']);
 });
+
+// ---------------------------------------------------------------------------
+// Suggestion « L'ajouter aux produits » (étape 4, tâche 8)
+// ---------------------------------------------------------------------------
+
+function ligneLibre(libelle: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { type: 'libre', libelle, quantite: 2, gateau: null, unite: null, postes: null, prixDicteCentimes: null, gout: null, ecriture: null, note: null, ...extra };
+}
+
+async function suggestionsDe(lignes: unknown[], d: Omit<DependancesHarnais, 'fournisseur'> = { lecture, contexte, reglages, duJour }) {
+  const r = await traiterDemande(entree(), { ...d, fournisseur: fauxFournisseur([{ appels: [proposer(brouillon(lignes))] }]) });
+  assert.ok(r.ok);
+  if (!r.ok) throw new Error('réponse attendue');
+  return seul(r.fiches, 'brouillon').suggestions ?? [];
+}
+
+test('suggestion : une ligne libre « Cougnou chocolat » inconnue au tarif → une suggestion, le brouillon est intact', async () => {
+  const dit = { valeur: false, origine: 'propose' };
+  const r = await traiterDemande(entree(), { fournisseur: fauxFournisseur([{ appels: [proposer(brouillon([ligneLibre('Cougnou chocolat', { gateau: dit })]))] }]), lecture, contexte, reglages, duJour });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const f = seul(r.fiches, 'brouillon');
+  assert.deepEqual(f.suggestions, [{ libelle: 'Cougnou chocolat', prixDicteCentimes: null, gateau: false, nomProche: 'Cougnou' }]);
+  assert.equal(f.fiche.lignes[0].libelle, 'Cougnou chocolat');
+  assert.equal(r.fiches.length, 1, 'aucune autre fiche : le brouillon reste seul');
+});
+
+test('suggestion : un nom déjà au tarif, casse et accents ignorés, ne donne aucune suggestion', async () => {
+  assert.deepEqual(await suggestionsDe([ligneLibre('CROISSANT')]), []);
+  const accent = chercherAuCatalogue(lecture, 'eclair').find((p) => /é/.test(p.libelle));
+  if (accent) assert.deepEqual(await suggestionsDe([ligneLibre(accent.libelle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())]), []);
+});
+
+test('suggestion : un nom pris par un produit ajouté ou retiré (doublon du contexte d\'ajout) ne donne rien', async () => {
+  const pris = { ...reglages, doublon: (_r: string, nom: string) => (nom === 'Cougnou chocolat' ? ('archive' as const) : null) };
+  assert.deepEqual(await suggestionsDe([ligneLibre('Cougnou chocolat')], { lecture, contexte, reglages: pris, duJour }), []);
+});
+
+test('suggestion : lectures de réglage en panne (contexte d\'ajout qui refuse tout) → aucune suggestion, le brouillon sort', async () => {
+  const panne = { ...reglages, doublon: () => 'actif' as const, nomUtilisable: () => false };
+  const r = await traiterDemande(entree(), { fournisseur: fauxFournisseur([{ appels: [proposer(brouillon([ligneLibre('Cougnou chocolat')]))] }]), lecture, contexte, reglages: panne, reglagesEnPanne: true, duJour });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(seul(r.fiches, 'brouillon').suggestions, []);
+});
+
+test('suggestion : le nom proche vient du tarif (« Cougnou ») ; aucun rapprochement approximatif', async () => {
+  assert.ok(lecture.produits.some((p) => p.libelle === 'Cougnou'), 'pré-requis : « Cougnou » est au tarif');
+  assert.equal((await suggestionsDe([ligneLibre('Cougnou chocolat')]))[0].nomProche, 'Cougnou');
+  assert.equal((await suggestionsDe([ligneLibre('Cougnous')]))[0].nomProche, 'Cougnou', 'pluriel simple seulement');
+  assert.equal((await suggestionsDe([ligneLibre('Cougnaou chocolat')]))[0].nomProche, null, 'une faute de frappe n\'est pas rapprochée');
+});
+
+test('suggestion : ligne catalogue → aucune ; au plus 3 ; libellé de plus de 60 caractères → aucune', async () => {
+  assert.deepEqual(await suggestionsDe([ligneCroissant()]), []);
+  const quatre = ['Aaa1', 'Bbb2', 'Ccc3', 'Ddd4'].map((n) => ligneLibre(`${n} zzqx`));
+  assert.equal((await suggestionsDe(quatre)).length, 3);
+  assert.deepEqual(await suggestionsDe([ligneLibre('Z'.repeat(61))]), []);
+});

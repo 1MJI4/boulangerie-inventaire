@@ -15,11 +15,11 @@ import { DELAIS_PAR_DEFAUT, TAILLES_INTERDITES } from '../../domaine/constantes.
 import { succes } from '../../domaine/resultat.ts';
 import type { GateauReglableVue } from '../../domaine/assistantReglages.ts';
 import type { LecturesDependances } from './assistant.ts';
-import type { ResumeDemande } from '../../domaine/assistant.ts';
+import type { PropositionBrouillon, ResumeDemande } from '../../domaine/assistant.ts';
 import { controlerPropositionReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 import { reglagesEssai } from '../../assistant/essais/contexte.ts';
 import { REGLEMENT_COMMANDE } from '../../domaine/constantes.ts';
-import type { ReponseAssistant } from '../../assistant/harnais.ts';
+import { ficheBrouillonAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
 import type { ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { definirDestination, type LigneJournal } from '../journal.ts';
 import { PLAFOND_DEMANDES_PAR_JOUR } from '../../domaine/assistant.ts';
@@ -757,4 +757,47 @@ test('assemblage : les trois lectures de réglage en panne → même chose, brou
 test('assemblage : le catalogue de base en panne (rayons ou correspondances) → toujours ContexteIndisponible', async () => {
   await assert.rejects(assemblerDependances(lectures({ rayons: PANNE as never })), { name: 'ContexteIndisponible' });
   await assert.rejects(assemblerDependances(lectures({ correspondances: async () => PANNE as never })), { name: 'ContexteIndisponible' });
+});
+
+// ---------------------------------------------------------------------------
+// Suggestion d'ajout (tâche 8) : même modèle que les autres lectures de réglage
+// ---------------------------------------------------------------------------
+
+const PROPOSITION_LIBRE: PropositionBrouillon = {
+  client: null,
+  telephone: null,
+  dateRetrait: null,
+  dateDite: null,
+  heureRetrait: null,
+  remarques: null,
+  lignes: [
+    {
+      type: 'libre',
+      libelle: 'Cougnou chocolat',
+      quantite: 2,
+      gateau: null,
+      unite: null,
+      postes: null,
+      prixDicteCentimes: null,
+      gout: null,
+      ecriture: null,
+      note: null,
+    },
+  ],
+};
+
+test('suggestion : lectures normales → une carte ; une lecture de réglage en panne → aucune carte, la fiche du brouillon est la même', async () => {
+  const normal = await assemblerDependances(lectures());
+  const avec = ficheBrouillonAssistant(PROPOSITION_LIBRE, normal);
+  assert.deepEqual(avec.suggestions.map((x) => x.libelle), ['Cougnou chocolat']);
+  const restaurer = definirDestination(() => {});
+  try {
+    for (const panne of [{ ajout: PANNE }, { ajoutesLus: PANNE }, { gateaux: PANNE }] as Partial<LecturesDependances>[]) {
+      const enPanne = ficheBrouillonAssistant(PROPOSITION_LIBRE, await assemblerDependances(lectures(panne)));
+      assert.deepEqual(enPanne.suggestions, [], 'une lecture de réglage en panne : aucune carte');
+      assert.deepEqual(enPanne.fiche, avec.fiche, 'le brouillon ne s’en aperçoit pas');
+    }
+  } finally {
+    restaurer();
+  }
 });

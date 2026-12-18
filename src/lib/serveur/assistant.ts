@@ -27,7 +27,6 @@ import {
   CONSERVATION_DEMANDES_MOIS,
   PLAFOND_DEMANDES_PAR_JOUR,
   TOURS_MAX_ASSISTANT,
-  controlerProposition,
   resumerBrouillon,
   type PropositionBrouillon,
   type ChampCorrigeable,
@@ -52,7 +51,7 @@ import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoi
 import { lireGateauxReglables, lireTaillesInterdites } from '../../catalogue/taillesBase.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
-import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
+import { ficheBrouillonAssistant, traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
 import type { ContexteProposition } from '../../domaine/assistant.ts';
 import { verifierClesPrecedente, verifierClesReglage, type CorpsControle, type CorpsControleReglage, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
 import { lireConfigurationAssistant, type ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
@@ -348,7 +347,7 @@ export async function controlerDemande(
   return {
     type: 'reponse',
     demandeId: d.corps.demandePrecedente,
-    fiches: [{ type: 'brouillon', fiche: controlerProposition(d.corps.proposition, deps.contexte) }],
+    fiches: [ficheBrouillonAssistant(d.corps.proposition, deps)],
     proposition: d.corps.proposition,
     reglage: null,
   };

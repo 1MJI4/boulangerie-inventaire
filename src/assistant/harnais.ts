@@ -31,11 +31,18 @@ import {
   type PropositionBrouillon,
   type SujetQuestion,
 } from '../domaine/assistant.ts';
-import { controlerPropositionReglage, type ContexteReglage, type FicheReglage, type PropositionReglage } from '../domaine/assistantReglages.ts';
+import {
+  controlerPropositionReglage,
+  suggestionsAjout,
+  type ContexteReglage,
+  type FicheReglage,
+  type PropositionReglage,
+  type SuggestionAjout,
+} from '../domaine/assistantReglages.ts';
 import { libelleProduit } from '../domaine/commande.ts';
 import { signaler, typographier } from '../domaine/messages.ts';
 import type { Echec, Information } from '../domaine/resultat.ts';
-import { chercherAuCatalogue, produitDeLaLecture, type LectureCatalogue } from './catalogue.ts';
+import { chercherAuCatalogue, nomDuCatalogue, nomProcheAuCatalogue, produitDeLaLecture, type LectureCatalogue } from './catalogue.ts';
 import {
   BALISE_CONSIGNE,
   BALISE_CONTEXTE,
@@ -65,7 +72,12 @@ export type ChoixQuestion = {
 };
 
 export type FicheAssistant =
-  | { type: 'brouillon'; fiche: FicheBrouillon }
+  /**
+   * `suggestions` (étape 4, §5.3) : « L'ajouter aux produits » pour les lignes libres inconnues du tarif ; calculées
+   * par nous, jamais par l'IA. Toujours écrit par ce harnais ; absent seulement d'une fiche gardée en mémoire de
+   * session avant l'étape 4 (l'écran lit « aucune »).
+   */
+  | { type: 'brouillon'; fiche: FicheBrouillon; suggestions?: SuggestionAjout[] }
   | { type: 'reglage'; fiche: FicheReglage }
   | { type: 'question'; sujet: SujetQuestion; question: string; choix: ChoixQuestion[] }
   | { type: 'hors_portee'; motif: MotifHorsPortee; information: Information; chemin: { libelle: string; href: string } | null };
@@ -201,6 +213,23 @@ function ficheQuestion(q: QuestionProposee, deps: DependancesHarnais): Extract<F
   };
 }
 
+/**
+ * Fiche d'un brouillon avec ses suggestions d'ajout au catalogue. Un nom n'est « utilisable » que s'il n'est ni au
+ * tarif ni pris dans un rayon d'ajout (retirés compris) : la comparaison est celle du doublon de l'ajout de produit
+ * (`reglages.doublon`, `reglages.nomUtilisable`) et du catalogue lu. Une lecture de réglage en panne : aucune
+ * suggestion (comme `assemblerDependances` remplace la lecture par sa valeur qui refuse), le brouillon sort.
+ */
+export function ficheBrouillonAssistant(proposition: PropositionBrouillon, deps: Pick<DependancesHarnais, 'contexte' | 'lecture' | 'reglages' | 'reglagesEnPanne'>): Extract<FicheAssistant, { type: 'brouillon' }> & { suggestions: SuggestionAjout[] } {
+  const fiche = controlerProposition(proposition, deps.contexte);
+  const r = deps.reglages;
+  const rayons = [...r.rayons, r.rayonGateauxComptoir, r.rayonGateauxSurCommande];
+  const utilisable = (nom: string): boolean =>
+    r.nomUtilisable(nom) && !nomDuCatalogue(deps.lecture, nom) && rayons.every((rayon) => r.doublon(rayon, nom, null) === null);
+  // Une lecture de réglage en panne : aucune carte (les données qui jugent « inconnu » sont douteuses), le brouillon sort.
+  const suggestions = deps.reglagesEnPanne === true ? [] : suggestionsAjout(fiche, utilisable, (nom) => nomProcheAuCatalogue(deps.lecture, nom));
+  return { type: 'brouillon', fiche, suggestions };
+}
+
 /** Genre enregistré d'un réglage : produit (ajout et action sur un produit), prix, taille. */
 function genreDuReglage(r: PropositionReglage): GenreDemande {
   return r.genre === 'prix' ? 'prix' : r.genre === 'taille' ? 'taille' : 'produit';
@@ -304,7 +333,7 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
     // S'il y a une question, la fiche Brouillon n'est pas montrée (la proposition est gardée pour le tour suivant).
     if (question !== null) fiches.push(ficheQuestion(question, deps));
     else {
-      if (brouillon !== null) fiches.push({ type: 'brouillon', fiche: controlerProposition(brouillon, deps.contexte) });
+      if (brouillon !== null) fiches.push(ficheBrouillonAssistant(brouillon, deps));
       if (reglage !== null) fiches.push({ type: 'reglage', fiche: controlerPropositionReglage(reglage, deps.reglages) });
     }
     fiches.push(...motifs.map(ficheHorsPortee));
