@@ -89,6 +89,12 @@ export type DependancesHarnais = {
   contexte: ContexteProposition;
   /** Étape 4 : tarif, rayons, tailles et état des tailles que lit le contrôle d'un réglage. */
   reglages: ContexteReglage;
+  /**
+   * Une lecture des réglages (produits ajoutés, tailles, rayons permis) a échoué et a été remplacée par sa
+   * valeur sûre : un nouveau produit ou une action sur un produit ne sont plus montrés en fiche, la demande
+   * aboutit à « je ne sais pas faire » avec le chemin vers Réglages. Absent = tout va bien.
+   */
+  reglagesEnPanne?: boolean;
   duJour: ContexteDuJour;
   /** Horloge en millisecondes (par défaut `Date.now`) : injectée pour que les tests pilotent le délai total. */
   maintenant?: () => number;
@@ -96,6 +102,9 @@ export type DependancesHarnais = {
 
 /** Message rendu à l'IA quand elle répond sans aucun outil. */
 const RELANCE_SANS_OUTIL = 'Réponds avec un des outils de proposition.';
+/** Rendu à l'IA quand un tour contient plusieurs réglages. */
+const RAISON_PLUSIEURS_REGLAGES =
+  'Un seul réglage par réponse : refaites votre réponse avec UN seul réglage (le premier demandé) ; les autres sont à demander ensuite.';
 /** Résultat d'un appel de proposition valide. */
 const RECU = 'reçu';
 
@@ -248,6 +257,7 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
     let question: QuestionProposee | null = null;
     const motifs: MotifHorsPortee[] = [];
     const resultats: Extract<MessageIA, { role: 'outils' }>['resultats'] = [];
+    let plusieursReglages = false;
 
     for (const appel of reponse.appels) {
       const lu = lireAppel(appel, deps.lecture);
@@ -263,10 +273,30 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
       if (s.outil === 'brouillon') brouillon = s.proposition;
       else if (s.outil === 'question') question = s.question;
       else if (s.outil === 'hors_portee' && !motifs.includes(s.motif)) motifs.push(s.motif);
-      else if (s.outil === 'reglage') reglage = s.proposition;
+      else if (s.outil === 'reglage') {
+        if (reglage !== null) plusieursReglages = true;
+        reglage = s.proposition;
+      }
       resultats.push({ appelId: appel.id, contenu: RECU });
     }
+    if (plusieursReglages) {
+      // Un seul réglage par réponse : rien n'est perdu en silence, l'IA refait le tour avec un seul réglage.
+      for (const r of resultats) {
+        if (r.contenu === RECU) {
+          r.contenu = RAISON_PLUSIEURS_REGLAGES;
+          r.erreur = true;
+        }
+      }
+      messages.push({ role: 'outils', resultats });
+      continue;
+    }
     messages.push({ role: 'outils', resultats });
+
+    // Lecture des réglages en panne : jamais une fiche sur des données manquantes, le chemin manuel à la place.
+    if (reglage !== null && deps.reglagesEnPanne === true && reglage.genre !== 'prix') {
+      reglage = null;
+      if (!motifs.includes('produit_ou_prix')) motifs.push('produit_ou_prix');
+    }
 
     if (brouillon === null && reglage === null && question === null && motifs.length === 0) continue;
 

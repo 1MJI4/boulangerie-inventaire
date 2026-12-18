@@ -25,6 +25,7 @@ import {
 import { lirePropositionReglage, type PropositionReglage } from '../../../domaine/assistantReglages.ts';
 import { signaler } from '../../../domaine/messages.ts';
 import { succes, type Echec, type Resultat } from '../../../domaine/resultat.ts';
+import { lireAppel, OUTIL_ACTION_PRODUIT, OUTIL_PRIX, OUTIL_PRODUIT, OUTIL_TAILLE } from '../../../assistant/outils.ts';
 import { produitDeLaLecture, type LectureCatalogue } from '../../../assistant/catalogue.ts';
 import type { TypeImage } from '../../../assistant/fournisseur.ts';
 import type { EntreeDemande } from '../../../assistant/harnais.ts';
@@ -215,14 +216,22 @@ export function verifierClesPrecedente(
 }
 
 /**
- * Clés d'un réglage relues contre le catalogue du jour (même refus qu'un brouillon) :
- * prix, action sur un produit et taille doivent viser un produit de la lecture. Un nouveau
- * produit n'a pas de clé.
+ * Un réglage relu contre le catalogue du jour par LA MÊME fonction que l'outil de l'IA (`lireAppel`) :
+ * clés connues, produit en vente (sauf « remettre » d'un produit ajouté retiré), taille réglable,
+ * produit ajouté pour renommer ou retirer. Aucune seconde copie de la règle ; refus = ERR_SAISIE_INVALIDE.
  */
+const OUTIL_DU_GENRE = {
+  produit: OUTIL_PRODUIT,
+  prix: OUTIL_PRIX,
+  action_produit: OUTIL_ACTION_PRODUIT,
+  taille: OUTIL_TAILLE,
+} as const;
+
 export function verifierClesReglage(reglage: PropositionReglage | null, lecture: LectureCatalogue, champ: string): Echec | null {
-  if (reglage === null || reglage.genre === 'produit') return null;
-  const cle = reglage.genre === 'taille' ? reglage.cle : reglage.produitId;
-  return produitDeLaLecture(lecture, cle) === null ? invalide(champ) : null;
+  if (reglage === null) return null;
+  const { genre, ...entree } = reglage;
+  const lu = lireAppel({ id: 'controle', nom: OUTIL_DU_GENRE[genre], entree }, lecture);
+  return lu.ok ? null : invalide(champ);
 }
 
 /** Corps du PATCH : { id, issue, champsCorriges? } ; champs inconnus filtrés. ERR_SAISIE_INVALIDE sinon. */

@@ -8,6 +8,13 @@ import assert from 'node:assert/strict';
 
 import type { FicheBrouillon, LigneFiche } from '../../domaine/assistant.ts';
 import { signaler } from '../../domaine/messages.ts';
+import { chargerCatalogueDepuisDossier } from '../../catalogue/chargerFichiers.ts';
+import { creerApiCatalogue } from '../../catalogue/catalogue.ts';
+import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
+import { DELAIS_PAR_DEFAUT, TAILLES_INTERDITES } from '../../domaine/constantes.ts';
+import { succes } from '../../domaine/resultat.ts';
+import type { GateauReglableVue } from '../../domaine/assistantReglages.ts';
+import type { LecturesDependances } from './assistant.ts';
 import type { ResumeDemande } from '../../domaine/assistant.ts';
 import { controlerPropositionReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 import { reglagesEssai } from '../../assistant/essais/contexte.ts';
@@ -19,6 +26,7 @@ import { PLAFOND_DEMANDES_PAR_JOUR } from '../../domaine/assistant.ts';
 import type { FournisseurIA } from '../../assistant/fournisseur.ts';
 import type { CorpsDemande } from '../../app/api/assistant/corps.ts';
 import {
+  assemblerDependances,
   assistantDisponible,
   completerDemande,
   contexteDuJour,
@@ -675,4 +683,78 @@ test('un renommage : le nouveau nom dicté n’est jamais enregistré ; refus ga
   assert.ok(!JSON.stringify(ligne).includes('Sarah'));
   assert.deepEqual(ligne.resume.blocages, ['ERR_PRODUIT_INCONNU'], 'produit absent des produits ajoutés : refus gardé par son code');
   assert.equal(ligne.resume.lignes[0].unite, 'renommer');
+});
+
+// ---------------------------------------------------------------------------
+// Assemblage des dépendances : une panne des lectures de réglage ne coupe pas les brouillons
+// ---------------------------------------------------------------------------
+
+const DATE_ASSEMBLAGE = '2026-12-18';
+const charge = chargerCatalogueDepuisDossier();
+const apiAssemblage = creerApiCatalogue(charge.catalogue);
+const PANNE = signaler('ERR_ASSISTANT_INDISPONIBLE', {});
+
+function lectures(sur: Partial<LecturesDependances> = {}): LecturesDependances {
+  const base = reglagesEssai(DATE_ASSEMBLAGE);
+  return {
+    aujourdhui: DATE_ASSEMBLAGE,
+    heure: '10:00',
+    route: 'r',
+    contexte: { joursFermes: [], delais: DELAIS_PAR_DEFAUT, reglement: REGLEMENT_COMMANDE } as never,
+    rayons: succes(apiAssemblage.listerParCategorie(DATE_ASSEMBLAGE)) as never,
+    ajout: succes(base),
+    ajoutesLus: succes([]),
+    gateaux: succes(base.gateaux as GateauReglableVue[]),
+    recettes: [],
+    taillesInterdites: [...TAILLES_INTERDITES],
+    correspondances: async () => succes(CORRESPONDANCES_COMPTOIR) as never,
+    ...sur,
+  };
+}
+
+test('assemblage : tout va bien → réglages ouverts, pas de drapeau de panne', async () => {
+  const d = await assemblerDependances(lectures());
+  assert.equal(d.reglagesEnPanne, undefined);
+  assert.ok(d.reglages.gateaux.length > 0);
+  assert.ok(d.reglages.rayons.length > 0);
+});
+
+test('assemblage : une lecture de réglage en panne → brouillons intacts, réglages refusés, panne journalisée', async () => {
+  const normal = await assemblerDependances(lectures());
+  const lignes: LigneJournal[] = [];
+  const restaurer = definirDestination((l) => lignes.push(l));
+  try {
+    for (const panne of [{ ajout: PANNE }, { ajoutesLus: PANNE }, { gateaux: PANNE }] as Partial<LecturesDependances>[]) {
+      const d = await assemblerDependances(lectures(panne));
+      assert.equal(d.reglagesEnPanne, true);
+      assert.deepEqual(d.lecture.produits.map((p) => p.cle), normal.lecture.produits.map((p) => p.cle), 'même catalogue pour les brouillons');
+      assert.deepEqual(d.contexte.correspondancesComptoir, normal.contexte.correspondancesComptoir);
+    }
+    const sans = await assemblerDependances(lectures({ gateaux: PANNE }));
+    assert.deepEqual(sans.reglages.gateaux, []);
+    assert.ok(sans.lecture.produits.every((p) => p.taillesReglables.length === 0), 'l’outil refusera les tailles');
+    const sansAjout = await assemblerDependances(lectures({ ajout: PANNE }));
+    assert.deepEqual(sansAjout.reglages.rayons, []);
+    assert.equal(sansAjout.reglages.doublon('x', 'y', null), 'actif', 'rien ne s’accepte');
+    const sansAjoutes = await assemblerDependances(lectures({ ajoutesLus: PANNE }));
+    assert.equal(sansAjoutes.reglages.ajoutes.size, 0);
+  } finally {
+    restaurer();
+  }
+  assert.equal(lignes.length, 6, "une ligne par lecture en panne");
+  assert.ok(lignes.every((l) => l.code === 'ERR_ASSISTANT_INDISPONIBLE' && l.niveau === 'avertissement'));
+});
+
+test('assemblage : les trois lectures de réglage en panne → même chose, brouillons intacts', async () => {
+  const normal = await assemblerDependances(lectures());
+  const d = await assemblerDependances(lectures({ ajout: PANNE, ajoutesLus: PANNE, gateaux: PANNE }));
+  assert.equal(d.reglagesEnPanne, true);
+  assert.deepEqual(d.lecture.produits.length, normal.lecture.produits.length);
+  assert.deepEqual(d.reglages.gateaux, []);
+  assert.equal(d.reglages.ajoutes.size, 0);
+});
+
+test('assemblage : le catalogue de base en panne (rayons ou correspondances) → toujours ContexteIndisponible', async () => {
+  await assert.rejects(assemblerDependances(lectures({ rayons: PANNE as never })), { name: 'ContexteIndisponible' });
+  await assert.rejects(assemblerDependances(lectures({ correspondances: async () => PANNE as never })), { name: 'ContexteIndisponible' });
 });

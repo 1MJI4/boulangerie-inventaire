@@ -557,3 +557,38 @@ test('réglage : 6 tours au plus, même avec des réglages invalides à chaque t
   assert.equal(r.tours, TOURS_MAX_ASSISTANT);
   assert.equal(d.fournisseur.demandes.length, TOURS_MAX_ASSISTANT);
 });
+
+test('réglage : deux réglages dans un tour → erreur rendue à l’IA pour chacun, le tour est refait, rien n’est perdu en silence', async () => {
+  const d = deps([
+    { appels: [proposerTaille(FRAISIER_4P, false), proposerPrix(CROISSANT.cle, 150)] },
+    { appels: [proposerPrix(CROISSANT.cle, 150)] },
+  ]);
+  const r = await traiterDemande(entree(), d);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.tours, 2);
+  const res = resultatsOutils(dernier(d.fournisseur.demandes[1]));
+  assert.equal(res.length, 2);
+  assert.ok(res.every((x) => x.erreur === true && /Un seul réglage par réponse/.test(x.contenu)));
+  assert.equal(r.genre, 'prix');
+  assert.deepEqual(r.fiches.map((f) => f.type), ['reglage']);
+});
+
+test('réglage : lectures en panne → un produit proposé aboutit à « je ne sais pas faire » avec le chemin vers Réglages ; un prix passe', async () => {
+  const nouveau = {
+    nom: 'Cookie', type: { valeur: 'simple', origine: 'dit' }, rayon: { valeur: 'Boulangerie', origine: 'dit' },
+    prixDicteCentimes: null, tailles: [], prixParPersonneDicteCentimes: null, minimum: null,
+  };
+  const enPanne = (script: readonly TourScripte[]) => ({ ...deps(script), reglagesEnPanne: true });
+  const p = await traiterDemande(entree(), enPanne([{ appels: [{ nom: OUTIL_PRODUIT, entree: nouveau }] }]));
+  assert.ok(p.ok);
+  if (p.ok) {
+    assert.equal(p.tours, 1);
+    assert.equal(p.reglage, null);
+    assert.deepEqual(p.fiches.map((f) => f.type), ['hors_portee']);
+    assert.equal(seul(p.fiches, 'hors_portee').chemin?.href, '/commandes/reglages');
+  }
+  const q = await traiterDemande(entree(), enPanne([{ appels: [proposerPrix(CROISSANT.cle, 150)] }]));
+  assert.ok(q.ok);
+  if (q.ok) assert.deepEqual(q.fiches.map((f) => f.type), ['reglage']);
+});

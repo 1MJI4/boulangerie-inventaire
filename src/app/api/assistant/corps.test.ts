@@ -287,13 +287,41 @@ test('lireCorpsControleReglage : réglage valide + demandePrecedente → accept�
   assert.equal(lireCorpsControle({ ...brut }).ok, false);
 });
 
-test('verifierClesReglage : prix, action et taille doivent viser un produit de la lecture ; un nouveau produit n’a pas de clé', () => {
-  const lecture = { date: '2026-12-12', produits: [{ cle: TAILLE.cle } as never] };
+test('verifierClesReglage : mêmes règles que l’outil (retirés, ajoutés, tailles réglables)', () => {
+  const produit = (cle: string, ajoute: boolean, retire: boolean, reglable: boolean) =>
+    ({ cle, ajoute, retire, taillesReglables: reglable ? [{ cle, parts: 4, fermee: true }] : [] }) as never;
+  const lecture = {
+    date: '2026-12-12',
+    produits: [produit('vendu', true, false, true), produit('retire', true, true, false), produit('importe', false, false, false)],
+  };
+  const action = (produitId: string, a: 'remettre' | 'retirer' | 'renommer') =>
+    ({ genre: 'action_produit', produitId, action: a, nouveauNom: a === 'renommer' ? 'Nom' : null, parts: null }) as const;
+  const prix = (produitId: string) => ({ genre: 'prix', produitId, prixDicteCentimes: 100 }) as const;
+  const taille = (cle: string) => ({ genre: 'taille', cle, fermer: true }) as const;
+  const ok = [
+    action('retire', 'remettre'), // seul « remettre » lit un produit ajouté retiré
+    action('vendu', 'retirer'),
+    action('vendu', 'renommer'),
+    prix('vendu'),
+    prix('importe'),
+    taille('vendu'),
+    { genre: 'produit', nom: 'Cookie', type: null, rayon: null, prixDicteCentimes: null, tailles: [], prixParPersonneDicteCentimes: null, minimum: null },
+  ] as const;
+  const refus = [
+    action('vendu', 'remettre'), // déjà en vente
+    action('retire', 'retirer'),
+    action('retire', 'renommer'),
+    action('importe', 'retirer'), // produit importé
+    prix('retire'),
+    taille('retire'),
+    taille('importe'), // ne se règle pas
+    prix('inconnu'),
+  ] as const;
+  for (const r of ok) assert.equal(verifierClesReglage(r as never, lecture, 'reglage'), null, JSON.stringify(r));
+  for (const r of refus) {
+    const e = verifierClesReglage(r as never, lecture, 'precedenteReglage');
+    assert.equal(e?.code, 'ERR_SAISIE_INVALIDE', JSON.stringify(r));
+    assert.equal(e?.champ, 'precedenteReglage');
+  }
   assert.equal(verifierClesReglage(null, lecture, 'reglage'), null);
-  assert.equal(verifierClesReglage({ genre: 'taille', cle: TAILLE.cle, fermer: true }, lecture, 'reglage'), null);
-  const inconnu = verifierClesReglage({ genre: 'prix', produitId: 'invente', prixDicteCentimes: 100 }, lecture, 'reglage');
-  assert.equal(inconnu?.code, 'ERR_SAISIE_INVALIDE');
-  assert.equal(inconnu?.champ, 'reglage');
-  const action = verifierClesReglage({ genre: 'action_produit', produitId: 'invente', action: 'retirer', nouveauNom: null, parts: null }, lecture, 'precedenteReglage');
-  assert.equal(action?.champ, 'precedenteReglage');
 });

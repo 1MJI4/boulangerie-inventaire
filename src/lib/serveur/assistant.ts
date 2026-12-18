@@ -35,12 +35,13 @@ import {
   type IssueDemande,
   type ResumeDemande,
 } from '../../domaine/assistant.ts';
-import { controlerPropositionReglage, resumerReglage, type ContexteReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
+import { controlerPropositionReglage, resumerReglage, type ContexteReglage, type GateauReglableVue, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 import { estDateISO, formaterDate, type JourFerme } from '../../domaine/calendrier.ts';
 import { JOURS_ISO_CLES, REGLES_FORME, type ReglementCommande } from '../../domaine/constantes.ts';
 import { signaler } from '../../domaine/messages.ts';
 import { nomJour, nomJourIso } from '../../domaine/reglement.ts';
-import { succes, type Echec } from '../../domaine/resultat.ts';
+import { succes, type Echec, type Resultat } from '../../domaine/resultat.ts';
+import type { ContexteAjout } from '../../domaine/ajoutProduit.ts';
 import type { ResoudreProduit } from '../../domaine/commande.ts';
 import type { PrixRegle, ProduitRegle } from '../../domaine/types.ts';
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
@@ -52,6 +53,7 @@ import { lireGateauxReglables, lireTaillesInterdites } from '../../catalogue/tai
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
 import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
+import type { ContexteProposition } from '../../domaine/assistant.ts';
 import { verifierClesPrecedente, verifierClesReglage, type CorpsControle, type CorpsControleReglage, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
 import { lireConfigurationAssistant, type ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { FUSEAU, dateDuJour } from '../dateProduction.ts';
@@ -548,40 +550,67 @@ class ContexteIndisponible extends Error {
  * comme pour une commande (`correspondancesServeur`) ; une table invalide
  * arrête l'assistant plutôt que de montrer un prix douteux.
  */
-export async function dependancesServeur(maintenant: Date, route: string): Promise<Omit<DependancesHarnais, 'fournisseur'>> {
-  const [{ chargerContexte, correspondancesServeur, priseBruxelles }, { contexteAjout, listerParCategorieServeur, listerProduitsAjoutes }] = await Promise.all([
-    import('@/app/api/commandes/contexteServeur'),
-    import('@/catalogue/serveur'),
-  ]);
-  const { datePrise: aujourdhui, heurePrise: heure } = priseBruxelles(maintenant);
-  // Étape 4 : rayons permis, tailles standard et doublons (comme l'écran Produits), produits ajoutés, tailles réglables.
-  const [contexte, rayons, ajout, ajoutesLus, gateaux] = await Promise.all([
-    chargerContexte(route),
-    listerParCategorieServeur(aujourdhui),
-    contexteAjout(),
-    listerProduitsAjoutes(),
-    lireGateauxReglables(aujourdhui),
-  ]);
-  if (!rayons.ok) throw new ContexteIndisponible(rayons.code);
-  if (!ajout.ok) throw new ContexteIndisponible(ajout.code);
-  if (!ajoutesLus.ok) throw new ContexteIndisponible(ajoutesLus.code);
-  if (!gateaux.ok) throw new ContexteIndisponible(gateaux.code);
-  // Clés du catalogue des produits ajoutés par le manager (R77) : celle du produit et celle de chaque prix.
-  const ajoutes = new Set(ajoutesLus.donnees.flatMap((p) => [p.cle, ...p.prix.map((x) => x.cleCatalogue)]));
-  // Recettes d'entremet du manager (mêmes lignes que GET /api/gateaux) : des mots, aucun prix.
-  const { prisma } = await import('@/lib/prisma');
-  const recettes = await prisma.optionGateau.findMany({
-    where: { actif: true, genre: 'entremet' },
-    orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
-    select: { nom: true },
-  });
-  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, recettes.map((r) => r.nom), clesHorsCommande(CORRESPONDANCES_COMPTOIR), ajoutes, gateaux.donnees);
-  const correspondances = await correspondancesServeur(
-    lecture.produits.filter((p) => !p.retire).map((p) => p.cle),
-    aujourdhui,
-    contexte.reglement.taillesGateau,
+type ContexteCommandes = Awaited<ReturnType<typeof import('@/app/api/commandes/contexteServeur').chargerContexte>>;
+
+/** Ce que `dependancesServeur` a lu : l'assemblage (`assemblerDependances`) n'accède à rien d'autre. */
+export type LecturesDependances = {
+  aujourdhui: string;
+  heure: string;
+  route: string;
+  contexte: ContexteCommandes;
+  /** Catalogue de base : sa panne arrête l'assistant. */
+  rayons: Resultat<RayonsLus & Parameters<typeof lectureDepuisRayons>[1]>;
+  /** Lectures des réglages (étape 4) : leur panne ne touche pas les brouillons. */
+  ajout: Resultat<ContexteAjout>;
+  ajoutesLus: Resultat<readonly { cle: string; prix: readonly { cleCatalogue: string }[] }[]>;
+  gateaux: Resultat<GateauReglableVue[]>;
+  recettes: string[];
+  taillesInterdites: Awaited<ReturnType<typeof lireTaillesInterdites>>;
+  /** Correspondances R60 contrôlées sur les clés données (catalogue de base). */
+  correspondances: (cles: string[]) => Promise<Resultat<ContexteProposition['correspondancesComptoir']>>;
+};
+
+/** Contexte d'ajout de repli : aucun rayon permis, aucune taille standard, tout nom pris : tout est refusé. */
+const AJOUT_SUR_REFUS: ContexteAjout = {
+  rayons: [],
+  taillesStandard: [],
+  rayonGateauxComptoir: '',
+  rayonGateauxSurCommande: '',
+  doublon: () => 'actif',
+  nomUtilisable: () => false,
+};
+
+/** Une lecture de réglage en panne : notée au journal (code seulement, aucune donnée client), valeur sûre rendue. */
+function lectureReglageOuRepli<T>(lecture: Resultat<T>, quoi: string, route: string, repli: T): { valeur: T; enPanne: boolean } {
+  if (lecture.ok) return { valeur: lecture.donnees, enPanne: false };
+  journaliser({
+    niveau: 'avertissement',
+    code: 'ERR_ASSISTANT_INDISPONIBLE',
     route,
-  );
+    piste: 'Lecture des réglages en panne : valeur sûre (tout est refusé), les brouillons continuent.',
+    detail: { lecture: quoi, codeErreur: lecture.code },
+  });
+  return { valeur: repli, enPanne: true };
+}
+
+/**
+ * Assemble les dépendances du harnais à partir des lectures. Le catalogue de base
+ * (rayons, correspondances) est BLOQUANT : une panne lève `ContexteIndisponible`. Une lecture
+ * de réglage en panne est remplacée par sa valeur qui REFUSE (jamais une qui accepterait à tort) :
+ * `ajoutes` vide et `gateaux` [] (l'outil refuse tailles et actions), contexte d'ajout fermé
+ * (aucun rayon). Les brouillons et leur contrôle ne s'en aperçoivent pas.
+ */
+export async function assemblerDependances(l: LecturesDependances): Promise<Omit<DependancesHarnais, 'fournisseur'>> {
+  const { aujourdhui, heure, route, contexte, rayons } = l;
+  if (!rayons.ok) throw new ContexteIndisponible(rayons.code);
+  const ajout = lectureReglageOuRepli(l.ajout, 'contexte_ajout', route, AJOUT_SUR_REFUS);
+  const lus = lectureReglageOuRepli(l.ajoutesLus, 'produits_ajoutes', route, []);
+  const gateaux = lectureReglageOuRepli(l.gateaux, 'tailles_reglables', route, [] as GateauReglableVue[]);
+  const reglagesEnPanne = ajout.enPanne || lus.enPanne || gateaux.enPanne;
+  // Clés du catalogue des produits ajoutés par le manager (R77) : celle du produit et celle de chaque prix.
+  const ajoutes = new Set(lus.valeur.flatMap((p) => [p.cle, ...p.prix.map((x) => x.cleCatalogue)]));
+  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, l.recettes, clesHorsCommande(CORRESPONDANCES_COMPTOIR), ajoutes, gateaux.valeur);
+  const correspondances = await l.correspondances(lecture.produits.filter((p) => !p.retire).map((p) => p.cle));
   if (!correspondances.ok) throw new ContexteIndisponible(correspondances.code);
   const resoudre = resoudreDepuisRayons(rayons.donnees, aujourdhui);
   const retiresAjoutes = new Map<string, { produit: ProduitRegle; prix: PrixRegle }>();
@@ -591,8 +620,8 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
     }
   }
   const reglages: ContexteReglage = {
-    ...ajout.donnees,
-    gateaux: gateaux.donnees,
+    ...ajout.valeur,
+    gateaux: gateaux.valeur,
     ficheDe: (id) => {
       const r = resoudre(id, aujourdhui);
       if (r.ok) return r.donnees;
@@ -604,6 +633,7 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
   return {
     lecture,
     reglages,
+    ...(reglagesEnPanne ? { reglagesEnPanne: true } : {}),
     contexte: {
       resoudre,
       joursFermes: contexte.joursFermes,
@@ -612,11 +642,56 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
       correspondancesComptoir: correspondances.donnees,
       goutsSurCommande: GOUTS_SUR_COMMANDE,
       formes: REGLES_FORME,
-      taillesInterdites: await lireTaillesInterdites(),
+      taillesInterdites: l.taillesInterdites,
       aujourdhui,
       heure,
       libellesSelonGout: LIBELLES_SELON_GOUT,
     },
     duJour: contexteDuJour(aujourdhui, heure, contexte.joursFermes, contexte.reglement),
   };
+}
+
+/**
+ * Catalogue, règles et contexte du jour pour le harnais, lus en base à
+ * `maintenant` (jour de Bruxelles). Les correspondances R60 sont contrôlées
+ * comme pour une commande (`correspondancesServeur`) ; une table invalide
+ * arrête l'assistant plutôt que de montrer un prix douteux. Les lectures des
+ * réglages sont tolérantes (voir `assemblerDependances`).
+ */
+export async function dependancesServeur(maintenant: Date, route: string): Promise<Omit<DependancesHarnais, 'fournisseur'>> {
+  const [{ chargerContexte, correspondancesServeur, priseBruxelles }, { contexteAjout, listerParCategorieServeur, listerProduitsAjoutes }] = await Promise.all([
+    import('@/app/api/commandes/contexteServeur'),
+    import('@/catalogue/serveur'),
+  ]);
+  const { datePrise: aujourdhui, heurePrise: heure } = priseBruxelles(maintenant);
+  // Une lecture qui LÈVE (et non « rend un échec ») est une panne aussi : chaque lecture de réglage est protégée.
+  const tolerante = <T,>(lire: () => Promise<Resultat<T>>): Promise<Resultat<T>> =>
+    lire().catch((): Resultat<T> => signaler('ERR_ASSISTANT_INDISPONIBLE', {}));
+  const [contexte, rayons, ajout, ajoutesLus, gateaux] = await Promise.all([
+    chargerContexte(route),
+    listerParCategorieServeur(aujourdhui),
+    tolerante(contexteAjout),
+    tolerante(listerProduitsAjoutes),
+    tolerante(() => lireGateauxReglables(aujourdhui)),
+  ]);
+  // Recettes d'entremet du manager (mêmes lignes que GET /api/gateaux) : des mots, aucun prix.
+  const { prisma } = await import('@/lib/prisma');
+  const recettes = await prisma.optionGateau.findMany({
+    where: { actif: true, genre: 'entremet' },
+    orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+    select: { nom: true },
+  });
+  return assemblerDependances({
+    aujourdhui,
+    heure,
+    route,
+    contexte,
+    rayons,
+    ajout,
+    ajoutesLus,
+    gateaux,
+    recettes: recettes.map((r) => r.nom),
+    taillesInterdites: await lireTaillesInterdites(),
+    correspondances: (cles) => correspondancesServeur(cles, aujourdhui, contexte.reglement.taillesGateau, route),
+  });
 }
