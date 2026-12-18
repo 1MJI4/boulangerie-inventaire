@@ -1,0 +1,11 @@
+{
+  "nom": "09 changer le prix d un produit du tarif",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "le croissant passe a 1,80 euro des demain",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "prix", "produit": "Croissant", "prixCentimes": 180 },
+    "blocages": []
+  }
+}

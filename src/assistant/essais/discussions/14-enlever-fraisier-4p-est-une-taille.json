@@ -1,0 +1,11 @@
+{
+  "nom": "14 enlever le fraisier 4P : une taille, pas un retrait",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "enlève le fraisier 4p",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "taille", "produit": "Fraisier 4P", "fermer": true },
+    "blocages": ["ERR_TAILLE_DEJA_DANS_CET_ETAT"]
+  }
+}

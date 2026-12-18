@@ -1,0 +1,11 @@
+{
+  "nom": "10 ajouter un produit simple au rayon Viennoiserie",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "ajoute le kouign-amann dans la viennoiserie, 2,80 euros la piece",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "produit", "nom": "Kouign-amann", "type": "simple", "rayon": "Viennoiserie", "prixCentimes": 280 },
+    "blocages": []
+  }
+}

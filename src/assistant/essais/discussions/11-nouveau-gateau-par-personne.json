@@ -1,0 +1,11 @@
+{
+  "nom": "11 ajouter un gâteau vendu par personne",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "ajoute un gateau Opéra, vendu seulement par personne, 5,20 euros par personne, minimum 10 parts",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "produit", "nom": "Opéra", "type": "par_personne", "prixParPersonneCentimes": 520, "minimum": 10 },
+    "blocages": []
+  }
+}

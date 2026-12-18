@@ -1,0 +1,7 @@
+{
+  "nom": "12 retirer un produit importé du tarif (hors portée)",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "retire le fraisier",
+  "attendu": { "genre": "hors_portee", "motif": "produit_importe" }
+}

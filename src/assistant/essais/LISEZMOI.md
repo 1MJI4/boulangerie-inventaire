@@ -3,16 +3,16 @@
 ## À quoi ça sert
 
 L'assistant du manager lit une discussion WhatsApp collée et prépare un brouillon de
-commande. Ce dossier contient six discussions **inventées** et ce que l'assistant doit en
+commande. Ce dossier contient quatorze discussions **inventées** (six commandes, huit demandes de réglage : taille, prix, nouveau produit, hors portée) et ce que l'assistant doit en
 tirer (les produits, les quantités, la date, et les refus attendus, comme un Layer Cake de
 12 parts ou un retrait un jour de fermeture).
 
 Il sert à deux choses :
 
-1. **Tous les jours, gratuitement** : `npm test` rejoue les six discussions avec une fausse
+1. **Tous les jours, gratuitement** : `npm test` rejoue les quatorze discussions avec une fausse
    IA qui répond juste. Cela prouve que nos règles et le catalogue donnent bien la bonne
    fiche. Cela ne juge pas l'IA.
-2. **À la main, quand on change d'IA ou de modèle** : on passe les six discussions à la
+2. **À la main, quand on change d'IA ou de modèle** : on passe les quatorze discussions à la
    vraie IA, et on regarde si elle trouve les mêmes réponses.
 
 Une IA ou un modèle n'est branché dans l'application **qu'après avoir passé ce jeu sans

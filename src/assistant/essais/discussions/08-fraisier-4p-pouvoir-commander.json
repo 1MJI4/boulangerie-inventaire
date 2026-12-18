@@ -1,0 +1,11 @@
+{
+  "nom": "08 fraisier 4P : pouvoir le commander (ouvrir)",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "il doit etre possible de commander un fraisier pour 4p",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "taille", "produit": "Fraisier 4P", "fermer": false },
+    "blocages": []
+  }
+}

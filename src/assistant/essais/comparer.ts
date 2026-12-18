@@ -5,7 +5,8 @@
 // seulement des libellés du catalogue, des quantités, des dates et des codes.
 
 import type { FicheAssistant, ReponseAssistant } from '../harnais.ts';
-import type { Essai, LigneAttendue } from './types.ts';
+import type { GenreDemande } from '../../domaine/assistant.ts';
+import type { Essai, LigneAttendue, ReglageAttendu } from './types.ts';
 
 export type Ecart = { essai: string; champ: string; attendu: string; recu: string };
 
@@ -31,6 +32,11 @@ function cleLigne(l: { libelle: string; libre?: true }): string {
   return `${l.libre ? 'libre' : 'produit'} « ${net(l.libelle)} »`;
 }
 
+/** Genre de la réponse que le harnais range pour une proposition de réglage. */
+function genreDuReglageAttendu(r: ReglageAttendu | undefined): GenreDemande {
+  return r?.genre === 'prix' ? 'prix' : r?.genre === 'taille' ? 'taille' : 'produit';
+}
+
 /** [] = réussi. */
 export function comparer(essai: Essai, reponse: ReponseAssistant): Ecart[] {
   const ecarts: Ecart[] = [];
@@ -42,7 +48,8 @@ export function comparer(essai: Essai, reponse: ReponseAssistant): Ecart[] {
     ecart('réponse', a.genre, `échec ${reponse.echec.code}`);
     return ecarts;
   }
-  if (reponse.genre !== a.genre) ecart('genre', a.genre, reponse.genre);
+  const genreAttendu: GenreDemande = a.genre === 'reglage' ? genreDuReglageAttendu(a.reglage) : a.genre;
+  if (!(a.genre === 'reglage' && a.reglage === undefined) && reponse.genre !== genreAttendu) ecart('genre', genreAttendu, reponse.genre);
 
   if (a.genre === 'brouillon') {
     const fiche = reponse.fiches.find((f) => f.type === 'brouillon');
@@ -90,5 +97,66 @@ export function comparer(essai: Essai, reponse: ReponseAssistant): Ecart[] {
     else if (a.motif !== undefined && fiche.motif !== a.motif) ecart('motif', a.motif, fiche.motif);
   }
 
+  if (a.genre === 'reglage') comparerReglage(essai, reponse.fiches, ecart);
+
   return ecarts;
+}
+
+/**
+ * Compare la fiche de réglage à l'attendu. Le produit visé se lit par son libellé du tarif
+ * (la ligne « Taille » ou « Produit » de la fiche, écrite par nous, jamais par l'IA).
+ */
+function comparerReglage(
+  essai: Essai,
+  fiches: FicheAssistant[],
+  ecart: (champ: string, attendu: unknown, recu: unknown) => void,
+): void {
+  const a = essai.attendu;
+  const fiche = fiches.find((f) => f.type === 'reglage');
+  if (fiche?.type !== 'reglage') {
+    ecart('fiche', 'reglage', fiches.map((f) => f.type));
+    return;
+  }
+  const attendu = a.reglage;
+  if (attendu === undefined) {
+    ecart('reglage', 'un attendu de réglage', '(non précisé)');
+    return;
+  }
+  const p = fiche.fiche.proposition;
+  if (p.genre !== attendu.genre) {
+    ecart('proposition', attendu.genre, p.genre);
+    return;
+  }
+  const ligneDe = (libelle: string): string | null => {
+    const v = fiche.fiche.lignes.find((l) => l.libelle === libelle)?.valeur;
+    return v === undefined ? null : net(v);
+  };
+  const verifie = (champ: string, voulu: unknown, recu: unknown) => {
+    if (voulu !== undefined && JSON.stringify(voulu) !== JSON.stringify(recu)) ecart(champ, voulu, recu);
+  };
+
+  if (attendu.genre === 'taille' && p.genre === 'taille') {
+    verifie('taille', net(attendu.produit), ligneDe('Taille'));
+    verifie('fermer', attendu.fermer, p.fermer);
+  } else if (attendu.genre === 'prix' && p.genre === 'prix') {
+    verifie('produit', net(attendu.produit), ligneDe('Produit'));
+    verifie('prix', attendu.prixCentimes, p.prixDicteCentimes);
+  } else if (attendu.genre === 'action_produit' && p.genre === 'action_produit') {
+    verifie('produit', net(attendu.produit), ligneDe('Produit'));
+    verifie('action', attendu.action, p.action);
+    verifie('nouveauNom', attendu.nouveauNom, p.nouveauNom);
+    verifie('parts', attendu.parts, p.parts);
+  } else if (attendu.genre === 'produit' && p.genre === 'produit') {
+    verifie('nom', net(attendu.nom), net(p.nom));
+    verifie('type', attendu.type, p.type?.valeur ?? null);
+    verifie('rayon', attendu.rayon, p.rayon?.valeur ?? null);
+    verifie('prix', attendu.prixCentimes, p.prixDicteCentimes);
+    verifie('prix par personne', attendu.prixParPersonneCentimes, p.prixParPersonneDicteCentimes);
+    verifie('minimum', attendu.minimum, p.minimum);
+    verifie('tailles', attendu.tailles?.map((t) => [t.parts, t.prixCentimes]), p.tailles.map((t) => [t.parts, t.prixDicteCentimes]));
+  }
+
+  if (a.blocages !== undefined) {
+    verifie('blocages', [...a.blocages].sort(), [...new Set(fiche.fiche.refus.map((e) => e.code))].sort());
+  }
 }

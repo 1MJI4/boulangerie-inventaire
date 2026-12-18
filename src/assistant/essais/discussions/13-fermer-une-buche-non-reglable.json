@@ -1,0 +1,7 @@
+{
+  "nom": "13 fermer la taille d une bûche (hors portée)",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "ferme la bûche pistache 4P",
+  "attendu": { "genre": "hors_portee", "motif": "taille_non_reglable" }
+}

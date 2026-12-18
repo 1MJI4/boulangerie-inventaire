@@ -1,0 +1,11 @@
+{
+  "nom": "07 fraisier 4P : ne plus pouvoir le commander (déjà fermé)",
+  "aujourdhui": "2026-12-18",
+  "heure": "10:00",
+  "texte": "le fraisier il doit pas etre possible de commander pour 4personnes",
+  "attendu": {
+    "genre": "reglage",
+    "reglage": { "genre": "taille", "produit": "Fraisier 4P", "fermer": true },
+    "blocages": ["ERR_TAILLE_DEJA_DANS_CET_ETAT"]
+  }
+}
