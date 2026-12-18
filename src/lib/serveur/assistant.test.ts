@@ -8,6 +8,9 @@ import assert from 'node:assert/strict';
 
 import type { FicheBrouillon, LigneFiche } from '../../domaine/assistant.ts';
 import { signaler } from '../../domaine/messages.ts';
+import type { ResumeDemande } from '../../domaine/assistant.ts';
+import { controlerPropositionReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
+import { reglagesEssai } from '../../assistant/essais/contexte.ts';
 import { REGLEMENT_COMMANDE } from '../../domaine/constantes.ts';
 import type { ReponseAssistant } from '../../assistant/harnais.ts';
 import type { ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
@@ -103,6 +106,7 @@ function reponseBrouillon(fiches?: Extract<ReponseAssistant, { ok: true }>['fich
     ok: true,
     fiches: fiches ?? [{ type: 'brouillon', fiche: FICHE }],
     proposition: null,
+    reglage: null,
     genre: 'brouillon',
     unites: UNITES,
     tours: 2,
@@ -276,6 +280,7 @@ test('ligne complétée : question, hors portée seule, échec', async () => {
     ok: true,
     fiches: [{ type: 'question', sujet: 'date_retrait', question: 'Pour quel jour ?', choix: [] }],
     proposition: null,
+    reglage: null,
     genre: 'question',
     unites: UNITES,
     tours: 1,
@@ -285,6 +290,7 @@ test('ligne complétée : question, hors portée seule, échec', async () => {
     ok: true,
     fiches: [{ type: 'hors_portee', motif: 'annulation', information: signaler('INFO_ASSISTANT_HORS_PORTEE', { quoi: 'q', chemin: 'c.' }), chemin: null }],
     proposition: null,
+    reglage: null,
     genre: 'hors_portee',
     unites: UNITES,
     tours: 1,
@@ -349,12 +355,13 @@ test('un échec ne remplace pas la demande précédente (sa fiche reste à l’�
 const DEPS = {
   lecture: { date: '2026-12-12', produits: [{ cle: 'viennoiserie-croissant' } as never] },
   contexte: {} as never,
+  reglages: {} as never,
   duJour: { date: '2026-12-12', jourEnLettres: 'samedi', heure: '11:00', joursFermes: [], ouverture: '06:00 – 20:00', tailles: [] },
 };
 const chargerDependances = async () => DEPS;
 
 function corps(extra: Partial<CorpsDemande> = {}): CorpsDemande {
-  return { texte: 'trente croissants samedi', images: [], consigne: null, precedente: null, demandePrecedente: null, ...extra };
+  return { texte: 'trente croissants samedi', images: [], consigne: null, precedente: null, precedenteReglage: null, demandePrecedente: null, ...extra };
 }
 
 /** Fournisseur qui note l'état de la table à chaque appel, puis lève (panne) ou refuse. */
@@ -611,4 +618,61 @@ test('contexteDuJour : jours fermés et heures d’ouverture en lettres, lus des
   assert.match(c.joursFermes[1], /26 décembre/);
   assert.match(c.ouverture, /\d\d:\d\d – \d\d:\d\d/);
   assert.deepEqual(c.tailles, REGLEMENT_COMMANDE.taillesGateau);
+});
+
+// ---------------------------------------------------------------------------
+// Étape 4 : demande de réglage enregistrée sans donnée client
+// ---------------------------------------------------------------------------
+
+type LigneResume = { genre: string; resume: ResumeDemande; libellesLibres: string[] };
+async function enregistrerResume(f: ReturnType<typeof clientFactice>, reponse: ReponseAssistant): Promise<LigneResume> {
+  return (await enregistrer(f, reponse)) as unknown as LigneResume;
+}
+
+function reponseReglage(p: PropositionReglage, ajoutes: string[] = []): ReponseAssistant {
+  const ctx = { ...reglagesEssai('2026-12-18'), ajoutes: new Set(ajoutes) };
+  return {
+    ok: true,
+    fiches: [{ type: 'reglage', fiche: controlerPropositionReglage(p, ctx) }],
+    proposition: null,
+    reglage: p,
+    genre: p.genre === 'prix' ? 'prix' : p.genre === 'taille' ? 'taille' : 'produit',
+    unites: UNITES,
+    tours: 1,
+  };
+}
+
+test('une demande de taille est enregistrée : genre « taille », libellé du tarif, aucune clé ni texte libre', async () => {
+  const f = clientFactice();
+  const ligne = await enregistrerResume(f, reponseReglage({ genre: 'taille', cle: 'gateaux-et-tartes/fraisier/4p', fermer: false }));
+  assert.equal(ligne.genre, 'taille');
+  assert.deepEqual(ligne.resume.lignes, [{ produit: 'Fraisier 4P', libre: false, quantite: null, unite: 'ouvrir_taille' }]);
+  assert.deepEqual(ligne.libellesLibres, []);
+  assert.ok(!JSON.stringify(ligne).includes('gateaux-et-tartes'), 'pas de clé de catalogue');
+});
+
+test('un nouveau produit : le nom dicté est gardé, borné à 60 caractères ; jamais un prix', async () => {
+  const f = clientFactice();
+  const long = 'Cookie ' + 'x'.repeat(100);
+  const ligne = await enregistrerResume(
+    f,
+    reponseReglage({
+      genre: 'produit', nom: long, type: { valeur: 'simple', origine: 'dit' }, rayon: { valeur: 'Boulangerie', origine: 'dit' },
+      prixDicteCentimes: 123, tailles: [], prixParPersonneDicteCentimes: null, minimum: null,
+    }),
+  );
+  assert.equal(ligne.genre, 'produit');
+  assert.equal(ligne.resume.lignes[0].produit?.length, 60);
+  assert.deepEqual(ligne.resume.champs, ['type', 'rayon', 'prix']);
+  assert.ok(!JSON.stringify(ligne.resume).includes('123'));
+});
+
+test('un renommage : le nouveau nom dicté n’est jamais enregistré ; refus gardés par code', async () => {
+  const f = clientFactice();
+  const secret = 'Gâteau de Sarah Benali';
+  const croissant = 'viennoiserie/croissant';
+  const ligne = await enregistrerResume(f, reponseReglage({ genre: 'action_produit', produitId: croissant, action: 'renommer', nouveauNom: secret, parts: null }));
+  assert.ok(!JSON.stringify(ligne).includes('Sarah'));
+  assert.deepEqual(ligne.resume.blocages, ['ERR_PRODUIT_INCONNU'], 'produit absent des produits ajoutés : refus gardé par son code');
+  assert.equal(ligne.resume.lignes[0].unite, 'renommer');
 });

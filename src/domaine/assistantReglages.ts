@@ -28,7 +28,7 @@
 // même, les champs vides sont « à compléter »).
 
 import { formaterEuros } from './argent.ts';
-import { LECTEURS, type ChampPropose, type Lecteur } from './assistant.ts';
+import { LECTEURS, type ChampPropose, type Lecteur, type ResumeDemande } from './assistant.ts';
 import {
   PRIX_MAX_CENTIMES,
   validerGateauAjoute,
@@ -395,4 +395,59 @@ export function controlerPropositionReglage(p: PropositionReglage, ctx: Contexte
     case 'produit':
       return ficheProduit(p, ctx);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Résumé enregistré (table DemandeAssistant) — jamais de donnée client
+// ---------------------------------------------------------------------------
+
+/** Longueur maximale du nom dicté d'un nouveau produit gardé au résumé. */
+const NOM_RESUME_MAX = 60;
+
+/**
+ * Résumé SANS donnée client d'une fiche de réglage : le libellé du produit (celui du
+ * tarif, à la lettre ; le nom dicté, borné à 60 caractères, pour un nouveau produit),
+ * l'action, les parts, les NOMS des champs remplis et les codes des refus. Jamais le
+ * nouveau nom d'un renommage, ni un prix, ni un texte de l'IA. `ligne.libre` reste faux :
+ * le nom dicté d'un nouveau produit n'est pas une « ligne libre » de commande.
+ */
+export function resumerReglage(f: FicheReglage): ResumeDemande {
+  const p = f.proposition;
+  const valeurDe = (libelle: string): string | null => f.lignes.find((l) => l.libelle === libelle)?.valeur ?? null;
+  const champs: string[] = [];
+  let produit: string | null = null;
+  let quantite: number | null = null;
+  let unite: string | null = null;
+  switch (p.genre) {
+    case 'produit':
+      produit = p.nom.trim().slice(0, NOM_RESUME_MAX).trim() || null;
+      unite = p.type?.valeur ?? null;
+      if (p.type !== null) champs.push('type');
+      if (p.rayon !== null) champs.push('rayon');
+      if (p.prixDicteCentimes !== null) champs.push('prix');
+      if (p.tailles.length > 0) champs.push('tailles');
+      if (p.prixParPersonneDicteCentimes !== null) champs.push('prix par personne');
+      if (p.minimum !== null) champs.push('minimum');
+      break;
+    case 'prix':
+      produit = valeurDe('Produit');
+      unite = 'prix';
+      champs.push('prix');
+      break;
+    case 'action_produit':
+      produit = valeurDe('Produit');
+      unite = p.action;
+      quantite = p.parts;
+      if (p.action === 'renommer') champs.push('nom');
+      break;
+    case 'taille':
+      produit = valeurDe('Taille');
+      unite = p.fermer ? 'fermer_taille' : 'ouvrir_taille';
+      break;
+  }
+  return {
+    lignes: [{ produit, libre: false, quantite, unite }],
+    champs,
+    blocages: [...new Set(f.refus.map((e) => e.code))],
+  };
 }

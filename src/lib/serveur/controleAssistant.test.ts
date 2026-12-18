@@ -13,12 +13,13 @@ import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoi
 import { GOUTS_SUR_COMMANDE } from '../../catalogue/goutsSurCommande.ts';
 import { lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
-import { lireCorpsControle } from '../../app/api/assistant/corps.ts';
+import { lireCorpsControle, lireCorpsControleReglage } from '../../app/api/assistant/corps.ts';
 import type { ContexteProposition } from '../../domaine/assistant.ts';
 import type { JourFerme } from '../../domaine/calendrier.ts';
 import { resoudreDepuisCatalogue } from '../../domaine/commande.ts';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, TAILLES_INTERDITES } from '../../domaine/constantes.ts';
 import { controlerDemande } from './assistant.ts';
+import { reglagesEssai } from '../../assistant/essais/contexte.ts';
 
 const AUJOURDHUI = '2026-12-12'; // samedi
 const MARDI = '2026-12-15';
@@ -42,7 +43,7 @@ const duJour: ContexteDuJour = {
   date: AUJOURDHUI, jourEnLettres: 'samedi', heure: '10:00', joursFermes: ['mardi'], ouverture: '06:00 – 20:00', tailles: REGLEMENT_COMMANDE.taillesGateau,
 };
 // Aucun fournisseur n'est passé à `controlerDemande` : il n'en reçoit pas, il ne peut pas en appeler un.
-const chargerDependances = async () => ({ lecture, contexte, duJour });
+const chargerDependances = async () => ({ lecture, contexte, reglages: reglagesEssai(AUJOURDHUI), duJour });
 
 /** Clé d'un produit du catalogue, cherchée par libellé et régime (jamais écrite en dur). */
 function cle(libelle: string, regime: 'A' | 'B' | 'C'): string {
@@ -74,7 +75,8 @@ test('contrôle : même forme que la réponse de l’IA, demande rendue, proposi
   assert.equal(r.demandeId, 42);
   assert.equal(r.fiches.length, 1);
   assert.equal(r.fiches[0].type, 'brouillon');
-  assert.equal(r.proposition.client, 'Sarah');
+  assert.equal(r.proposition?.client, 'Sarah');
+  assert.equal(r.reglage, null);
   if (r.fiches[0].type === 'brouillon') {
     const f = r.fiches[0].fiche;
     assert.deepEqual(f.blocages, []);
@@ -132,5 +134,33 @@ test('route : le mode contrôle passe APRÈS la garde du manager, sans réservat
   const branche = post.slice(post.indexOf('estCorpsControle'), post.indexOf('configurationAssistant()'));
   for (const interdit of ['executerDemande', 'reserverDemande', 'creerFournisseur', 'journaliserEchec']) {
     assert.ok(!branche.includes(interdit), `${interdit} n’a rien à faire en mode contrôle`);
+  }
+});
+
+test('contrôle d’un réglage : fiche « reglage » revérifiée sans IA, la proposition rendue, brouillon null', async () => {
+  const prix = { genre: 'prix', produitId: cle('Layer Cake', 'C'), prixDicteCentimes: 700 };
+  const lu = lireCorpsControleReglage({ controle: true, reglage: prix, demandePrecedente: 42 });
+  assert.ok(lu.ok);
+  if (!lu.ok) return;
+  const r = await controlerDemande({ corps: lu.donnees, maintenant: new Date(), route: 'r', chargerDependances });
+  assert.equal(r.type, 'reponse');
+  if (r.type !== 'reponse') return;
+  assert.equal(r.demandeId, 42);
+  assert.deepEqual(r.fiches.map((f) => f.type), ['reglage']);
+  assert.deepEqual(r.reglage, prix);
+  assert.equal(r.proposition, null);
+  const f = r.fiches[0];
+  if (f.type === 'reglage') assert.ok(f.fiche.lignes.some((l) => l.libelle === 'Nouveau prix' && l.aConfirmer));
+});
+
+test('contrôle d’un réglage : clé inconnue du catalogue → ERR_SAISIE_INVALIDE sur « reglage »', async () => {
+  const lu = lireCorpsControleReglage({ controle: true, reglage: { genre: 'prix', produitId: 'produit-invente', prixDicteCentimes: 700 }, demandePrecedente: 42 });
+  assert.ok(lu.ok);
+  if (!lu.ok) return;
+  const r = await controlerDemande({ corps: lu.donnees, maintenant: new Date(), route: 'r', chargerDependances });
+  assert.equal(r.type, 'refus');
+  if (r.type === 'refus') {
+    assert.equal(r.echec.code, 'ERR_SAISIE_INVALIDE');
+    assert.equal(r.echec.champ, 'reglage');
   }
 });

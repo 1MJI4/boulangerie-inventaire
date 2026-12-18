@@ -433,9 +433,9 @@ export function EcranAssistant() {
                   occupe={envoi}
                   onRepondre={(reponse) => void envoyer(reponse)}
                 />
-              ) : (
+              ) : f.type === 'hors_portee' ? (
                 <FicheHorsPorteeVue key={`${etat.demandeId}-${i}`} information={f.information} chemin={f.chemin} />
-              ),
+              ) : null /* fiche de réglage : montée à la tâche suivante (étape 4) */,
             )}
           </>
         )}

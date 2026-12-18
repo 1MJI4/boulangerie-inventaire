@@ -35,6 +35,7 @@ import {
   type IssueDemande,
   type ResumeDemande,
 } from '../../domaine/assistant.ts';
+import { controlerPropositionReglage, resumerReglage, type ContexteReglage, type PropositionReglage } from '../../domaine/assistantReglages.ts';
 import { estDateISO, formaterDate, type JourFerme } from '../../domaine/calendrier.ts';
 import { JOURS_ISO_CLES, REGLES_FORME, type ReglementCommande } from '../../domaine/constantes.ts';
 import { signaler } from '../../domaine/messages.ts';
@@ -47,11 +48,11 @@ import { RACCOURCIS_GATEAUX } from '../../catalogue/raccourcisGateaux.ts';
 import { LIBELLES_SELON_GOUT } from '../../catalogue/libellesSelonGout.ts';
 import { clesHorsCommande, lectureDepuisRayons } from '../../assistant/catalogue.ts';
 import { CORRESPONDANCES_COMPTOIR } from '../../catalogue/correspondancesComptoir.ts';
-import { lireTaillesInterdites } from '../../catalogue/taillesBase.ts';
+import { lireGateauxReglables, lireTaillesInterdites } from '../../catalogue/taillesBase.ts';
 import type { ContexteDuJour } from '../../assistant/consignes.ts';
 import type { FinReponse, FournisseurIA } from '../../assistant/fournisseur.ts';
 import { traiterDemande, type DependancesHarnais, type FicheAssistant, type ReponseAssistant } from '../../assistant/harnais.ts';
-import { verifierClesPrecedente, type CorpsControle, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
+import { verifierClesPrecedente, verifierClesReglage, type CorpsControle, type CorpsControleReglage, type CorpsDemande, type CorpsIssue } from '../../app/api/assistant/corps.ts';
 import { lireConfigurationAssistant, type ConfigurationAssistant } from '../../assistant/fournisseurs/index.ts';
 import { FUSEAU, dateDuJour } from '../dateProduction.ts';
 import { journaliser } from '../journal.ts';
@@ -175,9 +176,13 @@ const RESUME_VIDE: ResumeDemande = { lignes: [], champs: [], blocages: [] };
 function ligneDeLaReponse(reponse: ReponseAssistant): Pick<DonneesDemande, 'genre' | 'resume' | 'libellesLibres' | 'issue'> {
   if (!reponse.ok) return { genre: 'echec', resume: { ...RESUME_VIDE }, libellesLibres: [], issue: null };
   const brouillon = reponse.fiches.find((f) => f.type === 'brouillon');
+  const reglage = reponse.fiches.find((f) => f.type === 'reglage');
   const question = reponse.fiches.find((f) => f.type === 'question');
   const horsPortee = reponse.fiches.find((f) => f.type === 'hors_portee');
-  const resume = brouillon ? resumerBrouillon(brouillon.fiche) : { resume: { ...RESUME_VIDE }, libellesLibres: [] };
+  // Un brouillon et un réglage dans la même réponse : le résumé est celui du brouillon.
+  const resume = brouillon
+    ? resumerBrouillon(brouillon.fiche)
+    : { resume: reglage ? resumerReglage(reglage.fiche) : { ...RESUME_VIDE }, libellesLibres: [] };
   const seuleHorsPortee = reponse.fiches.length === 1 && horsPortee !== undefined;
   return {
     genre: reponse.genre,
@@ -284,7 +289,8 @@ export async function executerDemande(
   client?: ClientDemandes,
 ): Promise<IssueExecution> {
   const deps = await (d.chargerDependances ?? dependancesServeur)(d.maintenant, d.route);
-  const cleInconnue = verifierClesPrecedente(d.corps.precedente, deps.lecture);
+  const cleInconnue =
+    verifierClesPrecedente(d.corps.precedente, deps.lecture) ?? verifierClesReglage(d.corps.precedenteReglage, deps.lecture, 'precedenteReglage');
   if (cleInconnue) return { type: 'refus', echec: cleInconnue };
 
   const demandeId = await reserverDemande({ appareil: d.appareil, config: d.config, maintenant: d.maintenant }, client);
@@ -300,7 +306,13 @@ export async function executerDemande(
 
 export type IssueControle =
   | { type: 'refus'; echec: Echec }
-  | { type: 'reponse'; demandeId: number; fiches: FicheAssistant[]; proposition: PropositionBrouillon };
+  | {
+      type: 'reponse';
+      demandeId: number;
+      fiches: FicheAssistant[];
+      proposition: PropositionBrouillon | null;
+      reglage: PropositionReglage | null;
+    };
 
 /**
  * Revérification d'une fiche modifiée à l'écran (champ rempli ou changé à la main) :
@@ -311,13 +323,24 @@ export type IssueControle =
  */
 export async function controlerDemande(
   d: {
-    corps: CorpsControle;
+    corps: CorpsControle | CorpsControleReglage;
     maintenant: Date;
     route: string;
     chargerDependances?: (maintenant: Date, route: string) => Promise<Omit<DependancesHarnais, 'fournisseur'>>;
   },
 ): Promise<IssueControle> {
   const deps = await (d.chargerDependances ?? dependancesServeur)(d.maintenant, d.route);
+  if ('reglage' in d.corps) {
+    const inconnue = verifierClesReglage(d.corps.reglage, deps.lecture, 'reglage');
+    if (inconnue) return { type: 'refus', echec: inconnue };
+    return {
+      type: 'reponse',
+      demandeId: d.corps.demandePrecedente,
+      fiches: [{ type: 'reglage', fiche: controlerPropositionReglage(d.corps.reglage, deps.reglages) }],
+      proposition: null,
+      reglage: d.corps.reglage,
+    };
+  }
   const cleInconnue = verifierClesPrecedente(d.corps.proposition, deps.lecture, 'proposition');
   if (cleInconnue) return { type: 'refus', echec: cleInconnue };
   return {
@@ -325,6 +348,7 @@ export async function controlerDemande(
     demandeId: d.corps.demandePrecedente,
     fiches: [{ type: 'brouillon', fiche: controlerProposition(d.corps.proposition, deps.contexte) }],
     proposition: d.corps.proposition,
+    reglage: null,
   };
 }
 
@@ -525,13 +549,25 @@ class ContexteIndisponible extends Error {
  * arrête l'assistant plutôt que de montrer un prix douteux.
  */
 export async function dependancesServeur(maintenant: Date, route: string): Promise<Omit<DependancesHarnais, 'fournisseur'>> {
-  const [{ chargerContexte, correspondancesServeur, priseBruxelles }, { listerParCategorieServeur }] = await Promise.all([
+  const [{ chargerContexte, correspondancesServeur, priseBruxelles }, { contexteAjout, listerParCategorieServeur, listerProduitsAjoutes }] = await Promise.all([
     import('@/app/api/commandes/contexteServeur'),
     import('@/catalogue/serveur'),
   ]);
   const { datePrise: aujourdhui, heurePrise: heure } = priseBruxelles(maintenant);
-  const [contexte, rayons] = await Promise.all([chargerContexte(route), listerParCategorieServeur(aujourdhui)]);
+  // Étape 4 : rayons permis, tailles standard et doublons (comme l'écran Produits), produits ajoutés, tailles réglables.
+  const [contexte, rayons, ajout, ajoutesLus, gateaux] = await Promise.all([
+    chargerContexte(route),
+    listerParCategorieServeur(aujourdhui),
+    contexteAjout(),
+    listerProduitsAjoutes(),
+    lireGateauxReglables(aujourdhui),
+  ]);
   if (!rayons.ok) throw new ContexteIndisponible(rayons.code);
+  if (!ajout.ok) throw new ContexteIndisponible(ajout.code);
+  if (!ajoutesLus.ok) throw new ContexteIndisponible(ajoutesLus.code);
+  if (!gateaux.ok) throw new ContexteIndisponible(gateaux.code);
+  // Clés du catalogue des produits ajoutés par le manager (R77) : celle du produit et celle de chaque prix.
+  const ajoutes = new Set(ajoutesLus.donnees.flatMap((p) => [p.cle, ...p.prix.map((x) => x.cleCatalogue)]));
   // Recettes d'entremet du manager (mêmes lignes que GET /api/gateaux) : des mots, aucun prix.
   const { prisma } = await import('@/lib/prisma');
   const recettes = await prisma.optionGateau.findMany({
@@ -539,7 +575,7 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
     orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
     select: { nom: true },
   });
-  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, recettes.map((r) => r.nom), clesHorsCommande(CORRESPONDANCES_COMPTOIR));
+  const lecture = lectureDepuisRayons(aujourdhui, rayons.donnees, GOUTS_SUR_COMMANDE, RACCOURCIS_GATEAUX, recettes.map((r) => r.nom), clesHorsCommande(CORRESPONDANCES_COMPTOIR), ajoutes, gateaux.donnees);
   const correspondances = await correspondancesServeur(
     lecture.produits.map((p) => p.cle),
     aujourdhui,
@@ -547,10 +583,21 @@ export async function dependancesServeur(maintenant: Date, route: string): Promi
     route,
   );
   if (!correspondances.ok) throw new ContexteIndisponible(correspondances.code);
+  const resoudre = resoudreDepuisRayons(rayons.donnees, aujourdhui);
+  const reglages: ContexteReglage = {
+    ...ajout.donnees,
+    gateaux: gateaux.donnees,
+    ficheDe: (id) => {
+      const r = resoudre(id, aujourdhui);
+      return r.ok ? r.donnees : null;
+    },
+    ajoutes,
+  };
   return {
     lecture,
+    reglages,
     contexte: {
-      resoudre: resoudreDepuisRayons(rayons.donnees, aujourdhui),
+      resoudre,
       joursFermes: contexte.joursFermes,
       delais: contexte.delais,
       reglement: contexte.reglement,

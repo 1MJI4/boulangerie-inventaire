@@ -33,7 +33,7 @@ async function lancer(filtre: string): Promise<number> {
   const tousLesEcarts: Ecart[] = [];
   for (const essai of essais) {
     const reponse = await traiterDemande(
-      { texte: essai.texte, images: [], consigne: essai.consigne ?? null, precedente: null },
+      { texte: essai.texte, images: [], consigne: essai.consigne ?? null, precedente: null, precedenteReglage: null },
       { ...dependancesEssai(essai), fournisseur },
     );
     entree += reponse.unites.entree;

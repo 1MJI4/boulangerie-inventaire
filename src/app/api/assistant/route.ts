@@ -13,10 +13,10 @@
 //         élévation gérant de 30 min ne suffit pas. Puis configuration, corps,
 //         catalogue du jour et clés de `precedente`, réservation de la ligne
 //         (plafond), harnais, ligne complétée (échecs compris), purge.
-//         200 { ok, demandeId, fiches, proposition } ; échec du harnais : 503
+//         200 { ok, demandeId, fiches, proposition, reglage } (l'un des deux, ou aucun, est null) ; échec du harnais : 503
 //         ERR_ASSISTANT_INDISPONIBLE avec demandeId. Toute exception : 503
 //         ERR_ASSISTANT_INDISPONIBLE, jamais une trace.
-//         Mode contrôle { controle: true, proposition, demandePrecedente } : la fiche
+//         Mode contrôle { controle: true, proposition | reglage, demandePrecedente } : la fiche
 //         modifiée à l'écran est revérifiée (mêmes règles, même forme de réponse) SANS
 //         IA, sans ligne en base, sans plafond.
 // PATCH : la suite donnée à une demande (issue, champs corrigés) → { ok: true }.
@@ -41,7 +41,7 @@ import {
   observerFournisseur,
   purgerAnciennesDemandes,
 } from '@/lib/serveur/assistant';
-import { estCorpsControle, lireCorpsControle, lireCorpsDemande, lireCorpsIssue } from './corps';
+import { estCorpsControle, estCorpsControleReglage, lireCorpsControle, lireCorpsControleReglage, lireCorpsDemande, lireCorpsIssue } from './corps';
 import { refuserSiPasManager } from './gardeManager';
 
 const SANS_CACHE = { 'Cache-Control': 'no-store' };
@@ -84,12 +84,12 @@ export async function POST(request: Request) {
   const brut = await lireJson(request);
   if (estCorpsControle(brut)) {
     try {
-      const controle = lireCorpsControle(brut);
+      const controle = estCorpsControleReglage(brut) ? lireCorpsControleReglage(brut) : lireCorpsControle(brut);
       if (!controle.ok) return refus(controle);
       const issue = await controlerDemande({ corps: controle.donnees, maintenant: new Date(), route: `${route} (contrôle)` });
       if (issue.type === 'refus') return refus(issue.echec);
       return NextResponse.json(
-        { ok: true, demandeId: issue.demandeId, fiches: issue.fiches, proposition: issue.proposition },
+        { ok: true, demandeId: issue.demandeId, fiches: issue.fiches, proposition: issue.proposition, reglage: issue.reglage },
         { headers: SANS_CACHE },
       );
     } catch (e) {
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
       return refus(reponse.echec, { demandeId });
     }
     return NextResponse.json(
-      { ok: true, demandeId, fiches: reponse.fiches, proposition: reponse.proposition },
+      { ok: true, demandeId, fiches: reponse.fiches, proposition: reponse.proposition, reglage: reponse.reglage },
       { headers: SANS_CACHE },
     );
   } catch (e) {

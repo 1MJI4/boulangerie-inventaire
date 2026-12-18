@@ -17,16 +17,19 @@ import { resoudreDepuisCatalogue } from '../domaine/commande.ts';
 import { sortiePour } from '../domaine/messages.ts';
 import { DELAIS_PAR_DEFAUT, REGLEMENT_COMMANDE, TAILLES_INTERDITES } from '../domaine/constantes.ts';
 import { chercherAuCatalogue, lectureDepuisRayons, produitDeLaLecture } from './catalogue.ts';
+import { gateauxReglablesEssai, reglagesEssai } from './essais/contexte.ts';
 import { consignesAssistant, type ContexteDuJour } from './consignes.ts';
 import { UNITES_PAR_TOUR, fauxFournisseur, type TourScripte } from './fauxFournisseur.ts';
 import type { ContenuUtilisateur, DemandeIA, MessageIA } from './fournisseur.ts';
 import { traiterDemande, type DependancesHarnais, type EntreeDemande, type FicheAssistant } from './harnais.ts';
-import { OUTIL_BROUILLON, OUTIL_CHERCHER, OUTIL_HORS_PORTEE, OUTIL_QUESTION } from './outils.ts';
+import { OUTIL_BROUILLON, OUTIL_CHERCHER, OUTIL_HORS_PORTEE, OUTIL_PRIX, OUTIL_PRODUIT, OUTIL_QUESTION, OUTIL_TAILLE } from './outils.ts';
+import type { PropositionReglage } from '../domaine/assistantReglages.ts';
 
 const charge = chargerCatalogueDepuisDossier();
 const api = creerApiCatalogue(charge.catalogue);
 const AUJOURDHUI = '2026-12-12'; // samedi
-const lecture = lectureDepuisRayons(AUJOURDHUI, api.listerParCategorie(AUJOURDHUI), GOUTS_SUR_COMMANDE);
+const lecture = lectureDepuisRayons(AUJOURDHUI, api.listerParCategorie(AUJOURDHUI), GOUTS_SUR_COMMANDE, [], [], new Set(), new Set(), gateauxReglablesEssai(AUJOURDHUI));
+const reglages = reglagesEssai(AUJOURDHUI);
 
 const FERMES: JourFerme[] = [{ id: 1, nature: 'hebdomadaire', jourSemaineIso: 2, libelle: 'mardi' }];
 const contexte: ContexteProposition = {
@@ -53,11 +56,11 @@ const CROISSANT = chercherAuCatalogue(lecture, 'croissant')[0];
 const BAVAROIS = chercherAuCatalogue(lecture, 'bavarois').slice(0, 3);
 
 function deps(script: readonly TourScripte[]): DependancesHarnais & { fournisseur: ReturnType<typeof fauxFournisseur> } {
-  return { fournisseur: fauxFournisseur(script), lecture, contexte, duJour };
+  return { fournisseur: fauxFournisseur(script), lecture, contexte, reglages, duJour };
 }
 
 function entree(extra: Partial<EntreeDemande> = {}): EntreeDemande {
-  return { texte: 'Bonjour, 30 croissants pour vendredi 10h, Sarah', images: [], consigne: null, precedente: null, ...extra };
+  return { texte: 'Bonjour, 30 croissants pour vendredi 10h, Sarah', images: [], consigne: null, precedente: null, precedenteReglage: null, ...extra };
 }
 
 function ligneCroissant(cle = CROISSANT.cle): Record<string, unknown> {
@@ -448,4 +451,109 @@ test('chaque demande au fournisseur offre les huit outils et les mêmes consigne
   // Instantanés : la 1re demande n'a qu'un message, la 2de en a trois.
   assert.equal(d.fournisseur.demandes[0].messages.length, 1);
   assert.equal(d.fournisseur.demandes[1].messages.length, 3);
+});
+
+// ---------------------------------------------------------------------------
+// Étape 4 : fiches de réglage (produit, prix, action, taille)
+// ---------------------------------------------------------------------------
+
+const FRAISIER_4P = 'gateaux-et-tartes/fraisier/4p';
+const proposerTaille = (cle: string, fermer: boolean) => ({ nom: OUTIL_TAILLE, entree: { cle, fermer } });
+const proposerPrix = (produitId: string, prix: number) => ({ nom: OUTIL_PRIX, entree: { produitId, prixDicteCentimes: prix } });
+
+test('réglage : proposer_taille valide → une fiche « reglage », genre « taille », la proposition gardée', async () => {
+  const r = await traiterDemande(entree({ texte: 'ouvre le fraisier 4 parts' }), deps([{ appels: [proposerTaille(FRAISIER_4P, false)] }]));
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.genre, 'taille');
+  assert.equal(r.tours, 1);
+  assert.deepEqual(r.fiches.map((f) => f.type), ['reglage']);
+  assert.deepEqual(r.reglage, { genre: 'taille', cle: FRAISIER_4P, fermer: false });
+  assert.equal(r.proposition, null, 'pas de brouillon');
+  assert.deepEqual(seul(r.fiches, 'reglage').fiche.proposition, r.reglage);
+});
+
+test('réglage : proposer_prix → genre « prix » ; proposer_produit → genre « produit »', async () => {
+  const p = await traiterDemande(entree(), deps([{ appels: [proposerPrix(CROISSANT.cle, 150)] }]));
+  assert.ok(p.ok);
+  if (p.ok) {
+    assert.equal(p.genre, 'prix');
+    assert.equal(seul(p.fiches, 'reglage').fiche.proposition.genre, 'prix');
+  }
+  const nouveau = {
+    nom: 'Cookie', type: { valeur: 'simple', origine: 'dit' }, rayon: { valeur: 'Boulangerie', origine: 'dit' },
+    prixDicteCentimes: null, tailles: [], prixParPersonneDicteCentimes: null, minimum: null,
+  };
+  const n = await traiterDemande(entree(), deps([{ appels: [{ nom: OUTIL_PRODUIT, entree: nouveau }] }]));
+  assert.ok(n.ok);
+  if (n.ok) {
+    assert.equal(n.genre, 'produit');
+    const f = seul(n.fiches, 'reglage').fiche;
+    assert.deepEqual(f.aCompleter, ['prix']);
+  }
+});
+
+test('réglage : appel invalide (taille non réglable) puis signaler_hors_portee → fiche hors portée, aucun réglage', async () => {
+  const d = deps([
+    { appels: [proposerTaille('cle-inventee', true)] },
+    { appels: [horsPortee('taille_non_reglable')] },
+  ]);
+  const r = await traiterDemande(entree(), d);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.tours, 2);
+  assert.equal(r.genre, 'hors_portee');
+  assert.equal(r.reglage, null);
+  assert.deepEqual(r.fiches.map((f) => f.type), ['hors_portee']);
+  assert.equal(seul(r.fiches, 'hors_portee').motif, 'taille_non_reglable');
+  const res = resultatsOutils(dernier(d.fournisseur.demandes[1]));
+  assert.equal(res[0].erreur, true, 'les raisons sont rendues à l’IA');
+  assert.match(res[0].contenu, /taille_non_reglable/);
+});
+
+test('réglage : un brouillon seul est inchangé (reglage null, genre brouillon)', async () => {
+  const r = await traiterDemande(entree(), deps([{ appels: [proposer()] }]));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.reglage, null);
+  assert.equal(r.genre, 'brouillon');
+  assert.deepEqual(r.fiches.map((f) => f.type), ['brouillon']);
+});
+
+test('réglage : brouillon et réglage dans le même tour → deux fiches, les deux propositions rendues', async () => {
+  const r = await traiterDemande(entree(), deps([{ appels: [proposer(), proposerTaille(FRAISIER_4P, false)] }]));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.fiches.map((f) => f.type), ['brouillon', 'reglage']);
+  assert.equal(r.genre, 'brouillon');
+  assert.ok(r.proposition !== null && r.reglage !== null);
+});
+
+test('réglage : une question cache la fiche de réglage mais garde la proposition', async () => {
+  const q = { genre: 'autre', sujet: 'taille', objet: 'Fraisier', choix: ['4', '6'] };
+  const r = await traiterDemande(entree(), deps([{ appels: [proposerTaille(FRAISIER_4P, false), questionner(q)] }]));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.fiches.map((f) => f.type), ['question']);
+  assert.equal(r.genre, 'question');
+  assert.deepEqual(r.reglage, { genre: 'taille', cle: FRAISIER_4P, fermer: false });
+});
+
+test('réglage : precedenteReglage + consigne → dans le premier message ; une question la garde', async () => {
+  const precedenteReglage: PropositionReglage = { genre: 'taille', cle: FRAISIER_4P, fermer: true };
+  const d = deps([{ appels: [questionner({ genre: 'autre', sujet: 'taille', objet: 'Fraisier', choix: ['4', '6'] })] }]);
+  const r = await traiterDemande(entree({ precedenteReglage, consigne: 'Plutôt le 6P.' }), d);
+  const t = premierTexte(d.fournisseur.demandes[0]);
+  assert.match(t, /<proposition_precedente>\n\{"genre":"taille"[^\n]*\n<\/proposition_precedente>/);
+  assert.match(t, /<consigne_manager>\nPlutôt le 6P\.\n<\/consigne_manager>/);
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.reglage, precedenteReglage);
+});
+
+test('réglage : 6 tours au plus, même avec des réglages invalides à chaque tour', async () => {
+  const d = deps(Array.from({ length: 7 }, () => ({ appels: [proposerTaille('cle-inventee', true)] })));
+  const r = await traiterDemande(entree(), d);
+  assert.equal(r.ok, false);
+  assert.equal(r.tours, TOURS_MAX_ASSISTANT);
+  assert.equal(d.fournisseur.demandes.length, TOURS_MAX_ASSISTANT);
 });

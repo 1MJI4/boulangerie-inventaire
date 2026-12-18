@@ -6,6 +6,9 @@ import { LIMITE_IMAGES_ASSISTANT, LIMITE_TEXTE_ASSISTANT } from '../../../domain
 import {
   TAILLE_MAX_IMAGE_OCTETS,
   estCorpsControle,
+  estCorpsControleReglage,
+  lireCorpsControleReglage,
+  verifierClesReglage,
   lireCorpsControle,
   lireCorpsDemande,
   lireCorpsIssue,
@@ -248,4 +251,49 @@ test('verifierClesPrecedente en mode contrôle : clé inconnue → ERR_SAISIE_IN
   const refus = verifierClesPrecedente(lue('produit-invente'), lecture, 'proposition');
   assert.equal(refus?.code, 'ERR_SAISIE_INVALIDE');
   assert.equal(refus?.champ, 'proposition');
+});
+
+// --- Étape 4 : réglages ------------------------------------------------------
+
+const TAILLE = { genre: 'taille', cle: 'gateaux-et-tartes/fraisier/4p', fermer: false };
+
+test('lireCorpsDemande : precedenteReglage relue par lirePropositionReglage ; absente → null ; fausse → ERR_SAISIE_INVALIDE', () => {
+  const sans = lireCorpsDemande({ texte: 'x' });
+  assert.ok(sans.ok && sans.donnees.precedenteReglage === null);
+  const avec = lireCorpsDemande({ texte: 'x', precedenteReglage: TAILLE });
+  assert.ok(avec.ok);
+  if (avec.ok) assert.deepEqual(avec.donnees.precedenteReglage, TAILLE);
+  for (const fausse of [{ ...TAILLE, fermer: 'oui' }, { ...TAILLE, reduction: 1 }, 'x']) {
+    const r = lireCorpsDemande({ texte: 'x', precedenteReglage: fausse });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.champ, 'precedenteReglage');
+  }
+});
+
+test('lireCorpsControleReglage : réglage valide + demandePrecedente → accepté ; faux ou champ en trop → refusé', () => {
+  const brut = { controle: true, reglage: TAILLE, demandePrecedente: 7 };
+  assert.equal(estCorpsControleReglage(brut), true);
+  assert.equal(estCorpsControleReglage({ controle: true, proposition: PROPOSITION_VALIDE, demandePrecedente: 7 }), false);
+  const r = lireCorpsControleReglage(brut);
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.donnees, { reglage: TAILLE, demandePrecedente: 7 });
+  for (const mauvais of [
+    { ...brut, reglage: { ...TAILLE, fermer: 1 } },
+    { ...brut, demandePrecedente: 0 },
+    { ...brut, texte: 'x' },
+    { ...brut, proposition: PROPOSITION_VALIDE },
+  ]) assert.equal(lireCorpsControleReglage(mauvais).ok, false, JSON.stringify(mauvais));
+  // Un contrôle de brouillon ne laisse pas passer un réglage.
+  assert.equal(lireCorpsControle({ ...brut }).ok, false);
+});
+
+test('verifierClesReglage : prix, action et taille doivent viser un produit de la lecture ; un nouveau produit n’a pas de clé', () => {
+  const lecture = { date: '2026-12-12', produits: [{ cle: TAILLE.cle } as never] };
+  assert.equal(verifierClesReglage(null, lecture, 'reglage'), null);
+  assert.equal(verifierClesReglage({ genre: 'taille', cle: TAILLE.cle, fermer: true }, lecture, 'reglage'), null);
+  const inconnu = verifierClesReglage({ genre: 'prix', produitId: 'invente', prixDicteCentimes: 100 }, lecture, 'reglage');
+  assert.equal(inconnu?.code, 'ERR_SAISIE_INVALIDE');
+  assert.equal(inconnu?.champ, 'reglage');
+  const action = verifierClesReglage({ genre: 'action_produit', produitId: 'invente', action: 'retirer', nouveauNom: null, parts: null }, lecture, 'precedenteReglage');
+  assert.equal(action?.champ, 'precedenteReglage');
 });

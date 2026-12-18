@@ -31,6 +31,7 @@ import {
   type PropositionBrouillon,
   type SujetQuestion,
 } from '../domaine/assistant.ts';
+import { controlerPropositionReglage, type ContexteReglage, type FicheReglage, type PropositionReglage } from '../domaine/assistantReglages.ts';
 import { libelleProduit } from '../domaine/commande.ts';
 import { signaler, typographier } from '../domaine/messages.ts';
 import type { Echec, Information } from '../domaine/resultat.ts';
@@ -53,6 +54,8 @@ export type EntreeDemande = {
   /** Phrase de correction ou réponse à une question ; absente pour une première demande. */
   consigne: string | null;
   precedente: PropositionBrouillon | null;
+  /** Étape 4 : réglage déjà proposé, pour « Corriger par une phrase » sur une fiche de réglage. */
+  precedenteReglage: PropositionReglage | null;
 };
 
 export type ChoixQuestion = {
@@ -63,17 +66,29 @@ export type ChoixQuestion = {
 
 export type FicheAssistant =
   | { type: 'brouillon'; fiche: FicheBrouillon }
+  | { type: 'reglage'; fiche: FicheReglage }
   | { type: 'question'; sujet: SujetQuestion; question: string; choix: ChoixQuestion[] }
   | { type: 'hors_portee'; motif: MotifHorsPortee; information: Information; chemin: { libelle: string; href: string } | null };
 
 export type ReponseAssistant =
-  | { ok: true; fiches: FicheAssistant[]; proposition: PropositionBrouillon | null; genre: GenreDemande; unites: UnitesIA; tours: number }
+  | {
+      ok: true;
+      fiches: FicheAssistant[];
+      proposition: PropositionBrouillon | null;
+      /** Étape 4 : le réglage proposé (produit, prix, action, taille), à côté du brouillon ; null s'il n'y en a pas. */
+      reglage: PropositionReglage | null;
+      genre: GenreDemande;
+      unites: UnitesIA;
+      tours: number;
+    }
   | { ok: false; echec: Echec; unites: UnitesIA; tours: number };
 
 export type DependancesHarnais = {
   fournisseur: FournisseurIA;
   lecture: LectureCatalogue;
   contexte: ContexteProposition;
+  /** Étape 4 : tarif, rayons, tailles et état des tailles que lit le contrôle d'un réglage. */
+  reglages: ContexteReglage;
   duJour: ContexteDuJour;
   /** Horloge en millisecondes (par défaut `Date.now`) : injectée pour que les tests pilotent le délai total. */
   maintenant?: () => number;
@@ -105,6 +120,9 @@ function premierMessage(entree: EntreeDemande, duJour: ContexteDuJour): MessageI
   if (entree.precedente !== null) {
     // JSON dont les « < » sont échappés : même valeur, aucune balise possible.
     parties.push(bloc(BALISE_PRECEDENTE, JSON.stringify(entree.precedente).replace(/</g, '\\u003c')));
+  }
+  if (entree.precedenteReglage !== null) {
+    parties.push(bloc(BALISE_PRECEDENTE, JSON.stringify(entree.precedenteReglage).replace(/</g, '\\u003c')));
   }
   if (entree.consigne !== null) parties.push(bloc(BALISE_CONSIGNE, neutraliser(entree.consigne)));
   const contenu: ContenuUtilisateur[] = [
@@ -174,6 +192,11 @@ function ficheQuestion(q: QuestionProposee, deps: DependancesHarnais): Extract<F
   };
 }
 
+/** Genre enregistré d'un réglage : produit (ajout et action sur un produit), prix, taille. */
+function genreDuReglage(r: PropositionReglage): GenreDemande {
+  return r.genre === 'prix' ? 'prix' : r.genre === 'taille' ? 'taille' : 'produit';
+}
+
 function ficheHorsPortee(motif: MotifHorsPortee): Extract<FicheAssistant, { type: 'hors_portee' }> {
   return { type: 'hors_portee', motif, ...horsPortee(motif) };
 }
@@ -211,7 +234,7 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
 
     if (reponse.fin === 'limite') return echec();
     if (reponse.fin === 'refus') {
-      return { ok: true, fiches: [ficheHorsPortee('autre')], proposition: entree.precedente, genre: 'hors_portee', unites, tours };
+      return { ok: true, fiches: [ficheHorsPortee('autre')], proposition: entree.precedente, reglage: entree.precedenteReglage, genre: 'hors_portee', unites, tours };
     }
 
     messages.push({ role: 'assistant', texte: reponse.texte, appels: reponse.appels, opaque: reponse.opaque });
@@ -221,6 +244,7 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
     }
 
     let brouillon: PropositionBrouillon | null = null;
+    let reglage: PropositionReglage | null = null;
     let question: QuestionProposee | null = null;
     const motifs: MotifHorsPortee[] = [];
     const resultats: Extract<MessageIA, { role: 'outils' }>['resultats'] = [];
@@ -239,24 +263,28 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
       if (s.outil === 'brouillon') brouillon = s.proposition;
       else if (s.outil === 'question') question = s.question;
       else if (s.outil === 'hors_portee' && !motifs.includes(s.motif)) motifs.push(s.motif);
-      // s.outil === 'reglage' : la fiche de réglage est montée à la tâche suivante (étape 4) ; ici elle est seulement acquittée.
+      else if (s.outil === 'reglage') reglage = s.proposition;
       resultats.push({ appelId: appel.id, contenu: RECU });
     }
     messages.push({ role: 'outils', resultats });
 
-    if (brouillon === null && question === null && motifs.length === 0) continue;
+    if (brouillon === null && reglage === null && question === null && motifs.length === 0) continue;
 
     const fiches: FicheAssistant[] = [];
     // S'il y a une question, la fiche Brouillon n'est pas montrée (la proposition est gardée pour le tour suivant).
     if (question !== null) fiches.push(ficheQuestion(question, deps));
-    else if (brouillon !== null) fiches.push({ type: 'brouillon', fiche: controlerProposition(brouillon, deps.contexte) });
+    else {
+      if (brouillon !== null) fiches.push({ type: 'brouillon', fiche: controlerProposition(brouillon, deps.contexte) });
+      if (reglage !== null) fiches.push({ type: 'reglage', fiche: controlerPropositionReglage(reglage, deps.reglages) });
+    }
     fiches.push(...motifs.map(ficheHorsPortee));
     return {
       ok: true,
       fiches,
       // Une question en réponse à une consigne garde le brouillon déjà proposé.
       proposition: brouillon ?? entree.precedente,
-      genre: question !== null ? 'question' : brouillon !== null ? 'brouillon' : 'hors_portee',
+      reglage: reglage ?? entree.precedenteReglage,
+      genre: question !== null ? 'question' : brouillon !== null ? 'brouillon' : reglage !== null ? genreDuReglage(reglage) : 'hors_portee',
       unites,
       tours,
     };

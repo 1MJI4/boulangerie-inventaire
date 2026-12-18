@@ -70,7 +70,7 @@ async function jouer(essai: Essai): Promise<ReponseAssistant> {
   const deps = dependancesEssai(essai);
   const fournisseur = fauxFournisseur(scriptJuste(essai, deps.lecture));
   return traiterDemande(
-    { texte: essai.texte, images: [], consigne: essai.consigne ?? null, precedente: null },
+    { texte: essai.texte, images: [], consigne: essai.consigne ?? null, precedente: null, precedenteReglage: null },
     { ...deps, fournisseur },
   );
 }
@@ -136,7 +136,7 @@ describe('Jeu d’essai — comparer', () => {
   it('rend un écart pour une réponse en échec', async () => {
     const deps = dependancesEssai(premier);
     const reponse = await traiterDemande(
-      { texte: premier.texte, images: [], consigne: null, precedente: null },
+      { texte: premier.texte, images: [], consigne: null, precedente: null, precedenteReglage: null },
       { ...deps, fournisseur: fauxFournisseur([{ leve: true }]) },
     );
     assert.equal(comparer(premier, reponse).length, 1);

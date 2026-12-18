@@ -22,6 +22,7 @@ import {
   type IssueDemande,
   type PropositionBrouillon,
 } from '../../../domaine/assistant.ts';
+import { lirePropositionReglage, type PropositionReglage } from '../../../domaine/assistantReglages.ts';
 import { signaler } from '../../../domaine/messages.ts';
 import { succes, type Echec, type Resultat } from '../../../domaine/resultat.ts';
 import { produitDeLaLecture, type LectureCatalogue } from '../../../assistant/catalogue.ts';
@@ -38,6 +39,8 @@ export type CorpsDemande = EntreeDemande & { demandePrecedente: number | null };
 
 /** Revérification de la fiche éditée à l'écran : aucune IA, aucune ligne en base. */
 export type CorpsControle = { proposition: PropositionBrouillon; demandePrecedente: number };
+/** Étape 4 : revérification d'une fiche de réglage (le manager a touché « Confirmer » sur un champ proposé). */
+export type CorpsControleReglage = { reglage: PropositionReglage; demandePrecedente: number };
 
 export type CorpsIssue = {
   id: number;
@@ -135,13 +138,21 @@ export function lireCorpsDemande(brut: unknown): Resultat<CorpsDemande> {
     precedente = lue.proposition;
   }
 
+  // Étape 4 : un réglage déjà proposé (« corriger par une phrase » sur une fiche de réglage).
+  let precedenteReglage: PropositionReglage | null = null;
+  if (brut.precedenteReglage !== undefined && brut.precedenteReglage !== null) {
+    const lue = lirePropositionReglage(brut.precedenteReglage);
+    if (!lue.ok) return invalide('precedenteReglage');
+    precedenteReglage = lue.proposition;
+  }
+
   let demandePrecedente: number | null = null;
   if (brut.demandePrecedente !== undefined && brut.demandePrecedente !== null) {
     if (!estEntierPositif(brut.demandePrecedente)) return invalide('demandePrecedente');
     demandePrecedente = brut.demandePrecedente;
   }
 
-  return succes({ texte, images: images.donnees, consigne, precedente, demandePrecedente });
+  return succes({ texte, images: images.donnees, consigne, precedente, precedenteReglage, demandePrecedente });
 }
 
 /** Vrai pour un corps de POST en mode « contrôle » : { controle: true, proposition, demandePrecedente }. */
@@ -167,6 +178,27 @@ export function lireCorpsControle(brut: unknown): Resultat<CorpsControle> {
   return succes({ proposition: lue.proposition, demandePrecedente: brut.demandePrecedente });
 }
 
+/** Vrai pour un corps de contrôle qui porte un réglage : { controle: true, reglage, demandePrecedente }. */
+export function estCorpsControleReglage(brut: unknown): boolean {
+  return estCorpsControle(brut) && (brut as Objet).reglage !== undefined;
+}
+
+/**
+ * Corps du contrôle d'un réglage : { controle: true, reglage, demandePrecedente }. Le réglage
+ * est relu par `lirePropositionReglage` (une valeur fausse → ERR_SAISIE_INVALIDE sur « reglage ») ;
+ * tout autre champ (texte, proposition…) est refusé.
+ */
+export function lireCorpsControleReglage(brut: unknown): Resultat<CorpsControleReglage> {
+  if (!estObjet(brut)) return invalide('corps');
+  for (const k of Object.keys(brut)) {
+    if (k !== 'controle' && k !== 'reglage' && k !== 'demandePrecedente') return invalide(k);
+  }
+  const lue = lirePropositionReglage(brut.reglage);
+  if (!lue.ok) return invalide('reglage');
+  if (!estEntierPositif(brut.demandePrecedente)) return invalide('demandePrecedente');
+  return succes({ reglage: lue.proposition, demandePrecedente: brut.demandePrecedente });
+}
+
 /**
  * Clés de la `precedente` relues contre le catalogue du jour : une ligne
  * catalogue dont la clé n'est pas dans la lecture → même refus qu'une
@@ -180,6 +212,17 @@ export function verifierClesPrecedente(
   if (precedente === null) return null;
   const inconnue = precedente.lignes.some((l) => l.type === 'catalogue' && produitDeLaLecture(lecture, l.produitId) === null);
   return inconnue ? invalide(champ) : null;
+}
+
+/**
+ * Clés d'un réglage relues contre le catalogue du jour (même refus qu'un brouillon) :
+ * prix, action sur un produit et taille doivent viser un produit de la lecture. Un nouveau
+ * produit n'a pas de clé.
+ */
+export function verifierClesReglage(reglage: PropositionReglage | null, lecture: LectureCatalogue, champ: string): Echec | null {
+  if (reglage === null || reglage.genre === 'produit') return null;
+  const cle = reglage.genre === 'taille' ? reglage.cle : reglage.produitId;
+  return produitDeLaLecture(lecture, cle) === null ? invalide(champ) : null;
 }
 
 /** Corps du PATCH : { id, issue, champsCorriges? } ; champs inconnus filtrés. ERR_SAISIE_INVALIDE sinon. */
