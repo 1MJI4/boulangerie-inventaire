@@ -23,6 +23,12 @@ import {
   type PropositionBrouillon,
   type SujetQuestion,
 } from '../domaine/assistant.ts';
+import {
+  ACTIONS_PRODUIT,
+  TYPES_PRODUIT_PROPOSE,
+  lirePropositionReglage,
+  type PropositionReglage,
+} from '../domaine/assistantReglages.ts';
 import { POSTES_LIBRES } from '../domaine/postes.ts';
 import { produitDeLaLecture, type LectureCatalogue, type ProduitCherchable } from './catalogue.ts';
 import type { AppelOutil, OutilIA } from './fournisseur.ts';
@@ -31,6 +37,11 @@ export const OUTIL_CHERCHER = 'chercher_catalogue';
 export const OUTIL_BROUILLON = 'proposer_brouillon';
 export const OUTIL_QUESTION = 'poser_question';
 export const OUTIL_HORS_PORTEE = 'signaler_hors_portee';
+// Étape 4 (18/12/2026) : propositions de réglage. Même principe : l'IA propose, le manager confirme dans Réglages.
+export const OUTIL_PRODUIT = 'proposer_produit';
+export const OUTIL_PRIX = 'proposer_prix';
+export const OUTIL_ACTION_PRODUIT = 'proposer_action_produit';
+export const OUTIL_TAILLE = 'proposer_taille';
 
 /** Longueurs et nombres maximaux des entrées des outils (espaces de bord retirés). */
 const RECHERCHE_MAX = 100;
@@ -62,6 +73,7 @@ const chaine = (description: string): Schema => ({ type: 'string', description }
 const chaineOuNull = (description: string): Schema => ({ type: ['string', 'null'], description });
 const entierOuNull = (description: string): Schema => ({ type: ['integer', 'null'], description });
 const listeDeChaines = (description: string): Schema => ({ type: 'array', items: { type: 'string' }, description });
+const entier = (description: string): Schema => ({ type: 'integer', description });
 const parmi = (valeurs: readonly string[], description: string): Schema => ({ type: 'string', enum: [...valeurs], description });
 
 /** Champ « jamais déduit » : null, ou { valeur, origine } (« dit » ou « propose »). */
@@ -169,6 +181,43 @@ const SCHEMA_QUESTION = objet({
   },
 });
 
+const SCHEMA_PRODUIT = objet({
+  nom: chaine('Le nom du produit, tel que le manager l’écrit (60 caractères au plus à l’enregistrement).'),
+  type: champPropose(
+    parmi(TYPES_PRODUIT_PROPOSE, 'simple : un produit à la pièce ; tailles_fixes : un gâteau en tailles fixes ; tailles_puis_par_personne : tailles fixes jusqu’à 8 parts puis prix par personne ; par_personne : un gâteau vendu seulement par personne.'),
+    'Le genre de produit. null si la discussion ne le dit pas.',
+  ),
+  rayon: champPropose(chaine('Un rayon du comptoir, tel que le manager l’écrit.'), 'Le rayon d’un produit simple. null si la discussion ne le dit pas : ne le déduisez pas.'),
+  prixDicteCentimes: entierOuNull('Prix d’un produit simple, en centimes entiers, SEULEMENT si le manager l’a écrit. null sinon.'),
+  tailles: {
+    type: 'array',
+    description: 'Tailles fixes d’un gâteau ([] sinon).',
+    items: objet({
+      parts: entier('Nombre de parts de la taille.'),
+      prixDicteCentimes: entierOuNull('Prix de cette taille en centimes, SEULEMENT si le manager l’a écrit. null sinon.'),
+    }),
+  },
+  prixParPersonneDicteCentimes: entierOuNull('Prix par personne en centimes, SEULEMENT si le manager l’a écrit. null sinon.'),
+  minimum: entierOuNull('Minimum de parts d’un gâteau vendu seulement par personne, si le manager l’a dit. null sinon.'),
+});
+
+const SCHEMA_PRIX = objet({
+  produitId: chaine('La clé « cle » rendue par chercher_catalogue, recopiée telle quelle.'),
+  prixDicteCentimes: entier('Le nouveau prix écrit par le manager, en centimes entiers (> 0). Jamais calculé ni déduit.'),
+});
+
+const SCHEMA_ACTION_PRODUIT = objet({
+  produitId: chaine('La clé « cle » d’un produit rendu par chercher_catalogue avec « ajoute » vrai.'),
+  action: parmi(ACTIONS_PRODUIT, 'renommer, retirer de la vente, remettre en vente, ou fermer / ouvrir une taille du produit ajouté.'),
+  nouveauNom: chaineOuNull('Le nouveau nom, pour « renommer » seulement. null sinon.'),
+  parts: entierOuNull('Le nombre de parts de la taille, pour fermer_taille et ouvrir_taille seulement. null sinon.'),
+});
+
+const SCHEMA_TAILLE = objet({
+  cle: chaine('La clé d’une taille listée dans « taillesReglables » par chercher_catalogue, recopiée telle quelle.'),
+  fermer: { type: 'boolean', description: 'Vrai pour fermer la taille (on ne la vend plus), faux pour l’ouvrir.' },
+});
+
 export const OUTILS_ASSISTANT: readonly OutilIA[] = [
   {
     nom: OUTIL_CHERCHER,
@@ -192,6 +241,29 @@ export const OUTILS_ASSISTANT: readonly OutilIA[] = [
     description: 'Dit que la demande n’est pas un brouillon de commande. L’application indique au manager où le faire.',
     schema: objet({ motif: parmi(MOTIFS_HORS_PORTEE, 'Le genre de demande.') }),
   },
+  {
+    nom: OUTIL_PRODUIT,
+    description:
+      'Propose d’AJOUTER un produit au tarif (produit simple à la pièce, ou gâteau). Rien n’est enregistré : le manager relit dans Réglages. Laissez null tout ce qu’il n’a pas dit, prix compris.',
+    schema: SCHEMA_PRODUIT,
+  },
+  {
+    nom: OUTIL_PRIX,
+    description: 'Propose de CHANGER le prix d’un produit du catalogue, au prix que le manager a écrit. Rien n’est enregistré.',
+    schema: SCHEMA_PRIX,
+  },
+  {
+    nom: OUTIL_ACTION_PRODUIT,
+    description:
+      'Propose une action sur un produit AJOUTÉ par le manager (« ajoute: vrai » à la recherche) : le renommer, le retirer de la vente, le remettre, ou fermer / ouvrir l’une de ses tailles. Rien n’est enregistré.',
+    schema: SCHEMA_ACTION_PRODUIT,
+  },
+  {
+    nom: OUTIL_TAILLE,
+    description:
+      'Propose d’OUVRIR ou de FERMER une taille d’un gâteau du comptoir (« taillesReglables » à la recherche). Rien n’est enregistré : le manager confirme.',
+    schema: SCHEMA_TAILLE,
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -207,7 +279,8 @@ export type SortieOutil =
   | { outil: 'chercher'; recherche: string }
   | { outil: 'brouillon'; proposition: PropositionBrouillon }
   | { outil: 'question'; question: QuestionProposee }
-  | { outil: 'hors_portee'; motif: MotifHorsPortee };
+  | { outil: 'hors_portee'; motif: MotifHorsPortee }
+  | { outil: 'reglage'; proposition: PropositionReglage };
 
 type Lu = { ok: true; sortie: SortieOutil } | { ok: false; raisons: string[] };
 
@@ -288,13 +361,42 @@ function lireQuestion(raisons: string[], v: unknown, lecture: LectureCatalogue):
     }
     const choix = v.choix.map((c, i) => texteRequis(raisons, `question.choix[${i}]`, c, LONGUEUR_CHOIX));
     // Une question de goût ou de produit sans bouton laisse le manager devant une page vide (essai du 13/12/2026).
-    if ((sujet === 'gout' || sujet === 'produit' || sujet === 'autre') && choix.length === 0) {
+    if ((sujet === 'gout' || sujet === 'produit' || sujet === 'rayon' || sujet === 'autre') && choix.length === 0) {
       raisons.push(`question.choix : donnez les réponses possibles lues par ${OUTIL_CHERCHER} ; si ce sont plusieurs produits du tarif, utilisez le genre « candidats » avec leurs clés.`);
     }
     return sujet === undefined ? null : { genre: 'autre', sujet, objet: objetQuestion, choix };
   }
   raisons.push('question.genre : « candidats », « variante » ou « autre ».');
   return null;
+}
+
+/** Relit une proposition de réglage : `genre` vient de l'outil, jamais de l'IA (un `genre` dans l'entrée est refusé). */
+function lireReglage(genre: PropositionReglage['genre'], entree: unknown, lecture: LectureCatalogue): Lu {
+  if (!estObjet(entree)) return { ok: false, raisons: ['entree : un objet est attendu.'] };
+  if ('genre' in entree) return { ok: false, raisons: ['entree.genre : champ inconnu, à retirer.'] };
+  const lu = lirePropositionReglage({ genre, ...entree });
+  if (!lu.ok) return lu;
+  const p = lu.proposition;
+  const raisons: string[] = [];
+  if (p.genre === 'prix') {
+    if (produitDeLaLecture(lecture, p.produitId) === null) raisons.push(raisonCleInconnue('produitId'));
+  } else if (p.genre === 'action_produit') {
+    const produit = produitDeLaLecture(lecture, p.produitId);
+    if (produit === null) raisons.push(raisonCleInconnue('produitId'));
+    else if (!produit.ajoute) {
+      raisons.push(
+        `produitId : ce produit vient du tarif importé, il ne se renomme ni ne se retire. Pour ouvrir ou fermer une taille de gâteau, utilisez ${OUTIL_TAILLE} ; sinon ${OUTIL_HORS_PORTEE} avec le motif produit_importe.`,
+      );
+    }
+  } else if (p.genre === 'taille') {
+    if (produitDeLaLecture(lecture, p.cle) === null) {
+      // Une taille que la lecture ne montre pas (le 10P retiré du comptoir) est le plus souvent une taille qui ne se règle pas.
+      raisons.push(`${raisonCleInconnue('cle')} Si cette taille n'existe pas au tarif ou ne se règle pas, appelez ${OUTIL_HORS_PORTEE} avec le motif taille_non_reglable.`);
+    } else if (!lecture.produits.some((x) => x.taillesReglables.some((t) => t.cle === p.cle))) {
+      raisons.push(`cle : cette taille ne se règle pas (seules celles de « taillesReglables » le peuvent). Appelez ${OUTIL_HORS_PORTEE} avec le motif taille_non_reglable.`);
+    }
+  }
+  return raisons.length > 0 ? { ok: false, raisons } : { ok: true, sortie: { outil: 'reglage', proposition: p } };
 }
 
 /**
@@ -334,6 +436,14 @@ export function lireAppel(appel: AppelOutil, lecture: LectureCatalogue): Lu {
       if (motif === undefined) return { ok: false, raisons: [`motif : un de ${MOTIFS_HORS_PORTEE.join(', ')}.`] };
       return { ok: true, sortie: { outil: 'hors_portee', motif } };
     }
+    case OUTIL_PRODUIT:
+      return lireReglage('produit', entree, lecture);
+    case OUTIL_PRIX:
+      return lireReglage('prix', entree, lecture);
+    case OUTIL_ACTION_PRODUIT:
+      return lireReglage('action_produit', entree, lecture);
+    case OUTIL_TAILLE:
+      return lireReglage('taille', entree, lecture);
     default:
       return {
         ok: false,

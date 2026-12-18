@@ -639,11 +639,18 @@ export function controlerProposition(p: PropositionBrouillon, ctx: ContextePropo
   };
 }
 
+/**
+ * Petits lecteurs stricts réutilisés par les propositions de réglage
+ * (`assistantReglages.ts`) : une seule façon de relire une sortie de l'IA.
+ */
+export type { Lecteur };
+export const LECTEURS = { cles, texte, texteRequis, entierPositif, champPropose };
+
 // ---------------------------------------------------------------------------
 // Demandes enregistrées : genre, issue, champs corrigés
 // ---------------------------------------------------------------------------
 
-export type GenreDemande = 'brouillon' | 'question' | 'hors_portee' | 'echec' | 'produit' | 'prix' | 'autre';
+export type GenreDemande = 'brouillon' | 'question' | 'hors_portee' | 'echec' | 'produit' | 'prix' | 'taille' | 'autre';
 export const ISSUES_DEMANDE = ['confirmee', 'confirmee_corrigee', 'abandonnee', 'remplacee', 'hors_portee'] as const;
 export type IssueDemande = (typeof ISSUES_DEMANDE)[number];
 export const CHAMPS_CORRIGEABLES = [
@@ -666,7 +673,10 @@ export function lireChampsCorriges(brut: unknown): ChampCorrigeable[] {
 // « Je ne sais pas faire »
 // ---------------------------------------------------------------------------
 
-export const MOTIFS_HORS_PORTEE = ['unite_ligne_catalogue', 'produit_ou_prix', 'reglage', 'annulation', 'autre'] as const;
+export const MOTIFS_HORS_PORTEE = [
+  'unite_ligne_catalogue', 'produit_ou_prix', 'reglage', 'annulation',
+  'produit_importe', 'taille_non_reglable', 'produit_non_gere', 'autre',
+] as const;
 export type MotifHorsPortee = (typeof MOTIFS_HORS_PORTEE)[number];
 
 /** Table FERMÉE : ces textes sont à nous, jamais à l'IA. `bouton` : texte du lien vers le chemin manuel. */
@@ -691,6 +701,22 @@ const HORS_PORTEE: Record<MotifHorsPortee, { quoi: string; chemin: string; lien:
     chemin: 'Ouvrez la commande, puis Annuler.',
     lien: { libelle: 'Ouvrir les commandes', href: '/commandes' },
   },
+  // Étape 4 (18/12/2026) : produits, prix et tailles. Un produit du tarif importé ne se renomme ni ne se retire.
+  produit_importe: {
+    quoi: 'renommer ou retirer un produit du tarif importé',
+    chemin: 'Ces produits ne changent que par un nouveau tarif ; seul leur prix se change, dans Réglages, Produits.',
+    lien: { libelle: 'Ouvrir les réglages', href: '/commandes/reglages' },
+  },
+  taille_non_reglable: {
+    quoi: 'ouvrir ou fermer cette taille',
+    chemin: 'Seules les tailles des gâteaux du comptoir se règlent, dans Réglages.',
+    lien: { libelle: 'Ouvrir les réglages', href: '/commandes/reglages' },
+  },
+  produit_non_gere: {
+    quoi: 'ajouter ce genre de produit',
+    chemin: 'Un produit au kilo, de traiteur ou sur commande vient du tarif importé.',
+    lien: null,
+  },
   autre: {
     quoi: 'faire cette demande',
     chemin: 'Utilisez les écrans habituels.',
@@ -714,7 +740,7 @@ export function horsPortee(motif: MotifHorsPortee): {
 // Questions
 // ---------------------------------------------------------------------------
 
-export const SUJETS_QUESTION = ['date_retrait', 'heure_retrait', 'quantite', 'taille', 'gout', 'produit', 'autre'] as const;
+export const SUJETS_QUESTION = ['date_retrait', 'heure_retrait', 'quantite', 'taille', 'gout', 'produit', 'rayon', 'autre'] as const;
 export type SujetQuestion = (typeof SUJETS_QUESTION)[number];
 
 const QUESTIONS: Record<SujetQuestion, { seule: string; pour: (objet: string) => string }> = {
@@ -724,6 +750,7 @@ const QUESTIONS: Record<SujetQuestion, { seule: string; pour: (objet: string) =>
   taille: { seule: 'Combien de parts ?', pour: (o) => `Combien de parts pour « ${o} » ?` },
   gout: { seule: 'Quel goût ?', pour: (o) => `Quel goût pour « ${o} » ?` },
   produit: { seule: 'Quel produit ?', pour: (o) => `Quel produit pour « ${o} » ?` },
+  rayon: { seule: 'Dans quel rayon ?', pour: (o) => `Dans quel rayon pour « ${o} » ?` },
   autre: { seule: 'Pouvez-vous préciser ?', pour: (o) => `Pouvez-vous préciser « ${o} » ?` },
 };
 

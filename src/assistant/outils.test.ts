@@ -8,15 +8,22 @@ import assert from 'node:assert/strict';
 import { chargerCatalogueDepuisDossier } from '../catalogue/chargerFichiers.ts';
 import { creerApiCatalogue } from '../catalogue/catalogue.ts';
 import { GOUTS_SUR_COMMANDE } from '../catalogue/goutsSurCommande.ts';
+import { CORRESPONDANCES_COMPTOIR } from '../catalogue/correspondancesComptoir.ts';
 import { MOTIFS_HORS_PORTEE } from '../domaine/assistant.ts';
-import { chercherAuCatalogue, lectureDepuisRayons } from './catalogue.ts';
+import { TAILLES_INTERDITES } from '../domaine/constantes.ts';
+import { etatsDOrigine, gateauxReglables } from '../domaine/taillesReglables.ts';
+import { chercherAuCatalogue, clesHorsCommande, lectureDepuisRayons, produitDeLaLecture } from './catalogue.ts';
 import type { AppelOutil } from './fournisseur.ts';
 import {
   OUTILS_ASSISTANT,
+  OUTIL_ACTION_PRODUIT,
   OUTIL_BROUILLON,
   OUTIL_CHERCHER,
   OUTIL_HORS_PORTEE,
+  OUTIL_PRIX,
+  OUTIL_PRODUIT,
   OUTIL_QUESTION,
+  OUTIL_TAILLE,
   lireAppel,
   resultatRecherche,
 } from './outils.ts';
@@ -24,10 +31,26 @@ import {
 const charge = chargerCatalogueDepuisDossier();
 const api = creerApiCatalogue(charge.catalogue);
 const AUJOURDHUI = '2026-12-12';
-const lecture = lectureDepuisRayons(AUJOURDHUI, api.listerParCategorie(AUJOURDHUI), GOUTS_SUR_COMMANDE);
+const rayons = api.listerParCategorie(AUJOURDHUI);
+const lecturePlate = lectureDepuisRayons(AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE);
 
-const CROISSANT = chercherAuCatalogue(lecture, 'croissant')[0].cle;
-const LAYER = chercherAuCatalogue(lecture, 'layer cake')[0].cle;
+const CROISSANT = chercherAuCatalogue(lecturePlate, 'croissant')[0].cle;
+const LAYER = chercherAuCatalogue(lecturePlate, 'layer cake')[0].cle;
+// Étape 4 : le Layer Cake joue ici le « produit ajouté par le manager » ; les tailles réglables sont les vraies.
+const lecture = lectureDepuisRayons(
+  AUJOURDHUI,
+  rayons,
+  GOUTS_SUR_COMMANDE,
+  [],
+  [],
+  clesHorsCommande(CORRESPONDANCES_COMPTOIR),
+  new Set([LAYER]),
+  gateauxReglables(CORRESPONDANCES_COMPTOIR, TAILLES_INTERDITES, etatsDOrigine(TAILLES_INTERDITES)),
+);
+const FRAISIER_4P = 'gateaux-et-tartes/fraisier/4p';
+const CROUTE = 'gateaux-et-tartes/croute/fruits-6p';
+const BUCHE = 'special-fin-dannee/buches-6p';
+const BAVAROIS_10P = 'gateaux-et-tartes/bavarois/10p';
 const BAVAROIS = lecture.produits.filter((p) => p.libelle.startsWith('Bavarois')).map((p) => p.cle);
 
 function appel(nom: string, entree: unknown): AppelOutil {
@@ -72,15 +95,13 @@ function objetsDuSchema(s: unknown, sortie: Record<string, unknown>[] = []): Rec
   return sortie;
 }
 
-test('les quatre outils, dans cet ordre', () => {
-  assert.deepEqual(
-    OUTILS_ASSISTANT.map((o) => o.nom),
-    [OUTIL_CHERCHER, OUTIL_BROUILLON, OUTIL_QUESTION, OUTIL_HORS_PORTEE],
-  );
-  assert.deepEqual(
-    [OUTIL_CHERCHER, OUTIL_BROUILLON, OUTIL_QUESTION, OUTIL_HORS_PORTEE],
-    ['chercher_catalogue', 'proposer_brouillon', 'poser_question', 'signaler_hors_portee'],
-  );
+test('les huit outils, dans cet ordre', () => {
+  const noms = [OUTIL_CHERCHER, OUTIL_BROUILLON, OUTIL_QUESTION, OUTIL_HORS_PORTEE, OUTIL_PRODUIT, OUTIL_PRIX, OUTIL_ACTION_PRODUIT, OUTIL_TAILLE];
+  assert.deepEqual(OUTILS_ASSISTANT.map((o) => o.nom), noms);
+  assert.deepEqual(noms, [
+    'chercher_catalogue', 'proposer_brouillon', 'poser_question', 'signaler_hors_portee',
+    'proposer_produit', 'proposer_prix', 'proposer_action_produit', 'proposer_taille',
+  ]);
 });
 
 test('chaque objet de chaque schéma : additionalProperties false, toutes ses propriétés requises', () => {
@@ -250,4 +271,107 @@ test('question de goût sans réponse possible : refusée, l’IA doit donner le
   // « Pouvez-vous préciser ? » sans aucun bouton (rejeu du 13/12/2026) : refusée aussi.
   const vague = lireAppel({ id: 'q', nom: OUTIL_QUESTION, entree: { question: { genre: 'autre', sujet: 'autre', objet: 'Mousse 4P', choix: [] } } }, lecture);
   assert.equal(vague.ok, false);
+});
+
+// --- Étape 4 : propositions de réglage ----------------------------------------
+
+const ecart = 'prixDicteCentimes';
+const prixDuTarif = (cle: string): number => {
+  const p = api.getPrix(cle, AUJOURDHUI);
+  assert.ok(p.ok);
+  return p.donnees.prixCentimes;
+};
+
+test('la lecture dit quels produits sont ajoutés et quelles tailles se règlent (clé, parts, état)', () => {
+  const f = produitDeLaLecture(lecture, FRAISIER_4P)!;
+  assert.equal(f.ajoute, false);
+  assert.deepEqual(f.taillesReglables.map((t) => [t.cle, t.parts, t.fermee]), [
+    [FRAISIER_4P, 4, true],
+    ['gateaux-et-tartes/fraisier/6p', 6, false],
+    ['gateaux-et-tartes/fraisier/8p', 8, false],
+  ]);
+  assert.equal(produitDeLaLecture(lecture, LAYER)!.ajoute, true);
+  assert.deepEqual(produitDeLaLecture(lecture, CROISSANT)!.taillesReglables, []);
+  assert.deepEqual(produitDeLaLecture(lecture, CROUTE)!.taillesReglables, []);
+});
+
+test('le schéma de proposer_prix n’a qu’un champ de prix : celui que le manager a dicté', () => {
+  const s = OUTILS_ASSISTANT.find((o) => o.nom === OUTIL_PRIX)!.schema;
+  assert.deepEqual(Object.keys(s.properties as object).sort(), [ecart, 'produitId'].sort());
+});
+
+test('proposer_taille : une taille réglable du tarif est lue', () => {
+  const r = lireAppel(appel(OUTIL_TAILLE, { cle: FRAISIER_4P, fermer: false }), lecture);
+  assert.deepEqual(r, { ok: true, sortie: { outil: 'reglage', proposition: { genre: 'taille', cle: FRAISIER_4P, fermer: false } } });
+});
+
+test('proposer_taille : clé absente de la lecture → l’IA doit chercher d’abord', () => {
+  const r = lireAppel(appel(OUTIL_TAILLE, { cle: 'gateaux-et-tartes/inventee/4p', fermer: true }), lecture);
+  assert.ok(!r.ok && r.raisons.some((x) => x.includes('chercher_catalogue')), JSON.stringify(r));
+});
+
+test('proposer_taille : croûte, bûche, Bavarois 10P, gâteau ajouté → signaler_hors_portee taille_non_reglable', () => {
+  for (const cle of [CROUTE, BUCHE, BAVAROIS_10P, LAYER]) {
+    const r = lireAppel(appel(OUTIL_TAILLE, { cle, fermer: true }), lecture);
+    assert.equal(r.ok, false, cle);
+    if (!r.ok) assert.ok(r.raisons.some((x) => x.includes(OUTIL_HORS_PORTEE) && x.includes('taille_non_reglable')), `${cle} : ${r.raisons.join(' | ')}`);
+  }
+});
+
+test('proposer_taille : champ en trop ou fermer qui n’est pas un booléen refusés', () => {
+  assert.equal(lireAppel(appel(OUTIL_TAILLE, { cle: FRAISIER_4P, fermer: 'oui' }), lecture).ok, false);
+  assert.equal(lireAppel(appel(OUTIL_TAILLE, { cle: FRAISIER_4P, fermer: true, genre: 'prix' }), lecture).ok, false);
+});
+
+test('proposer_prix : une clé de la lecture et un prix entier > 0, dicté par le manager', () => {
+  const dicte = prixDuTarif(CROISSANT) + 1;
+  const r = lireAppel(appel(OUTIL_PRIX, { produitId: CROISSANT, [ecart]: dicte }), lecture);
+  assert.deepEqual(r, { ok: true, sortie: { outil: 'reglage', proposition: { genre: 'prix', produitId: CROISSANT, [ecart]: dicte } } });
+});
+
+test('proposer_prix : clé inconnue, prix non entier, nul ou absent refusés', () => {
+  const dicte = prixDuTarif(CROISSANT) + 1;
+  const inconnue = lireAppel(appel(OUTIL_PRIX, { produitId: 'x/inconnu', [ecart]: dicte }), lecture);
+  assert.ok(!inconnue.ok && inconnue.raisons.some((x) => x.includes('chercher_catalogue')));
+  for (const mauvais of [dicte + 0.5, 0, -dicte, null, String(dicte)]) {
+    assert.equal(lireAppel(appel(OUTIL_PRIX, { produitId: CROISSANT, [ecart]: mauvais }), lecture).ok, false, String(mauvais));
+  }
+});
+
+test('proposer_action_produit : un produit ajouté oui ; un produit importé → utilisez proposer_taille ou produit_importe', () => {
+  const ok = lireAppel(appel(OUTIL_ACTION_PRODUIT, { produitId: LAYER, action: 'retirer', nouveauNom: null, parts: null }), lecture);
+  assert.equal(ok.ok, true);
+  const importe = lireAppel(appel(OUTIL_ACTION_PRODUIT, { produitId: CROISSANT, action: 'renommer', nouveauNom: 'Autre', parts: null }), lecture);
+  assert.ok(!importe.ok && importe.raisons.some((x) => x.includes(OUTIL_TAILLE) && x.includes('produit_importe')), JSON.stringify(importe));
+  const inconnu = lireAppel(appel(OUTIL_ACTION_PRODUIT, { produitId: 'x/inconnu', action: 'retirer', nouveauNom: null, parts: null }), lecture);
+  assert.ok(!inconnu.ok && inconnu.raisons.some((x) => x.includes('chercher_catalogue')));
+});
+
+test('proposer_produit : relu par le domaine (type, rayon, tailles) ; une clé de produit n’y a pas sa place', () => {
+  const entree = {
+    nom: 'Cookie',
+    type: { valeur: 'simple', origine: 'dit' },
+    rayon: null,
+    [ecart]: null,
+    tailles: [],
+    prixParPersonneDicteCentimes: null,
+    minimum: null,
+  };
+  const ok = lireAppel(appel(OUTIL_PRODUIT, entree), lecture);
+  assert.equal(ok.ok, true);
+  if (ok.ok && ok.sortie.outil === 'reglage') assert.equal(ok.sortie.proposition.genre, 'produit');
+  assert.equal(lireAppel(appel(OUTIL_PRODUIT, { ...entree, produitId: CROISSANT }), lecture).ok, false);
+  assert.equal(lireAppel(appel(OUTIL_PRODUIT, { ...entree, type: { valeur: 'kilo', origine: 'dit' } }), lecture).ok, false);
+});
+
+test('les outils de réglage rendent leurs raisons à l’IA : genre glissé dans l’entrée refusé', () => {
+  const r = lireAppel(appel(OUTIL_PRODUIT, { genre: 'taille', cle: FRAISIER_4P, fermer: true }), lecture);
+  assert.equal(r.ok, false);
+});
+
+test('resultatRecherche : « ajoute » et « taillesReglables » sont envoyés, seulement quand ils disent quelque chose', () => {
+  const f = JSON.parse(resultatRecherche([produitDeLaLecture(lecture, FRAISIER_4P)!])) as { produits: { taillesReglables: unknown[] }[] };
+  assert.equal(f.produits[0].taillesReglables.length, 3);
+  assert.doesNotMatch(resultatRecherche([produitDeLaLecture(lecture, CROISSANT)!]), /taillesReglables|ajoute/);
+  assert.match(resultatRecherche([produitDeLaLecture(lecture, LAYER)!]), /"ajoute":true/);
 });

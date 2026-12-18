@@ -15,6 +15,7 @@ import {
   CODES_STADE_FICHE,
   LIGNES_MAX_PROPOSITION,
   MOTIFS_HORS_PORTEE,
+  type GenreDemande,
   SUJETS_QUESTION,
   controlerProposition,
   horsPortee,
@@ -367,6 +368,19 @@ test('17. horsPortee et texteQuestion : textes à nous', () => {
     assert.ok(texteQuestion(sujet, 'Layer Cake').endsWith('?'), sujet);
   }
   assert.ok(texteQuestion('gout', 'x'.repeat(200)).length < 140);
+});
+
+test('étape 4 : sujet « rayon », trois nouveaux motifs « je ne sais pas faire », genre de demande « taille »', () => {
+  assert.match(texteQuestion('rayon', null), /^Dans quel rayon.\?$/);
+  assert.ok(texteQuestion('rayon', 'Cookie').includes('Cookie'));
+  assert.equal(horsPortee('produit_importe').chemin?.href, '/commandes/reglages');
+  assert.equal(horsPortee('taille_non_reglable').chemin?.href, '/commandes/reglages');
+  assert.equal(horsPortee('produit_non_gere').chemin, null);
+  for (const m of ['produit_importe', 'taille_non_reglable', 'produit_non_gere'] as const) {
+    assert.equal(horsPortee(m).information.code, 'INFO_ASSISTANT_HORS_PORTEE', m);
+  }
+  const genre: GenreDemande = 'taille';
+  assert.equal(genre, 'taille');
 });
 
 // ------------------------------------------------------------ revue du 12/12/2026 (fix round 1)

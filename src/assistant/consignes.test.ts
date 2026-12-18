@@ -34,9 +34,9 @@ test('aucune date écrite dans les consignes', () => {
   assert.doesNotMatch(consignesAssistant(), /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b/);
 });
 
-test('les consignes nomment les quatre outils', () => {
+test('les consignes nomment les huit outils', () => {
   const c = consignesAssistant();
-  assert.equal(OUTILS_ASSISTANT.length, 4);
+  assert.equal(OUTILS_ASSISTANT.length, 8);
   for (const o of OUTILS_ASSISTANT) assert.ok(c.includes(o.nom), o.nom);
 });
 
@@ -74,4 +74,18 @@ test('une recherche qui trouve un produit impose une ligne du catalogue ; la tai
   assert.match(c, /TOUJOURS une ligne du catalogue/);
   assert.match(c, /sans la taille et sans les détails/);
   assert.match(c, /jamais un morceau du nom/);
+});
+
+test('réglages : « on ne fait plus le X en N personnes » = fermer une taille, jamais retirer un produit', () => {
+  const c = consignesAssistant();
+  assert.match(c, /fermer une taille, jamais retirer un produit/);
+  assert.match(c, /on ne fait plus le X en N personnes/);
+});
+
+test('réglages : un prix n’est rempli que si le manager l’a écrit ; produit importé → hors portée', () => {
+  const c = consignesAssistant();
+  assert.match(c, /un prix n'est rempli que si le manager l'a écrit/i);
+  assert.match(c, /produit_importe/);
+  assert.match(c, /taille_non_reglable/);
+  assert.match(c, /produit_non_gere/);
 });

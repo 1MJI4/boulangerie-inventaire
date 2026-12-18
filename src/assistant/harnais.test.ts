@@ -435,11 +435,14 @@ test('12. unites additionne les tours', async () => {
   assert.ok(r.unites.entree > 0 && r.unites.sortie > 0);
 });
 
-test('chaque demande au fournisseur offre les quatre outils et les mêmes consignes', async () => {
+test('chaque demande au fournisseur offre les huit outils et les mêmes consignes', async () => {
   const d = deps([{ appels: [chercher('croissant')] }, { appels: [proposer()] }]);
   await traiterDemande(entree(), d);
   for (const dem of d.fournisseur.demandes) {
-    assert.deepEqual(dem.outils.map((o) => o.nom), [OUTIL_CHERCHER, OUTIL_BROUILLON, OUTIL_QUESTION, OUTIL_HORS_PORTEE]);
+    assert.deepEqual(dem.outils.map((o) => o.nom), [
+      OUTIL_CHERCHER, OUTIL_BROUILLON, OUTIL_QUESTION, OUTIL_HORS_PORTEE,
+      'proposer_produit', 'proposer_prix', 'proposer_action_produit', 'proposer_taille',
+    ]);
     assert.equal(dem.consignes, consignesAssistant());
   }
   // Instantanés : la 1re demande n'a qu'un message, la 2de en a trois.

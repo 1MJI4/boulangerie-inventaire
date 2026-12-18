@@ -238,7 +238,8 @@ export async function traiterDemande(entree: EntreeDemande, deps: DependancesHar
       }
       if (s.outil === 'brouillon') brouillon = s.proposition;
       else if (s.outil === 'question') question = s.question;
-      else if (!motifs.includes(s.motif)) motifs.push(s.motif);
+      else if (s.outil === 'hors_portee' && !motifs.includes(s.motif)) motifs.push(s.motif);
+      // s.outil === 'reglage' : la fiche de réglage est montée à la tâche suivante (étape 4) ; ici elle est seulement acquittée.
       resultats.push({ appelId: appel.id, contenu: RECU });
     }
     messages.push({ role: 'outils', resultats });

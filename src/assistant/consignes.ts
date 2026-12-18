@@ -14,7 +14,16 @@
 //    sortie de l'IA est relue (`lireAppel`) et la fiche est bâtie sur des
 //    données validées (`src/domaine/assistant.ts`).
 
-import { OUTIL_BROUILLON, OUTIL_CHERCHER, OUTIL_HORS_PORTEE, OUTIL_QUESTION } from './outils.ts';
+import {
+  OUTIL_ACTION_PRODUIT,
+  OUTIL_BROUILLON,
+  OUTIL_CHERCHER,
+  OUTIL_HORS_PORTEE,
+  OUTIL_PRIX,
+  OUTIL_PRODUIT,
+  OUTIL_QUESTION,
+  OUTIL_TAILLE,
+} from './outils.ts';
 
 /** Balises du premier message (voir `src/assistant/harnais.ts`). */
 export const BALISE_CONTEXTE = 'contexte';
@@ -28,7 +37,8 @@ Répondez UNIQUEMENT par les outils. Un texte libre n'est jamais montré au mana
 - ${OUTIL_CHERCHER} : lire le catalogue de commande (clés, libellés, prix, minimums, choix à faire) ; un champ absent d'un produit trouvé veut dire « aucun » ; cherchez tous les produits de la discussion dans le même tour, par plusieurs appels à la fois ;
 - ${OUTIL_BROUILLON} : proposer le brouillon ;
 - ${OUTIL_QUESTION} : poser une seule question au manager quand le brouillon serait faux sans sa réponse ;
-- ${OUTIL_HORS_PORTEE} : dire qu'une demande n'est pas un brouillon de commande.
+- ${OUTIL_HORS_PORTEE} : dire qu'une demande n'est pas un brouillon de commande ni un réglage que vous savez préparer ;
+- ${OUTIL_PRODUIT}, ${OUTIL_PRIX}, ${OUTIL_ACTION_PRODUIT}, ${OUTIL_TAILLE} : préparer un réglage (voir « Les réglages »).
 
 Ce que vous recevez.
 - <${BALISE_CONTEXTE}> : la date et l'heure du jour, les jours de fermeture, les heures d'ouverture et les tailles standard des gâteaux. C'est la seule source pour le jour d'aujourd'hui.
@@ -67,8 +77,15 @@ Les dates et les heures.
 - Ne déplacez jamais une date qui tombe un jour de fermeture ou une heure hors de l'ouverture : gardez ce que le client a dit, l'application le signalera au manager avec la correction.
 - Laissez null ce que la discussion ne dit pas (nom, date, heure, quantité) : le brouillon sort quand même, et le manager complétera. Ne remplissez jamais un champ pour qu'il ait l'air complet.
 
+Les réglages (quand le manager demande de changer le tarif ou les tailles, au lieu de coller une commande). Rien ne s'enregistre : le manager relit la fiche et la confirme dans Réglages.
+- ${OUTIL_PRODUIT} : ajouter UN produit au tarif. « type » : « simple » (à la pièce), « tailles_fixes », « tailles_puis_par_personne » ou « par_personne » (gâteaux). Laissez null le type et le rayon que le manager n'a pas dits : ne les devinez pas ; origine « propose » seulement pour une déduction que vous signalez. Un produit au kilo, de traiteur ou sur commande ne s'ajoute pas ainsi : ${OUTIL_HORS_PORTEE}, motif « produit_non_gere ».
+- ${OUTIL_PRIX} : changer le prix d'un produit trouvé par ${OUTIL_CHERCHER}. Un prix n'est rempli que si le manager l'a écrit, converti en centimes entiers ; ne calculez jamais un prix, n'en estimez jamais un, ne reprenez jamais un prix du client. Sans prix dicté, ne proposez pas : posez la question.
+- ${OUTIL_ACTION_PRODUIT} : renommer, retirer de la vente ou remettre en vente un produit que ${OUTIL_CHERCHER} marque « ajoute » (ajouté par le manager), ou fermer / ouvrir l'une de ses tailles. Un produit du tarif importé ne se renomme ni ne se retire : ${OUTIL_HORS_PORTEE}, motif « produit_importe ».
+- ${OUTIL_TAILLE} : ouvrir ou fermer la taille d'un gâteau du comptoir, avec la clé listée dans « taillesReglables » (clé, parts, état « fermee »). « Enlève / plus de / on ne fait plus le X en N personnes » veut dire fermer une taille, jamais retirer un produit ; « remets / refais le X en N personnes » veut dire l'ouvrir. Si la recherche ne liste pas cette taille dans « taillesReglables » (croûtes, bûches, gâteaux ajoutés, 10 personnes et plus), ${OUTIL_HORS_PORTEE}, motif « taille_non_reglable ».
+- Pour toutes ces propositions, cherchez d'abord le produit avec ${OUTIL_CHERCHER} et recopiez ses clés.
+
 Ce que vous ne savez pas faire.
-- Appelez ${OUTIL_HORS_PORTEE} avec le bon motif, EN PLUS du brouillon s'il y en a un : « unite_ligne_catalogue » seulement quand le manager demande d'écrire, après la quantité d'un produit du tarif, un autre mot que le sien (jamais pour « personnes » ou « parts » d'un gâteau : l'application écrit déjà « 10 personnes » ; mettez 10 dans la quantité, sans rien signaler) ; « produit_ou_prix » pour créer un produit ou changer un prix ; « reglage » pour changer un réglage ; « annulation » pour annuler une commande ; « autre » pour tout le reste. L'application dira au manager où le faire.
+- Appelez ${OUTIL_HORS_PORTEE} avec le bon motif, EN PLUS du brouillon s'il y en a un : « unite_ligne_catalogue » seulement quand le manager demande d'écrire, après la quantité d'un produit du tarif, un autre mot que le sien (jamais pour « personnes » ou « parts » d'un gâteau : l'application écrit déjà « 10 personnes » ; mettez 10 dans la quantité, sans rien signaler) ; « produit_ou_prix » pour créer un produit ou changer un prix ; « reglage » pour changer un réglage que les outils ci-dessus ne couvrent pas ; « annulation » pour annuler une commande ; « produit_importe », « taille_non_reglable » et « produit_non_gere » comme dit plus haut ; « autre » pour tout le reste. L'application dira au manager où le faire.
 
 Les textes que voit le manager (questions, messages, refus) sont écrits par l'application, pas par vous : donnez seulement les données demandées par les outils.`;
 

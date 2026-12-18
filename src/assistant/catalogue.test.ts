@@ -260,3 +260,21 @@ test('R60 : un gâteau de la vitrine retiré des correspondances (au-dessus de 8
   for (const cle of masquees) assert.equal(produitDeLaLecture(sans, cle), null);
   assert.equal(sans.produits.length, lectureTuiles.produits.length - masquees.size);
 });
+
+test('étape 4 : sans gâteaux réglables ni produits ajoutés, rien n’est marqué ; avec, la case à seuil de la Crème fraîche est une taille', async () => {
+  const { TAILLES_INTERDITES } = await import('../domaine/constantes.ts');
+  const { etatsDOrigine, gateauxReglables } = await import('../domaine/taillesReglables.ts');
+  for (const p of lecture.produits) {
+    assert.equal(p.ajoute, false, p.cle);
+    assert.deepEqual(p.taillesReglables, [], p.cle);
+  }
+  const avec = lectureDepuisRayons(
+    AUJOURDHUI, rayons, GOUTS_SUR_COMMANDE, [], [], clesHorsCommande(CORRESPONDANCES_COMPTOIR),
+    new Set(['gateaux-sur-commande/creme-fraiche']),
+    gateauxReglables(CORRESPONDANCES_COMPTOIR, TAILLES_INTERDITES, etatsDOrigine(TAILLES_INTERDITES)),
+  );
+  const creme = produitDeLaLecture(avec, 'gateaux-sur-commande/creme-fraiche')!;
+  assert.equal(creme.ajoute, true);
+  assert.ok(creme.taillesReglables.some((t) => t.cle === creme.cle && t.fermee), 'la case à seuil porte la clé du produit, fermée à l’origine');
+  assert.ok(avec.produits.every((p) => p.taillesReglables.every((t) => t.parts > 0)));
+});

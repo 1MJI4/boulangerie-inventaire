@@ -19,6 +19,7 @@
 //    du nom.
 
 import type { ChoixGout } from '../domaine/gouts.ts';
+import type { GateauReglable } from '../domaine/taillesReglables.ts';
 import { slug } from '../catalogue/normaliser.ts';
 import type { RaccourciGateau } from '../catalogue/raccourcisGateaux.ts';
 import type { BasePrix, DateISO, PrixEnVigueur, Produit, RegimePrix, Unite } from '../catalogue/types.ts';
@@ -57,6 +58,13 @@ export type ProduitCherchable = {
   } | null;
   /** Tuiles du comptoir qui mènent à ce produit ; à la recherche, seulement celles qui correspondent aux mots cherchés. */
   raccourcis?: RaccourciCherchable[];
+  /** Étape 4 : produit ajouté par le manager (R77), seul à pouvoir être renommé ou retiré. */
+  ajoute: boolean;
+  /**
+   * Étape 4 (R87) : les tailles du gâteau que le manager peut ouvrir ou fermer, avec leur état
+   * (toutes celles du même gâteau et du même goût, celle-ci comprise) ; [] si le produit n'en a pas.
+   */
+  taillesReglables: { cle: string; parts: number; fermee: boolean }[];
 };
 
 export type LectureCatalogue = { date: string; produits: ProduitCherchable[] };
@@ -119,6 +127,16 @@ function clesDuRaccourci(r: RaccourciGateau): string[] {
   return r.type === 'surCommande' ? [r.surCommande] : r.tailles.map((t) => t.comptoir);
 }
 
+/** Tailles réglables liées à un produit : celles du gâteau dont l'une porte sa clé (donnée, jamais le nom). */
+function taillesReglablesDe(cle: string, gateaux: readonly GateauReglable[]): ProduitCherchable['taillesReglables'] {
+  const vues = new Map<string, ProduitCherchable['taillesReglables'][number]>();
+  for (const g of gateaux) {
+    if (!g.tailles.some((t) => t.cle === cle)) continue;
+    for (const t of g.tailles) vues.set(t.cle, { cle: t.cle, parts: t.parts, fermee: t.fermee });
+  }
+  return [...vues.values()].sort((a, b) => a.parts - b.parts);
+}
+
 /** Les gâteaux de la vitrine retirés des correspondances R60 (donnée, jamais le nom). */
 export function clesHorsCommande(table: readonly { comptoir: string; retiree?: boolean }[]): ReadonlySet<string> {
   return new Set(table.filter((c) => c.retiree === true).map((c) => c.comptoir));
@@ -143,6 +161,10 @@ export function lectureDepuisRayons(
    * « 10P » de la vitrine pour un gâteau de 10 personnes.
    */
   clesHorsCommande: ReadonlySet<string> = new Set(),
+  /** Étape 4 : clés des produits ajoutés par le manager (R77). */
+  ajoutes: ReadonlySet<string> = new Set(),
+  /** Étape 4 : gâteaux dont le manager règle les tailles (R87), avec leur état. */
+  gateauxReglables: readonly GateauReglable[] = [],
 ): LectureCatalogue {
   const parProduit = new Map<string, RaccourciCherchable[]>();
   for (const r of raccourcis) {
@@ -170,6 +192,8 @@ export function lectureDepuisRayons(
         minimumParSymbole: prix.minParSymbole,
         choix: choixDuProduit(goutsSurCommande[produit.id], recettesEntremet),
         ...(parProduit.has(produit.id) ? { raccourcis: parProduit.get(produit.id) } : {}),
+        ajoute: ajoutes.has(produit.id),
+        taillesReglables: taillesReglablesDe(produit.id, gateauxReglables),
       });
     }
   }
