@@ -76,7 +76,10 @@ export function FenetreTailleGateau({
       refus={refus}
       champs={['par']}
       autres={autres}
-      libelleSurcharge={(e) => (e.code === 'ERR_PRODUIT_INCONNU' ? undefined : sortieSansCible(e, ['par']))}
+      // Ici « Fermer » veut déjà dire « fermer la taille » : la sortie d'un refus dit « Fermer la fenêtre ».
+      libelleSurcharge={(e) =>
+        e.code === 'ERR_PRODUIT_INCONNU' ? undefined : sortieSansCible(e, ['par']) && 'Fermer la fenêtre'
+      }
       onCorriger={() => onFermer()}
       onAutre={(e) => {
         if (e.code === 'ERR_SERVEUR_INDISPONIBLE') return void valider();
