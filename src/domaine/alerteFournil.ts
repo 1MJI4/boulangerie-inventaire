@@ -90,11 +90,24 @@ export type AlerteFournil = {
   /** « AAAA-MM-JJ » : jour du retrait = journée du fournil. */
   journee: string;
   ecarts: readonly EcartFournil[];
+  /** « AAAA-MM-JJ » (Bruxelles) : jour où la commande a été prise, modifiée ou annulée. Absent : inconnu. */
+  priseLe?: string;
 };
 
+/**
+ * Commande prise le jour même de son retrait (propriétaire, 19/12/2026). Le ticket du jour
+ * sort avant l'ouverture : toute commande du jour même arrive donc « après le ticket ».
+ * L'alerte est GARDÉE, mais elle dit « prise aujourd’hui pour aujourd’hui » et ne parle
+ * plus du ticket (le fournil a déjà travaillé avec, le réimprimer n'apporte rien).
+ */
+export function commandeDuJourMeme(a: Pick<AlerteFournil, 'journee' | 'priseLe'>): boolean {
+  return a.priseLe !== undefined && a.priseLe === a.journee.slice(0, 10);
+}
+
 /** La phrase de l'alerte, la même sur la notification, le bandeau et la feuille. */
-export function phraseAlerteFournil(a: Pick<AlerteFournil, 'numero' | 'journee' | 'ecarts'>, aujourdhui: string): string {
-  return `Commande n° ${a.numero} pour ${jourEnClair(a.journee, aujourdhui)} : ${texteEcarts(a.ecarts)}.`;
+export function phraseAlerteFournil(a: Pick<AlerteFournil, 'numero' | 'journee' | 'ecarts' | 'priseLe'>, aujourdhui: string): string {
+  const quand = commandeDuJourMeme(a) && a.priseLe === aujourdhui ? ' prise aujourd’hui' : '';
+  return `Commande n° ${a.numero}${quand} pour ${jourEnClair(a.journee, aujourdhui)} : ${texteEcarts(a.ecarts)}.`;
 }
 
 /** `ticketImprime` : la commande est arrivée après le ticket du fournil (R86) — il faut aussi le réimprimer. */
@@ -103,13 +116,15 @@ export function notifFournilAModifier(
   aujourdhui: string,
   { relance = false, ticketImprime = false }: { relance?: boolean; ticketImprime?: boolean } = {},
 ): Notification {
-  const sujet = ticketImprime ? 'Commande après le ticket' : 'Fournil à modifier';
+  const jourMeme = commandeDuJourMeme(a);
+  const ticket = ticketImprime && !jourMeme;
+  const sujet = jourMeme ? 'Commande prise aujourd’hui pour aujourd’hui' : ticket ? 'Commande après le ticket' : 'Fournil à modifier';
   return {
     type: 'fournil_a_modifier',
     cle: `fournil:${a.id}${relance ? ':relance' : ''}`,
     titre: `${relance ? 'RAPPEL' : 'URGENT'} — ${sujet}`,
     corps: `${phraseAlerteFournil(a, aujourdhui)} ${
-      ticketImprime
+      ticket
         ? 'Le ticket du fournil est déjà imprimé : touchez pour corriger, puis réimprimez-le.'
         : 'Touchez pour corriger les prévisions.'
     }`,

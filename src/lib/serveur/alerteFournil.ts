@@ -13,6 +13,7 @@ import { BASES_FOURNIL } from '@/catalogue/basesFournil';
 import { partCommandeeParBase, type LigneCommandee, type PartCommandee } from '@/domaine/commandesFournil';
 import {
   alerteFournilDue,
+  commandeDuJourMeme,
   ecartsFournil,
   notifFournilAModifier,
   phraseAlerteFournil,
@@ -107,7 +108,7 @@ export async function signalerFournil(
         select: { id: true },
       });
       await notifierManager(
-        notifFournilAModifier({ id: alerte.id, numero: commande.numero, journee, ecarts }, maintenant.date, { ticketImprime }),
+        notifFournilAModifier({ id: alerte.id, numero: commande.numero, journee, ecarts, priseLe: maintenant.date }, maintenant.date, { ticketImprime }),
       );
     }
   } catch (e) {
@@ -131,7 +132,10 @@ export type VueAlerteFournil = {
   /** Prévisions de la journée concernée. */
   url: string;
   creeLe: string;
-  /** R86 : le ticket du fournil est sorti avant cette commande, et n'a pas été réimprimé depuis. */
+  /**
+   * R86 : le ticket du fournil est sorti avant cette commande, et n'a pas été réimprimé depuis.
+   * Toujours faux pour une commande prise le jour même de son retrait (propriétaire, 19/12/2026).
+   */
   ticketDejaImprime: boolean;
 };
 
@@ -157,15 +161,16 @@ export async function listerAlertesFournil(journee?: string, instant: Date = new
   return Promise.all(alertes.map(async (a) => {
     const jour = a.journee.toISOString().slice(0, 10);
     const ecarts = lireEcarts(a.ecarts);
+    const priseLe = maintenantBruxelles(a.creeLe).date;
     return {
       id: a.id,
       journee: jour,
       numero: a.numero,
       ecarts,
-      phrase: phraseAlerteFournil({ numero: a.numero, journee: jour, ecarts }, aujourdhui),
+      phrase: phraseAlerteFournil({ numero: a.numero, journee: jour, ecarts, priseLe }, aujourdhui),
       url: urlPrevisions(jour),
       creeLe: a.creeLe.toISOString(),
-      ticketDejaImprime: await ticketDepasse({ journee: jour, ecarts, creeLe: a.creeLe }),
+      ticketDejaImprime: !commandeDuJourMeme({ journee: jour, priseLe }) && (await ticketDepasse({ journee: jour, ecarts, creeLe: a.creeLe })),
     };
   }));
 }
@@ -190,7 +195,8 @@ export async function relancerAlertesFournil(instant: Date = new Date()): Promis
     const journee = a.journee.toISOString().slice(0, 10);
     const ecarts = lireEcarts(a.ecarts);
     const ticketImprime = await ticketDepasse({ journee, ecarts, creeLe: a.creeLe });
-    await notifierManager(notifFournilAModifier({ id: a.id, numero: a.numero, journee, ecarts }, maintenant.date, { relance: true, ticketImprime }));
+    const priseLe = maintenantBruxelles(a.creeLe).date;
+    await notifierManager(notifFournilAModifier({ id: a.id, numero: a.numero, journee, ecarts, priseLe }, maintenant.date, { relance: true, ticketImprime }));
     await prisma.alerteFournil.update({ where: { id: a.id }, data: { relanceLe: instant } });
   }
   await prisma.alerteFournil.deleteMany({ where: { creeLe: { lt: new Date(instant.getTime() - 30 * 86_400_000) } } });

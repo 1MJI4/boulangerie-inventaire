@@ -101,7 +101,9 @@ journée est imprimé, toute commande (prise, modifiée, annulée) qui change un
 alerte le manager **à toute heure**, même avant 13h et même pour un retrait plus lointain :
 « URGENT — Commande après le ticket … corriger, puis réimprimez-le ». Même bandeau, même relance.
 Réimprimer enlève la mention « ticket déjà imprimé », **pas** l'alerte (« C'est corrigé » reste à
-toucher). Preuve de l'impression = la file `TravailImpression`, sous le nom `numeroFeuille`
+toucher). **Commande prise aujourd'hui pour aujourd'hui** (propriétaire, 19/12/2026) : le ticket du jour
+sort avant l'ouverture, donc l'alerte est **gardée** mais dit « Commande n° … prise aujourd'hui pour
+aujourd'hui : + 12 … » et **ne parle plus du ticket** (`commandeDuJourMeme`). Preuve de l'impression = la file `TravailImpression`, sous le nom `numeroFeuille`
 (`src/domaine/feuillePrevisions.ts`) ; « Sur papier » n'y laisse pas de trace (question 150).
 
 **Produits obligatoires : pas d'impression sans eux** (décisions du propriétaire, 29/11 et 15/12/2026,

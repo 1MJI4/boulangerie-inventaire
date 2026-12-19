@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alerteFournilDue,
+  commandeDuJourMeme,
   ecartsFournil,
   notifFournilAModifier,
   phraseAlerteFournil,
@@ -43,6 +44,24 @@ test('R86 : la notification dit que le ticket est sorti et qu’il faut le réim
   assert.equal(n.titre, 'URGENT — Commande après le ticket');
   assert.equal(n.corps, 'Commande n° 2026-0500 pour demain : + 10 Maton fromage. Le ticket du fournil est déjà imprimé : touchez pour corriger, puis réimprimez-le.');
   assert.equal(notifFournilAModifier(a, JEUDI, { ticketImprime: true, relance: true }).titre, 'RAPPEL — Commande après le ticket');
+});
+
+test('commande prise aujourd’hui pour aujourd’hui : alerte gardée, texte clair, plus un mot du ticket (propriétaire, 19/12/2026)', () => {
+  // Le ticket du jour sort avant l'ouverture : toute commande du jour même arrive « après ».
+  const a = { id: 9, numero: '2026-0600', journee: JEUDI, priseLe: JEUDI, ecarts: [{ fournil: 'Couque au beurre', pieces: 12 }] };
+  assert.equal(alerteFournilDue({ date: JEUDI, minutes: 9 * 60 }, JEUDI, true), true, 'l’alerte part toujours');
+  assert.equal(commandeDuJourMeme(a), true);
+  assert.equal(phraseAlerteFournil(a, JEUDI), 'Commande n° 2026-0600 prise aujourd’hui pour aujourd’hui : + 12 Couque au beurre.');
+  const n = notifFournilAModifier(a, JEUDI, { ticketImprime: true });
+  assert.equal(n.titre, 'URGENT — Commande prise aujourd’hui pour aujourd’hui');
+  assert.equal(n.corps, 'Commande n° 2026-0600 prise aujourd’hui pour aujourd’hui : + 12 Couque au beurre. Touchez pour corriger les prévisions.');
+  assert.doesNotMatch(n.corps, /ticket/i);
+  assert.equal(notifFournilAModifier(a, JEUDI, { ticketImprime: true, relance: true }).titre, 'RAPPEL — Commande prise aujourd’hui pour aujourd’hui');
+  // Prise la veille pour aujourd'hui, ou aujourd'hui pour demain : R86 inchangée.
+  assert.equal(commandeDuJourMeme({ journee: JEUDI, priseLe: '2026-12-02' }), false);
+  assert.equal(commandeDuJourMeme({ journee: '2026-12-04', priseLe: JEUDI }), false);
+  assert.equal(commandeDuJourMeme({ journee: JEUDI }), false, 'jour de prise inconnu : texte d’avant');
+  assert.equal(notifFournilAModifier({ ...a, journee: '2026-12-04' }, JEUDI, { ticketImprime: true }).titre, 'URGENT — Commande après le ticket');
 });
 
 test('aucune tolérance : 1 seule couque alerte (propriétaire, 03/12/2026)', () => {
